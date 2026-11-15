@@ -11,6 +11,14 @@ Wrangler is a KDE Plasma (Kirigami) software manager for CachyOS and Arch. It br
 
 ![Everything installed, in one list](docs/screenshots/installed.png)
 
+<p>
+  <img src="docs/screenshots/browse.png" alt="Browse the catalogue by category" width="32%">
+  <img src="docs/screenshots/category.png" alt="One card per app, with every source" width="32%">
+  <img src="docs/screenshots/map.png" alt="Where the disk space goes" width="32%">
+</p>
+
+<sub>Screenshots use demo data, not a real machine's package list.</sub>
+
 > **Status: early, pre-release.** The read-only parts (inventory, graph, map, search, previews) are the most exercised. The parts that change the system are tested against scratch package roots, fake servers and dry runs, and have not had a long life on real machines yet. Read [Safety](#safety) before using it for real.
 
 ## What it does
@@ -46,14 +54,14 @@ Network use is limited and visible: the Snap store and AUR are only asked about 
 
 ## Installing
 
-Wrangler is not in any repository yet. Once this repository is public, the `wrangler-git` PKGBUILD builds and installs it from GitHub:
+Wrangler is not in any repository yet. From a checkout of the source (no download needed), build and install it as a normal pacman package, so it can be removed cleanly:
 
 ```bash
-cd packaging
+cd packaging/local
 makepkg -si
 ```
 
-See [packaging/README.md](packaging/README.md) for the AUR and CachyOS submission notes.
+This builds the tree you are standing in. To track GitHub instead, `packaging/PKGBUILD` (`wrangler-git`) is the one for the AUR; see [packaging/README.md](packaging/README.md).
 
 ## Building from source
 
@@ -86,6 +94,7 @@ Useful options:
 | `--page PAGE` | Start on a page, for example `map`, `category:games`, `detail:krita` |
 | `--search TEXT` | Search the catalogue, print the matches and exit |
 | `--screenshot FILE` | Save a screenshot of the window after loading, then exit |
+| `--window-size WxH` | Open the window at this size, e.g. `1280x800` (handy with `--screenshot`) |
 | `--tray` | Run with the update counter in the tray and no window |
 | `--no-snap-store` | Do not ask the Snap store about search terms |
 

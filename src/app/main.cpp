@@ -83,6 +83,9 @@ int main(int argc, char *argv[])
         u"page"_s, i18n("Start on a page: overview, installed, map, category:<key>, or detail:/deps:/why: followed by an item name."),
         u"page"_s);
     parser.addOption(pageOpt);
+    QCommandLineOption sizeOpt(u"window-size"_s, i18n("Open the window at this size, for example 1280x800 (useful with --screenshot)."),
+                               u"WxH"_s);
+    parser.addOption(sizeOpt);
     QCommandLineOption sandboxOpt(u"sandbox"_s,
                                   i18n("Keep everything Wrangler writes (library, launchers, icons, settings) under "
                                        "this folder instead of your home. For testing."),
@@ -309,6 +312,16 @@ int main(int argc, char *argv[])
     engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty()) {
         return -1;
+    }
+    if (parser.isSet(sizeOpt)) {
+        const QStringList wh = parser.value(sizeOpt).split(u'x');
+        bool okW = false, okH = false;
+        const int w = wh.value(0).toInt(&okW), h = wh.value(1).toInt(&okH);
+        if (wh.size() == 2 && okW && okH && w >= 400 && h >= 300 && w <= 8000 && h <= 8000) {
+            if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+                window->resize(w, h);
+            }
+        }
     }
     const bool trayMode = parser.isSet(trayOpt);
     std::unique_ptr<UpdateTray> tray;
