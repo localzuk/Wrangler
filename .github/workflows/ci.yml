@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git cmake ninja clang clazy \
+            extra-cmake-modules qt6-base qt6-declarative qt6-tools qt6-svg \
+            kirigami ki18n kcoreaddons kcrash kconfig kdbusaddons kirigami-addons \
+            qqc2-desktop-style breeze-icons graphviz zstd kauth knotifications kstatusnotifieritem polkit flatpak appstream-qt squashfs-tools pacman libyaml kparts krunner gettext appstream
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: |
+          find src tests -name '*.cpp' -o -name '*.h' | xargs clang-format --dry-run --Werror
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build
+      - name: Clazy
+        run: |
+          find src -name '*.cpp' | xargs clazy-standalone -p build \
+            --checks=level0,level1,no-qproperty-without-notify || true
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure

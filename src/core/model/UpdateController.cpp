@@ -1,0 +1,318 @@
+#include "model/UpdateController.h"
+
+#include "aur/AurRpc.h"
+#include "backends/flatpak/FlatpakOps.h"
+#include "backends/snap/SnapOps.h"
+#include "jobs/KAuthJob.h"
+
+#include <QFutureWatcher>
+#include <QLocale>
+#include <QMutex>
+#include <QtConcurrent>
+
+namespace Wrangler
+{
+UpdateController::UpdateController(JobQueue *queue, const Executors &executors, Preferences *prefs,
+                                   HistoryModel *history, QObject *parent)
+    : QObject(parent), m_queue(queue), m_exec(executors), m_prefs(prefs), m_history(history),
+      m_feeds(NewsClient::defaultFeeds())
+{
+    connect(&m_newsClient, &NewsClient::fetched, this, [this](const QList<NewsItem> &items, const QStringList &errors) {
+        m_rawNews = items;
+        m_newsErrors = errors;
+        m_newsChecking = false;
+        rebuildNews();
+    });
+    // The history loads on its own schedule; once it has, "since your last update" can be answered properly.
+    if (m_history) {
+        connect(m_history, &HistoryModel::loaded, this, [this] {
+            if (!m_rawNews.isEmpty()) {
+                rebuildNews();
+            }
+        });
+    }
+    // After any job, what is out of date has changed.
+    connect(m_queue, &JobQueue::jobFinished, this, [this] { check(); });
+}
+
+void UpdateController::rebuildNews()
+{
+    // "New" means newer than the last time the system was upgraded; with no history, the last month.
+    QDateTime since = m_history ? m_history->lastUpgrade() : QDateTime();
+    if (!since.isValid()) {
+        since = QDateTime::currentDateTime().addDays(-30);
+    }
+    m_news.clear();
+    for (const NewsItem &n : std::as_const(m_rawNews)) {
+        m_news.append(QVariantMap{
+            {QStringLiteral("source"), n.source},
+            {QStringLiteral("title"), n.title},
+            {QStringLiteral("link"), n.link},
+            {QStringLiteral("summary"), n.summary},
+            {QStringLiteral("date"),
+             n.date.isValid() ? QLocale().toString(n.date.toLocalTime().date(), QLocale::ShortFormat) : QString()},
+            {QStringLiteral("manual"), n.manualIntervention},
+            {QStringLiteral("recent"), n.date.isValid() && n.date > since}});
+    }
+    Q_EMIT newsChanged();
+}
+
+bool UpdateController::helperInstalled() const
+{
+    return m_exec.mode() != Executors::Real || KAuthJob::helperInstalled();
+}
+
+void UpdateController::setNativeContext(const Alpm::Context &ctx)
+{
+    m_hasNativeOverride = true;
+    m_nativeOverride = ctx;
+}
+
+Alpm::Context UpdateController::nativeContext() const
+{
+    if (m_hasNativeOverride) {
+        return m_nativeOverride;
+    }
+    static QMutex mutex;
+    static Alpm::Context cached;
+    static bool loaded = false;
+    QMutexLocker lock(&mutex);
+    if (!loaded) {
+        loaded = Alpm::loadFromPacmanConf(cached);
+    }
+    return cached;
+}
+
+UpdateController::Result UpdateController::compute() const
+{
+    Result r;
+    QVariantMap s;
+    const QStringList enabled = m_prefs->enabledSources();
+    qint64 download = 0;
+    int count = 0;
+
+    // ---- pacman: the whole system
+    QVariantMap nat{{QStringLiteral("enabled"), enabled.contains(QStringLiteral("Native"))}};
+    if (enabled.contains(QStringLiteral("Native"))) {
+        const Alpm::Plan p = Alpm::planUpgrade(nativeContext());
+        nat[QStringLiteral("ok")] = p.ok;
+        nat[QStringLiteral("error")] = p.error;
+        if (p.ok) {
+            QVariantList items;
+            for (const auto &c : p.upgrade) {
+                items.append(QVariantMap{{QStringLiteral("name"), c.name},
+                                         {QStringLiteral("old"), c.oldVersion},
+                                         {QStringLiteral("new"), c.version},
+                                         {QStringLiteral("download"), c.downloadSize},
+                                         {QStringLiteral("size"), c.installedSize}});
+            }
+            for (const auto &c : p.install) { // a new dependency pulled in by an upgrade
+                items.append(QVariantMap{{QStringLiteral("name"), c.name},
+                                         {QStringLiteral("old"), QString()},
+                                         {QStringLiteral("new"), c.version},
+                                         {QStringLiteral("download"), c.downloadSize},
+                                         {QStringLiteral("size"), c.installedSize}});
+            }
+            nat[QStringLiteral("items")] = items;
+            nat[QStringLiteral("count")] = int(items.size());
+            nat[QStringLiteral("downloadBytes")] = p.downloadBytes;
+            nat[QStringLiteral("deltaBytes")] = p.installDeltaBytes;
+            nat[QStringLiteral("heldBack")] = p.heldBack;
+            nat[QStringLiteral("rebootAdvised")] = p.rebootAdvised;
+            nat[QStringLiteral("warnings")] = p.warnings;
+            r.nativeNames = p.names();
+            r.rebootAdvised = p.rebootAdvised;
+            download += p.downloadBytes;
+            count += int(items.size());
+        }
+    }
+    s[QStringLiteral("native")] = nat;
+
+    // ---- Flatpak: per item
+    QVariantMap fp{{QStringLiteral("enabled"), enabled.contains(QStringLiteral("Flatpak"))}};
+    if (enabled.contains(QStringLiteral("Flatpak"))) {
+        const FlatpakOps::FlatpakUpdates u = FlatpakOps::pendingUpdates();
+        fp[QStringLiteral("ok")] = u.ok && u.error.isEmpty();
+        fp[QStringLiteral("error")] = u.error;
+        QVariantList items;
+        for (const auto &e : u.entries) {
+            const FlatpakRefId ref = FlatpakRefId::fromItemId(e.op.ref + QLatin1Char('@') + e.installation);
+            const QString key = QStringLiteral("flatpak:") + ref.itemId();
+            r.flatpak.insert(key, ref);
+            items.append(QVariantMap{
+                {QStringLiteral("key"), key},
+                {QStringLiteral("name"), ref.name},
+                {QStringLiteral("detail"), e.op.type == QLatin1String("install")
+                                               ? QObject::tr("new dependency")
+                                               : (e.isApp ? QObject::tr("application") : QObject::tr("runtime"))},
+                {QStringLiteral("download"), e.op.downloadSize},
+                {QStringLiteral("selected"), true}});
+            ++count;
+        }
+        fp[QStringLiteral("items")] = items;
+        fp[QStringLiteral("downloadBytes")] = u.downloadBytes;
+        download += u.downloadBytes;
+    }
+    s[QStringLiteral("flatpak")] = fp;
+
+    // ---- snaps: per item
+    QVariantMap sn{{QStringLiteral("enabled"), enabled.contains(QStringLiteral("Snap")) && m_prefs->allowSnapStore()}};
+    if (enabled.contains(QStringLiteral("Snap")) && m_prefs->allowSnapStore()) {
+        qint64 snapBytes = 0;
+        QVariantList items;
+        for (const SnapOps::SnapUpdate &u : SnapOps::refreshCandidates(m_snapSocket)) {
+            const QString key = QStringLiteral("snap:") + u.name;
+            r.snaps << u.name;
+            items.append(QVariantMap{{QStringLiteral("key"), key},
+                                     {QStringLiteral("name"), u.name},
+                                     {QStringLiteral("old"), u.currentVersion},
+                                     {QStringLiteral("new"), u.version},
+                                     {QStringLiteral("download"), u.downloadSize},
+                                     {QStringLiteral("selected"), true}});
+            snapBytes += u.downloadSize;
+            ++count;
+        }
+        sn[QStringLiteral("ok")] = true;
+        sn[QStringLiteral("items")] = items;
+        sn[QStringLiteral("downloadBytes")] = snapBytes;
+        download += snapBytes;
+    }
+    s[QStringLiteral("snap")] = sn;
+
+    // ---- AUR: listed, never part of "update everything": each one needs its recipe read again
+    QVariantMap aur{{QStringLiteral("enabled"), m_prefs->includeAur()}};
+    if (m_prefs->includeAur()) {
+        QStringList names;
+        QHash<QString, QString> installed;
+        for (const Alpm::InstalledPackage &p : Alpm::foreignPackages(nativeContext())) {
+            names << p.name;
+            installed.insert(p.name, p.version);
+        }
+        QString err;
+        QVariantList items;
+        if (!names.isEmpty()) {
+            for (const AurPackage &p : aurInfoBlocking(names, &err, m_aurBase)) {
+                if (Alpm::versionCompare(installed.value(p.name), p.version) < 0) {
+                    items.append(QVariantMap{{QStringLiteral("key"), QString(QStringLiteral("aur:") + p.name)},
+                                             {QStringLiteral("name"), p.name},
+                                             {QStringLiteral("old"), installed.value(p.name)},
+                                             {QStringLiteral("new"), p.version},
+                                             {QStringLiteral("flagged"), p.flaggedOutOfDate()},
+                                             {QStringLiteral("orphaned"), p.orphaned()}});
+                    ++count;
+                }
+            }
+        }
+        aur[QStringLiteral("ok")] = err.isEmpty();
+        aur[QStringLiteral("error")] = err;
+        aur[QStringLiteral("items")] = items;
+        aur[QStringLiteral("checked")] = int(names.size());
+    }
+    s[QStringLiteral("aur")] = aur;
+
+    s[QStringLiteral("total")] =
+        QVariantMap{{QStringLiteral("count"), count}, {QStringLiteral("downloadBytes"), download}};
+    s[QStringLiteral("checkedAt")] = QLocale().toString(QDateTime::currentDateTime(), QLocale::ShortFormat);
+    r.summary = s;
+    return r;
+}
+
+void UpdateController::check()
+{
+    if (m_checking) {
+        return;
+    }
+    m_checking = true;
+    Q_EMIT checkingChanged();
+    auto *w = new QFutureWatcher<Result>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w] {
+        const Result r = w->result();
+        w->deleteLater();
+        m_summary = r.summary;
+        m_nativeNames = r.nativeNames;
+        m_flatpak = r.flatpak;
+        m_snaps = r.snaps;
+        m_rebootAdvised = r.rebootAdvised;
+        m_count = r.summary.value(QStringLiteral("total")).toMap().value(QStringLiteral("count")).toInt();
+        m_checking = false;
+        Q_EMIT checkingChanged();
+        Q_EMIT summaryChanged();
+        Q_EMIT checked(m_count);
+    });
+    w->setFuture(QtConcurrent::run([this] { return compute(); }));
+}
+
+int UpdateController::refreshDatabases()
+{
+    const Executors ex = m_exec;
+    return m_queue->enqueue(tr("Refresh package databases"), Source::Native, [ex] { return ex.refreshDatabases(); },
+                            {QStringLiteral("pacman -Sy")});
+}
+
+int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, const QStringList &snapNames)
+{
+    const Executors ex = m_exec;
+    int queued = 0;
+    if (native && !m_nativeNames.isEmpty()) {
+        const QStringList expected = m_nativeNames;
+        const bool reboot = m_rebootAdvised;
+        const int id =
+            m_queue->enqueue(tr("Update the system (%n package(s))", nullptr, int(expected.size())), Source::Native,
+                             [ex, expected] { return ex.upgradeSystem(expected); }, {QStringLiteral("pacman -Syu")});
+        ++queued;
+        if (reboot) {
+            auto conn = std::make_shared<QMetaObject::Connection>();
+            *conn = connect(m_queue, &JobQueue::jobFinished, this,
+                            [this, conn, id](int done, bool ok, const QString &, const QString &) {
+                                if (done == id) {
+                                    disconnect(*conn);
+                                    if (ok) {
+                                        Q_EMIT notice(tr("The update included the kernel or core system libraries. "
+                                                         "Restart when convenient so they take effect."));
+                                    }
+                                }
+                            });
+        }
+    }
+    QList<FlatpakRefId> refs;
+    for (const QString &k : flatpakKeys) {
+        if (m_flatpak.contains(k)) { // only what the last check offered
+            refs << m_flatpak.value(k);
+        }
+    }
+    if (!refs.isEmpty()) {
+        m_queue->enqueue(
+            tr("Update %n Flatpak item(s)", nullptr, int(refs.size())), Source::Flatpak,
+            [ex, refs] { return ex.updateFlatpaks(refs); }, FlatpakOps::updateCommandLines(refs));
+        ++queued;
+    }
+    QStringList names;
+    for (const QString &k : snapNames) {
+        const QString n = k.startsWith(QLatin1String("snap:")) ? k.mid(5) : k;
+        if (m_snaps.contains(n)) {
+            names << n;
+        }
+    }
+    if (!names.isEmpty()) {
+        m_queue->enqueue(
+            tr("Refresh %n snap(s)", nullptr, int(names.size())), Source::Snap,
+            [ex, names] { return ex.refreshSnaps(names); }, SnapOps::refreshCommandLines(names));
+        ++queued;
+    }
+    return queued;
+}
+
+void UpdateController::checkNews()
+{
+    if (!m_prefs->checkNews()) {
+        Q_EMIT notice(tr("Reading the distribution news is switched off in Settings."));
+        return;
+    }
+    if (m_newsChecking) {
+        return;
+    }
+    m_newsChecking = true;
+    Q_EMIT newsChanged();
+    m_newsClient.fetch(m_feeds);
+}
+} // namespace Wrangler

@@ -1,0 +1,335 @@
+#include "KonsoleLauncher.h"
+#include "UpdateTray.h"
+#include "appimage/AppImageController.h"
+#include "backends/CompositeBackend.h"
+#include "backends/alpm/AlpmBackend.h"
+#include "backends/appimage/AppImageBackend.h"
+#include "backends/fake/FakeBackend.h"
+#include "backends/flatpak/FlatpakBackend.h"
+#include "backends/snap/SnapBackend.h"
+#include "catalog/CatalogService.h"
+#include "graph/SystemGraph.h"
+#include "jobs/Executors.h"
+#include "jobs/JobQueue.h"
+#include "model/HistoryModel.h"
+#include "model/InstallController.h"
+#include "model/InventoryFilterModel.h"
+#include "model/ItemListModel.h"
+#include "model/Preferences.h"
+#include "model/RemovalController.h"
+#include "model/UpdateController.h"
+
+#include <KAboutData>
+#include <KCrash>
+#include <KLocalizedQmlContext>
+#include <KLocalizedString>
+#include "CoreTranslator.h"
+#include <KNotification>
+
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QElapsedTimer>
+#include <QFutureWatcher>
+#include <QIcon>
+#include <QMap>
+#include <QQmlApplicationEngine>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QStandardPaths>
+#include <QTimer>
+#include <memory>
+
+using namespace Qt::StringLiterals;
+
+int main(int argc, char *argv[])
+{
+    QApplication app(argc, argv);
+    KLocalizedString::setApplicationDomain("wrangler");
+    CoreTranslator coreTranslator; // sends the core's QObject::tr() strings through the same catalogue as i18n()
+    app.installTranslator(&coreTranslator);
+    QCoreApplication::setOrganizationDomain(u"tonyayre.net"_s);
+
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
+        QQuickStyle::setStyle(u"org.kde.desktop"_s);
+    }
+
+    KAboutData about(u"wrangler"_s, i18n("Wrangler"), QStringLiteral(WRANGLER_VERSION),
+                     i18n("See, understand and control all software on your system."), KAboutLicense::GPL_V3,
+                     i18n("© The Wrangler authors"));
+    about.setDesktopFileName(u"net.tonyayre.wrangler"_s);
+    KAboutData::setApplicationData(about);
+    QGuiApplication::setWindowIcon(QIcon::fromTheme(u"net.tonyayre.wrangler"_s, QIcon::fromTheme(u"system-software-install"_s)));
+    KCrash::initialize();
+
+    QQmlApplicationEngine engine;
+    KLocalization::setupLocalizedContext(&engine);
+
+    QCommandLineParser parser;
+    parser.addHelpOption();
+    QCommandLineOption fakeOpt(u"fake"_s, i18n("Use fixture data instead of the real package managers."));
+    QCommandLineOption dumpOpt(u"dump"_s, i18n("Print an inventory summary and exit."));
+    parser.addOption(fakeOpt);
+    parser.addOption(dumpOpt);
+    QCommandLineOption shotOpt(u"screenshot"_s, i18n("Save a screenshot of the window after loading, then exit."),
+                               u"file"_s);
+    parser.addOption(shotOpt);
+    QCommandLineOption pageOpt(
+        u"page"_s, i18n("Start on a page: overview, installed, map, category:<key>, or detail:/deps:/why: followed by an item name."),
+        u"page"_s);
+    parser.addOption(pageOpt);
+    QCommandLineOption sandboxOpt(u"sandbox"_s,
+                                  i18n("Keep everything Wrangler writes (library, launchers, icons, settings) under "
+                                       "this folder instead of your home. For testing."),
+                                  u"folder"_s);
+    parser.addOption(sandboxOpt);
+    QCommandLineOption dryRunOpt(
+        u"dry-run"_s, i18n("Never change the system: removals and cleanups only log the commands they would run."));
+    parser.addOption(dryRunOpt);
+    QCommandLineOption searchOpt(u"search"_s, i18n("Search the catalogue, print the matching apps and exit."),
+                                 u"text"_s);
+    parser.addOption(searchOpt);
+    QCommandLineOption noSnapOpt(u"no-snap-store"_s, i18n("Do not ask the Snap store about search terms."));
+    parser.addOption(noSnapOpt);
+    QCommandLineOption trayOpt(u"tray"_s,
+                               i18n("Run with an update counter in the system tray and no window until you open it."));
+    parser.addOption(trayOpt);
+    QCommandLineOption appImageOpt(u"appimage"_s, i18n("Offer to run or import this AppImage."), u"file"_s);
+    parser.addOption(appImageOpt);
+    QCommandLineOption ovOpt(u"overrides-file"_s,
+                             i18n("Where manual categories are stored (default: ~/.config/wranglerrc)."), u"file"_s);
+    parser.addOption(ovOpt);
+    parser.process(app);
+
+    Wrangler::AppImagePaths appPaths = parser.isSet(sandboxOpt)
+                                                 ? Wrangler::AppImagePaths::sandbox(parser.value(sandboxOpt))
+                                                 : Wrangler::AppImagePaths::forHome();
+    appPaths.applyConfig(); // the library folder the user chose, if any
+    QString overridesFile = parser.value(ovOpt);
+    if (overridesFile.isEmpty() && parser.isSet(sandboxOpt)) {
+        overridesFile = parser.value(sandboxOpt) + u"/categories-overrides"_s;
+    }
+
+    const QString catalogPath =
+        parser.isSet(sandboxOpt)
+            ? parser.value(sandboxOpt) + u"/cache/catalog.sqlite"_s
+            : QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/wrangler/catalog.sqlite"_s;
+    if (parser.isSet(searchOpt)) {
+        Wrangler::CatalogService catalog(catalogPath);
+        Wrangler::CatalogService::Settings st = catalog.settings();
+        st.allowSnapStore = !parser.isSet(noSnapOpt);
+        catalog.setSettings(st);
+        QTextStream out(stdout);
+        QElapsedTimer t;
+        t.start();
+        if (catalog.needsBuild()) {
+            QString err;
+            out << "building the catalogue index… " << (catalog.rebuildBlocking(&err) ? u"ok"_s : err) << " in "
+                << t.elapsed() << " ms (" << catalog.index().count() << " entries)\n";
+            t.restart();
+        }
+        const auto apps = catalog.searchBlocking(parser.value(searchOpt));
+        out << apps.size() << " apps in " << t.elapsed() << " ms\n";
+        for (const auto &a : apps) {
+            out << " - " << a.name << " [" << a.key << "]" << (a.uncertain() ? "  (some matches are guesses)" : "")
+                << "\n";
+            for (const auto &m : a.members) {
+                out << "     " << Wrangler::sourceName(m.ref.source) << ": " << m.ref.id << "  " << m.version
+                    << "  from " << m.origin << "  dl " << m.downloadSize << "\n";
+            }
+        }
+        return 0;
+    }
+
+    Wrangler::Backend *backend = nullptr;
+    Wrangler::AppImageBackend *appImageBackend = nullptr;
+    if (parser.isSet(fakeOpt)) {
+        backend = new Wrangler::FakeBackend(&app);
+    } else {
+        auto *composite = new Wrangler::CompositeBackend(&app);
+        Wrangler::Categoriser::Options catOptions;
+        catOptions.overridesFile = overridesFile;
+        composite->setCategoriser(catOptions);
+        composite->addBackend(new Wrangler::AlpmBackend);
+        composite->addBackend(new Wrangler::FlatpakBackend);
+        composite->addBackend(new Wrangler::SnapBackend);
+        appImageBackend = new Wrangler::AppImageBackend(appPaths.scanFolders, appPaths.cacheFile);
+        composite->addBackend(appImageBackend);
+        backend = composite;
+    }
+
+    if (parser.isSet(dumpOpt)) {
+        QElapsedTimer timer;
+        timer.start();
+        auto future = backend->loadInstalled();
+        QFutureWatcher<Wrangler::Inventory> watcher;
+        QObject::connect(&watcher, &QFutureWatcherBase::finished, &app, &QCoreApplication::quit);
+        watcher.setFuture(future);
+        app.exec();
+        const Wrangler::Inventory inv = future.result();
+        QMap<QString, int> bySource, appsBySource, byCategory, dupes;
+        int apps = 0;
+        for (const Wrangler::Item &i : inv.items) {
+            const QString src = Wrangler::sourceName(i.ref.source);
+            ++bySource[src];
+            if (i.explicitlyInstalled) {
+                ++apps;
+                ++appsBySource[src];
+            }
+            ++byCategory[i.category];
+            if (i.duplicate) {
+                ++dupes[src];
+            }
+        }
+        QTextStream out(stdout);
+        out << "loaded " << inv.items.size() << " items, " << inv.edges.size() << " edges in " << timer.elapsed()
+            << " ms\n";
+        for (auto it = bySource.cbegin(); it != bySource.cend(); ++it) {
+            out << "  " << it.key() << ": " << it.value() << " (explicit " << appsBySource.value(it.key())
+                << ", flagged duplicates " << dupes.value(it.key()) << ")\n";
+        }
+        out << "apps view (explicit): " << apps << "\ncategories:\n";
+        for (auto it = byCategory.cbegin(); it != byCategory.cend(); ++it) {
+            out << "  " << it.key() << ": " << it.value() << "\n";
+        }
+        const Wrangler::SystemGraph graph = Wrangler::SystemGraph::build(inv);
+        QMap<QString, int> orphansBySource;
+        for (int n : graph.orphans()) {
+            ++orphansBySource[Wrangler::sourceName(graph.item(n).ref.source)];
+        }
+        out << "orphans (not needed by anything chosen): " << graph.orphans().size() << "\n";
+        for (auto it = orphansBySource.cbegin(); it != orphansBySource.cend(); ++it) {
+            out << "  " << it.key() << ": " << it.value() << "\n";
+        }
+        if (qEnvironmentVariableIsSet("WRANGLER_DUMP_ORPHANS")) {
+            for (int n : graph.orphans()) {
+                QStringList by;
+                for (const auto &l : graph.dependents(n)) {
+                    by << graph.item(l.node).name +
+                              (l.type == Wrangler::EdgeType::OptDepends ? QStringLiteral("(opt)") : QString());
+                }
+                out << "  native-orphan: " << graph.item(n).name << " <- " << by.join(QLatin1Char(' ')) << "\n";
+            }
+        }
+        for (int n : graph.orphans()) {
+            if (graph.item(n).ref.source != Wrangler::Source::Native) {
+                out << "  orphan: " << graph.item(n).name << " [" << Wrangler::sourceName(graph.item(n).ref.source)
+                    << "]\n";
+            }
+        }
+        for (const Wrangler::Item &i : inv.items) {
+            if (i.duplicate && i.ref.source == Wrangler::Source::AppImage) {
+                out << "dup: " << i.path << " -- " << i.duplicateNote << "\n";
+            }
+        }
+        return 0;
+    }
+
+    Wrangler::ItemListModel inventory;
+    inventory.setBackend(backend);
+    inventory.setOverridesFile(overridesFile);
+    QObject::connect(backend, &Wrangler::Backend::changed, &inventory, &Wrangler::ItemListModel::reload);
+    // Removals: every job goes through one queue (one at a time per package manager), with a persistent log.
+    Wrangler::JobQueue jobs;
+    const QString jobLog =
+        parser.isSet(sandboxOpt)
+            ? parser.value(sandboxOpt) + u"/jobs.jsonl"_s
+            : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/wrangler/jobs.jsonl"_s;
+    jobs.setLogFile(jobLog);
+    jobs.setNotifier([](const QString &title, bool ok, const QString &summary) {
+        auto *n = new KNotification(ok ? u"jobDone"_s : u"jobFailed"_s);
+        n->setComponentName(u"wrangler"_s);
+        n->setTitle(title);
+        n->setText(summary);
+        n->setIconName(ok ? u"dialog-ok"_s : u"dialog-error"_s);
+        n->sendEvent();
+    });
+    QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &inventory, &Wrangler::ItemListModel::reload);
+    Wrangler::RemovalController removal(&inventory, &jobs,
+                                        Wrangler::Executors(parser.isSet(dryRunOpt) || parser.isSet(fakeOpt)
+                                                                ? Wrangler::Executors::DryRun
+                                                                : Wrangler::Executors::Real),
+                                        appPaths);
+
+    // Browse and install: a catalogue index, the user's preferences, and the controller that previews and installs.
+    Wrangler::Preferences prefs(appPaths.configFile);
+    Wrangler::CatalogService catalogService(catalogPath);
+    Wrangler::InstallController installer(&catalogService, &inventory, &jobs, removal.executors(), &removal, &prefs,
+                                          appPaths);
+    // AUR builds happen in a terminal the user can see and type into.
+    KonsoleLauncher terminal;
+    installer.setTerminalLauncher(&terminal);
+    installer.setReviewDir((parser.isSet(sandboxOpt)
+                                ? parser.value(sandboxOpt) + u"/share"_s
+                                : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)) +
+                           u"/wrangler/aur-reviewed"_s);
+    if (!parser.isSet(fakeOpt)) {
+        installer.ensureIndex();
+    }
+    // Keep the browse results' "installed" marks honest after anything changes.
+    QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &installer,
+                     [&installer] { installer.search(installer.query()); });
+
+    // Updates and history: one combined preview, and one timeline merged from pacman.log, Flatpak and snapd.
+    Wrangler::HistoryModel history;
+    Wrangler::UpdateController updates(&jobs, removal.executors(), &prefs, &history);
+    if (!parser.isSet(fakeOpt)) {
+        history.reload();
+    }
+
+    Wrangler::AppImageController appImages(appPaths);
+    if (appImageBackend) {
+        QObject::connect(&appImages, &Wrangler::AppImageController::libraryChanged, appImageBackend,
+                         [appImageBackend, &appImages] { appImageBackend->setFolders(appImages.scanFolders()); });
+    }
+    QObject::connect(&appImages, &Wrangler::AppImageController::changed, &inventory, &Wrangler::ItemListModel::reload);
+    Wrangler::InventoryFilterModel filtered;
+    filtered.setSourceModel(&inventory);
+    inventory.reload();
+    QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app, [](const QList<QQmlError> &errors) {
+        for (const QQmlError &e : errors) {
+            qWarning().noquote() << e.toString();
+        }
+    });
+    engine.setInitialProperties({{u"inventory"_s, QVariant::fromValue(&inventory)},
+                                 {u"filtered"_s, QVariant::fromValue(&filtered)},
+                                 {u"startup"_s, parser.value(pageOpt)},
+                                 {u"appImages"_s, QVariant::fromValue(&appImages)},
+                                 {u"removal"_s, QVariant::fromValue(&removal)},
+                                 {u"installer"_s, QVariant::fromValue(&installer)},
+                                 {u"updates"_s, QVariant::fromValue(&updates)},
+                                 {u"history"_s, QVariant::fromValue(&history)},
+                                 {u"jobs"_s, QVariant::fromValue(&jobs)},
+                                 {u"openAppImage"_s, parser.value(appImageOpt)}});
+    engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
+    if (engine.rootObjects().isEmpty()) {
+        return -1;
+    }
+    const bool trayMode = parser.isSet(trayOpt);
+    std::unique_ptr<UpdateTray> tray;
+    if (trayMode || prefs.trayEnabled()) {
+        tray = std::make_unique<UpdateTray>(&updates, &prefs);
+        tray->setOpenHandler([&engine] {
+            if (!engine.rootObjects().isEmpty()) {
+                QMetaObject::invokeMethod(engine.rootObjects().constFirst(), "showUpdates");
+            }
+        });
+        tray->start();
+        app.setQuitOnLastWindowClosed(false); // closing the window leaves the icon running
+    }
+    if (trayMode) {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+            window->hide();
+        }
+    }
+    if (parser.isSet(shotOpt)) {
+        const QString file = parser.value(shotOpt);
+        QTimer::singleShot(4000, &app, [&engine, file, &app] {
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+            if (window) {
+                window->grabWindow().save(file);
+            }
+            app.quit();
+        });
+    }
+    return app.exec();
+}

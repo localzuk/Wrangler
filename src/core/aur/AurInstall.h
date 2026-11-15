@@ -1,0 +1,48 @@
+#pragma once
+
+#include "jobs/Job.h"
+
+#include <QObject>
+#include <QStringList>
+
+#include <functional>
+
+namespace Wrangler
+{
+// AUR packages are built from a recipe anyone can submit. Wrangler shows the recipe, then hands the build to the user's
+// own AUR helper in a terminal they can see and type into: the build runs as the user, and any password is typed
+// into the helper's own prompt, never into Wrangler.
+QString detectAurHelper(const QStringList &candidates = {QStringLiteral("paru"), QStringLiteral("yay")});
+// The command to run. It deliberately has no --noconfirm and no option that skips the helper's own review step.
+QStringList aurHelperCommand(const QString &helper, const QString &package);
+bool validAurName(const QString &name);
+
+// Something that can run a command in a terminal and say when it is closed. The app provides one backed by the Konsole
+// part; tests provide a recorder. The exit code is not always known, so success is checked afterwards.
+class TerminalLauncher : public QObject
+{
+    Q_OBJECT
+  public:
+    using QObject::QObject;
+    virtual void launch(const QString &title, const QStringList &command) = 0;
+  Q_SIGNALS:
+    void finished();
+};
+
+// Opens the terminal and finishes when it is closed, with success decided by `verify` (is the package there now?).
+class AurTerminalJob : public Job
+{
+    Q_OBJECT
+  public:
+    AurTerminalJob(TerminalLauncher *launcher, const QString &title, const QStringList &command,
+                   std::function<bool()> verify, bool runningAsRoot, QObject *parent = nullptr);
+    void start() override;
+
+  private:
+    TerminalLauncher *m_launcher;
+    QString m_title;
+    QStringList m_command;
+    std::function<bool()> m_verify;
+    bool m_root;
+};
+} // namespace Wrangler

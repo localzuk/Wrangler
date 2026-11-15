@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wrangler
+GenericName=Software Manager
+Comment=See, understand and control all software on your system
+Exec=wrangler
+Icon=net.tonyayre.wrangler
+Categories=Qt;KDE;System;PackageManager;
+Terminal=false
+StartupNotify=true

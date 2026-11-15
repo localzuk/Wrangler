@@ -1,0 +1,344 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.Page {
+    id: page
+
+    required property QtObject installer
+    required property QtObject inventory
+    required property QtObject removal
+
+    title: i18n("Browse")
+    padding: 0
+
+    signal openSettings()
+
+    property var mergeSource: null
+    // Used by --page choose:<text> to open the first result's chooser once it arrives.
+    function chooseFirst() {
+        if (installer.results.length > 0) chooser.openFor(installer.results[0]);
+    }
+    function searchFor(text) { field.text = text; installer.search(text); }
+
+    // Exploring by category: pick one on the landing page, and the search box then narrows within it.
+    property string activeCategory: ""
+    property string activeCategoryName: ""
+    property var categoryList: []
+    function refreshCategories() { categoryList = installer.categories(); }
+    function openCategory(key, name) {
+        activeCategory = key;
+        activeCategoryName = name;
+        field.text = "";
+        installer.browseCategory(key, "");
+    }
+    function leaveCategory() {
+        activeCategory = "";
+        activeCategoryName = "";
+        field.text = "";
+        installer.search("");
+    }
+    function runQuery() {
+        const text = field.text.trim();
+        if (activeCategory !== "") installer.browseCategory(activeCategory, text.length >= 2 ? text : "");
+        else installer.search(text);
+    }
+    Component.onCompleted: refreshCategories()
+    Connections {
+        target: page.installer
+        function onIndexChanged() { page.refreshCategories(); }
+    }
+    // While inside a category, back (the button, Alt+Left, the mouse's back button) returns to the category list.
+    onBackRequested: event => {
+        if (page.activeCategory !== "") {
+            page.leaveCategory();
+            event.accepted = true;
+        }
+    }
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: page.activeCategory !== "" && page.isCurrentPage
+        onActivated: page.leaveCategory()
+    }
+    SourceChooserDialog {
+        id: chooser
+        installer: page.installer
+        removal: page.removal
+    }
+
+    Timer {
+        id: debounce
+        interval: 350 // wait for the typing to settle before asking the network
+        onTriggered: page.runQuery()
+    }
+
+    header: ColumnLayout {
+        spacing: 0
+        RowLayout {
+            Layout.margins: Kirigami.Units.smallSpacing
+            Kirigami.SearchField {
+                id: field
+                Layout.fillWidth: true
+                placeholderText: page.activeCategory !== ""
+                    ? i18n("Filter %1", page.activeCategoryName)
+                    : i18n("Search apps and packages across pacman, Flatpak, Snap and AppImage")
+                onTextChanged: debounce.restart()
+                Component.onCompleted: forceActiveFocus()
+            }
+            QQC2.ToolButton {
+                icon.name: "configure"
+                text: i18n("Settings")
+                display: QQC2.AbstractButton.IconOnly
+                onClicked: page.openSettings()
+                QQC2.ToolTip.text: i18n("Source preferences and privacy")
+                QQC2.ToolTip.visible: hovered
+            }
+        }
+        RowLayout {
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            Layout.rightMargin: Kirigami.Units.smallSpacing
+            visible: page.activeCategory !== ""
+            QQC2.ToolButton {
+                icon.name: "go-previous"
+                text: i18n("All categories")
+                display: QQC2.AbstractButton.TextBesideIcon
+                onClicked: page.leaveCategory()
+            }
+            Kirigami.Heading { level: 3; text: page.activeCategoryName }
+            QQC2.Label {
+                Layout.fillWidth: true
+                opacity: 0.7
+                readonly property int total: {
+                    const c = page.categoryList.find(x => x.key === page.activeCategory);
+                    return c ? c.count : 0;
+                }
+                // Lists are capped (A to Z); say so, and point at the filter, rather than implying that is everything.
+                text: page.installer.query === "" && total > page.installer.results.length
+                    ? i18n("Showing the first %1 of %2. Type above to narrow it down.", page.installer.results.length, total)
+                    : (page.activeCategory === "other" ? i18np("%1 package", "%1 packages", page.installer.results.length)
+                                                       : i18np("%1 app", "%1 apps", page.installer.results.length))
+            }
+        }
+        QQC2.Label {
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: Kirigami.Units.smallSpacing
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            text: page.installer.indexInfo
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.installer.dryRun
+            type: Kirigami.MessageType.Information
+            text: i18n("Dry-run mode: installs are only recorded, nothing on this system is changed.")
+        }
+        Kirigami.Separator { Layout.fillWidth: true }
+    }
+
+    QQC2.ScrollView {
+        anchors.fill: parent
+        contentWidth: availableWidth
+        padding: Kirigami.Units.largeSpacing
+
+        ColumnLayout {
+            // The scroll view's own padding does not reach this content, so the margins are made here: the same space
+            // on the left as on the right.
+            x: Kirigami.Units.largeSpacing
+            y: Kirigami.Units.largeSpacing
+            width: parent.width - Kirigami.Units.largeSpacing * 2
+            spacing: Kirigami.Units.largeSpacing
+
+            QQC2.BusyIndicator {
+                Layout.alignment: Qt.AlignHCenter
+                visible: page.installer.searching || page.installer.indexBuilding
+                running: visible
+            }
+            // Landing: nothing typed and no category chosen yet, so offer the categories to explore.
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: page.activeCategory === "" && page.installer.query.length < 2 && !page.installer.searching
+                spacing: Kirigami.Units.largeSpacing
+                Kirigami.Heading { level: 2; text: i18n("Explore by category") }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    opacity: 0.7
+                    text: i18n("One card per app, with every way to get it. You always see what an install will add before anything happens. Or search above.")
+                }
+                Flow {
+                    id: tiles
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+                    readonly property real tileWidth: Math.max(Kirigami.Units.gridUnit * 11, (width - spacing * 3) / 4)
+                    Repeater {
+                        model: page.categoryList
+                        delegate: Kirigami.AbstractCard {
+                            id: tile
+                            required property var modelData
+                            width: Math.floor(tiles.tileWidth)
+                            showClickFeedback: true
+                            enabled: modelData.count > 0
+                            opacity: enabled ? 1 : 0.5
+                            onClicked: page.openCategory(modelData.key, modelData.name)
+                            Accessible.name: modelData.key === "other" ? i18np("%2, %1 package", "%2, %1 packages", modelData.count, modelData.name) : i18np("%2, %1 app", "%2, %1 apps", modelData.count, modelData.name)
+                            contentItem: RowLayout {
+                                spacing: Kirigami.Units.largeSpacing
+                                Kirigami.Icon {
+                                    source: tile.modelData.icon
+                                    fallback: "applications-other"
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.large
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.large
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    QQC2.Label { Layout.fillWidth: true; text: tile.modelData.name; font.bold: true; elide: Text.ElideRight }
+                                    QQC2.Label { text: tile.modelData.key === "other" ? i18np("%1 package", "%1 packages", tile.modelData.count) : i18np("%1 app", "%1 apps", tile.modelData.count); opacity: 0.7 }
+                                }
+                            }
+                        }
+                    }
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    opacity: 0.7
+                    font: Kirigami.Theme.smallFont
+                    visible: page.categoryList.length > 0
+                    text: i18n("The catalogue lists %1 entries. The same app offered by pacman, Flatpak and AppImage is one app here, an app can sit in several categories, and plain packages with no category (libraries, tools, drivers) are under “Packages & libraries”. Snap and AUR results are only searched, not listed.", page.installer.indexInfo.split(" ")[0])
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    visible: page.categoryList.length > 0 && page.categoryList.every(c => c.count === 0)
+                    wrapMode: Text.Wrap
+                    text: i18n("The catalogue has no category information yet. Build it from the Settings page.")
+                }
+            }
+            Kirigami.PlaceholderMessage {
+                Layout.fillWidth: true
+                visible: page.installer.results.length === 0 && !page.installer.searching
+                         && (page.activeCategory !== "" || page.installer.query.length >= 2)
+                icon.name: "edit-find"
+                text: page.activeCategory !== "" ? i18n("No apps match here") : i18n("Nothing found for “%1”", page.installer.query)
+                explanation: page.activeCategory !== ""
+                    ? i18n("Clear the filter, or pick another category.")
+                    : i18n("Try fewer words, or check which sources are enabled in Settings.")
+            }
+
+            Repeater {
+                model: page.installer.results
+                delegate: Kirigami.AbstractCard {
+                    id: card
+                    required property var modelData
+                    Layout.fillWidth: true
+                    showClickFeedback: true
+                    onClicked: chooser.openFor(modelData)
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.largeSpacing
+                        AppIcon {
+                            iconSource: card.modelData.icon ?? ""
+                            size: Kirigami.Units.iconSizes.large
+                            Layout.alignment: Qt.AlignTop
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.smallSpacing
+                            RowLayout {
+                                Kirigami.Heading { level: 3; text: card.modelData.name; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Kirigami.Icon {
+                                    visible: card.modelData.installed
+                                    source: "dialog-ok-apply"
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                                }
+                                QQC2.Label { visible: card.modelData.installed; text: i18n("Installed"); opacity: 0.7 }
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                text: card.modelData.summary
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                                opacity: 0.8
+                            }
+                            QQC2.Label {
+                                visible: card.modelData.publisher.length > 0
+                                text: card.modelData.publisher
+                                opacity: 0.6
+                                font: Kirigami.Theme.smallFont
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+                                Repeater {
+                                    model: card.modelData.members
+                                    delegate: Row {
+                                        id: member
+                                        required property var modelData
+                                        spacing: 2
+                                        SourceBadge {
+                                            source: member.modelData.source
+                                            text: member.modelData.sourceName
+                                                  + (member.modelData.installed ? " ✓" : "")
+                                                  + (member.modelData.recommended ? " ★" : "")
+                                                  + (member.modelData.confidence < 1 ? " ?" : "")
+                                            opacity: member.modelData.installed ? 0.6 : 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        QQC2.ToolButton {
+                            Layout.alignment: Qt.AlignTop
+                            icon.name: "overflow-menu"
+                            display: QQC2.AbstractButton.IconOnly
+                            onClicked: cardMenu.popup()
+                            QQC2.Menu {
+                                id: cardMenu
+                                Repeater {
+                                    model: card.modelData.members.length > 1 ? card.modelData.members : []
+                                    delegate: QQC2.MenuItem {
+                                        required property var modelData
+                                        text: i18n("%1 is not the same app", modelData.sourceName)
+                                        icon.name: "edit-cut"
+                                        onTriggered: page.installer.splitMember(modelData.key)
+                                    }
+                                }
+                                QQC2.MenuItem {
+                                    text: i18n("This is the same app as another result…")
+                                    icon.name: "merge"
+                                    onTriggered: { page.mergeSource = card.modelData; mergeDialog.open(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: mergeDialog
+        title: i18n("Same app as…")
+        standardButtons: Kirigami.Dialog.Cancel
+        preferredWidth: Kirigami.Units.gridUnit * 24
+        ColumnLayout {
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: page.mergeSource ? i18n("Put “%1” and the app you pick on one card.", page.mergeSource.name) : ""
+            }
+            Repeater {
+                model: page.installer.results.filter(r => page.mergeSource && r.key !== page.mergeSource.key)
+                delegate: QQC2.ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.name + "  (" + modelData.members.map(m => m.sourceName).join(", ") + ")"
+                    onClicked: { page.installer.mergeApps(page.mergeSource.key, modelData.key); mergeDialog.close(); }
+                }
+            }
+        }
+    }
+}

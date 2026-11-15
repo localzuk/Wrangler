@@ -1,0 +1,13 @@
+build/
+.cache/
+compile_commands.json
+
+# makepkg output
+packaging/**/src/
+packaging/**/pkg/
+packaging/**/*.pkg.tar.*
+packaging/**/*.tar.gz
+
+# translation tooling scratch
+po/.files
+*.mo

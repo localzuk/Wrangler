@@ -1,0 +1,60 @@
+# Curated categorisation rules. Applied after the user override, AppStream and owned .desktop files.
+# Packaging-signal rules run in this order and the first match wins, so put specific patterns before general ones.
+#
+# kind:     Application, CliTool, Runtime, Library, Font, DriverFirmware, KernelBoot, DesktopComponent,
+#           DevTool, LanguageModule, ThemeIcons, MetaGroup, Data
+# match:    shell-style glob on the package/item name
+
+# pacman groups (checked before the name rules)
+groups:
+  plasma: {kind: DesktopComponent, category: "Desktop (Plasma/KDE)"}
+  kf6: {kind: DesktopComponent, category: "Desktop (Plasma/KDE)"}
+  kde-applications: {kind: Application, category: "Utilities"}
+  kde-system: {kind: DesktopComponent, category: "Desktop (Plasma/KDE)"}
+  xorg: {kind: DesktopComponent, category: "Display & Audio stack"}
+  xorg-drivers: {kind: DriverFirmware, category: "Drivers & Firmware"}
+  cachyos: {kind: DesktopComponent, category: "System Tools"}
+  base-devel: {kind: DevTool, category: "Dev toolchains"}
+
+# name patterns
+rules:
+  - {match: "lib32-*", kind: Library, category: "Libraries"}
+  - {match: "*-dkms", kind: DriverFirmware, category: "Drivers & Firmware"}
+  - {match: "*-firmware", kind: DriverFirmware, category: "Drivers & Firmware"}
+  - {match: "linux-firmware*", kind: DriverFirmware, category: "Drivers & Firmware"}
+  - {match: "linux-cachyos*", kind: KernelBoot, category: "Kernel & Boot"}
+  - {match: "linux-headers*", kind: KernelBoot, category: "Kernel & Boot"}
+  - {match: "linux", kind: KernelBoot, category: "Kernel & Boot"}
+  - {match: "linux-*", kind: KernelBoot, category: "Kernel & Boot"}
+  - {match: "grub*", kind: KernelBoot, category: "Kernel & Boot"}
+  - {match: "systemd-boot*", kind: KernelBoot, category: "Kernel & Boot"}
+  - {match: "mkinitcpio*", kind: KernelBoot, category: "Kernel & Boot"}
+  - {match: "*-headers", kind: DevTool, category: "Dev toolchains"}
+  - {match: "python-*", kind: LanguageModule, category: "Language runtimes & modules"}
+  - {match: "perl-*", kind: LanguageModule, category: "Language runtimes & modules"}
+  - {match: "ruby-*", kind: LanguageModule, category: "Language runtimes & modules"}
+  - {match: "rust-*", kind: LanguageModule, category: "Language runtimes & modules"}
+  - {match: "nodejs-*", kind: LanguageModule, category: "Language runtimes & modules"}
+  - {match: "ttf-*", kind: Font, category: "Fonts"}
+  - {match: "otf-*", kind: Font, category: "Fonts"}
+  - {match: "noto-fonts*", kind: Font, category: "Fonts"}
+  - {match: "*-icon-theme", kind: ThemeIcons, category: "Themes"}
+  - {match: "*-icons", kind: ThemeIcons, category: "Themes"}
+  - {match: "*-theme", kind: ThemeIcons, category: "Themes"}
+  - {match: "gcc*", kind: DevTool, category: "Dev toolchains"}
+  - {match: "clang*", kind: DevTool, category: "Dev toolchains"}
+  - {match: "cmake", kind: DevTool, category: "Dev toolchains"}
+  - {match: "make", kind: DevTool, category: "Dev toolchains"}
+  - {match: "binutils", kind: DevTool, category: "Dev toolchains"}
+  - {match: "lib*", kind: Library, category: "Libraries"}
+  - {match: "*-libs", kind: Library, category: "Libraries"}
+  - {match: "pipewire*", kind: DesktopComponent, category: "Display & Audio stack"}
+  - {match: "wireplumber", kind: DesktopComponent, category: "Display & Audio stack"}
+  - {match: "pulseaudio*", kind: DesktopComponent, category: "Display & Audio stack"}
+  - {match: "alsa-*", kind: DesktopComponent, category: "Display & Audio stack"}
+  - {match: "wayland*", kind: DesktopComponent, category: "Display & Audio stack"}
+  - {match: "xorg-*", kind: DesktopComponent, category: "Display & Audio stack"}
+  - {match: "mesa*", kind: Library, category: "Display & Audio stack"}
+  - {match: "networkmanager*", kind: DesktopComponent, category: "Networking"}
+  - {match: "iwd", kind: DesktopComponent, category: "Networking"}
+  - {match: "openssh", kind: CliTool, category: "Networking"}

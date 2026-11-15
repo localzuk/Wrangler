@@ -1,0 +1,68 @@
+#pragma once
+
+#include "catalog/CatalogIndex.h"
+#include "catalog/Matcher.h"
+
+#include <QObject>
+
+namespace Wrangler
+{
+// Search over the catalogue: the local index, the Snap store (cached, only when allowed), related entries from
+// other sources, then grouped into apps. Index rebuilds and store queries happen off the UI thread.
+class CatalogService : public QObject
+{
+    Q_OBJECT
+  public:
+    struct Settings {
+        bool allowSnapStore = true;  // may snapd be asked about names that are not cached?
+        bool allowAur = false; // may aur.archlinux.org be asked? it sees the search words
+        QString aurBase = QStringLiteral("https://aur.archlinux.org");
+        quint32 sourceMask = 0xFFFF; // which sources to show
+        qint64 snapCacheSeconds = 6 * 3600;
+        QString snapSocket = QStringLiteral("/run/snapd.socket");
+    };
+
+    explicit CatalogService(const QString &indexPath, QObject *parent = nullptr);
+
+    void setSettings(const Settings &s) { m_settings = s; }
+    Settings settings() const { return m_settings; }
+    void setOverrides(const Matcher::Overrides &o) { m_overrides = o; }
+    void setBuildOptions(const CatalogIndex::BuildOptions &o) { m_build = o; }
+    CatalogIndex::BuildOptions buildOptions() const { return m_build; }
+    const CatalogIndex &index() const { return m_index; }
+
+    // Blocking; the async versions below call these on a worker thread.
+    QList<CatalogApp> searchBlocking(const QString &text, int maxApps = 60);
+    bool rebuildBlocking(QString *error = nullptr);
+
+    // Exploring by category (see CatalogCategories.h): the categories with how many apps each holds, and one
+    // category's apps, A to Z, optionally narrowed by `filter`. Only what is already in the index; no network.
+    struct CategoryInfo {
+        QString key, name, icon;
+        int count = 0;
+    };
+    QList<CategoryInfo> categoryInfos() const;
+    QList<CatalogApp> browseCategoryBlocking(const QString &key, const QString &filter = {}, int maxApps = 300);
+    void browseCategory(const QString &key, const QString &filter = {}); // result via categoryFinished
+
+    void search(const QString &text); // result via searchFinished; a newer search supersedes an older one
+    void rebuild();                   // result via rebuilt
+
+    bool needsBuild() const; // no index yet
+
+  Q_SIGNALS:
+    void searchFinished(const QString &text, const QList<Wrangler::CatalogApp> &apps);
+    void categoryFinished(const QString &key, const QString &filter, const QList<Wrangler::CatalogApp> &apps);
+    void rebuilt(bool ok, const QString &message);
+
+  private:
+    QString m_path;
+    CatalogIndex m_index;
+    Settings m_settings;
+    Matcher::Overrides m_overrides;
+    CatalogIndex::BuildOptions m_build;
+    int m_generation = 0;
+    bool m_rebuilding = false;
+};
+} // namespace Wrangler
+Q_DECLARE_METATYPE(QList<Wrangler::CatalogApp>)

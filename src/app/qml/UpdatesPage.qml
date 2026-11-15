@@ -1,0 +1,296 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.Page {
+    id: page
+
+    required property QtObject updates
+    required property QtObject jobs
+
+    signal openAppImages()
+    signal reviewAur(string name)
+    readonly property var aurSection: s.aur ?? ({})
+
+    title: i18n("Updates")
+    padding: 0
+
+    readonly property var s: updates.summary
+    readonly property var nat: s.native ?? ({})
+    readonly property var fp: s.flatpak ?? ({})
+    readonly property var sn: s.snap ?? ({})
+    property var ticked: ({})   // key -> bool, for Flatpak and snap rows
+
+    function isTicked(item) { return ticked[item.key] === undefined ? item.selected === true : ticked[item.key]; }
+    function setTicked(key, on) { const t = Object.assign({}, ticked); t[key] = on; ticked = t; }
+    function selected(list) { return (list ?? []).filter(i => isTicked(i)).map(i => i.key); }
+    readonly property var fpKeys: { ticked; return selected(fp.items); }
+    readonly property var snKeys: { ticked; return selected(sn.items); }
+    readonly property bool nativeCount: (nat.count ?? 0) > 0
+    readonly property bool anything: nativeCount || fpKeys.length > 0 || snKeys.length > 0
+
+    actions: [
+        Kirigami.Action {
+            text: i18n("Check now")
+            icon.name: "view-refresh"
+            enabled: !page.updates.checking
+            onTriggered: page.updates.check()
+        },
+        Kirigami.Action {
+            text: i18n("Refresh package lists")
+            icon.name: "download"
+            onTriggered: page.updates.refreshDatabases()
+        },
+        Kirigami.Action {
+            text: i18n("Check the news")
+            icon.name: "news-subscribe"
+            enabled: !page.updates.newsChecking
+            onTriggered: page.updates.checkNews()
+        }
+    ]
+
+    Component.onCompleted: {
+        if (updates.summary.total === undefined) updates.check();
+        updates.checkNews();
+    }
+
+    QQC2.ScrollView {
+        anchors.fill: parent
+        contentWidth: availableWidth
+        padding: Kirigami.Units.largeSpacing
+
+        ColumnLayout {
+            // The scroll view's own padding does not reach this content, so the margins are made here: the same space
+            // on the left as on the right.
+            x: Kirigami.Units.largeSpacing
+            y: Kirigami.Units.largeSpacing
+            width: parent.width - Kirigami.Units.largeSpacing * 2
+            spacing: Kirigami.Units.largeSpacing
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: page.updates.dryRun
+                type: Kirigami.MessageType.Information
+                text: i18n("Dry-run mode: updating only records what would be done. Nothing on this system is changed.")
+            }
+
+            // ---- the one-line summary and the button
+            Kirigami.AbstractCard {
+                Layout.fillWidth: true
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.largeSpacing
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Kirigami.Heading {
+                            level: 2
+                            text: page.updates.checking ? i18n("Checking…")
+                                : (page.s.total && page.s.total.count > 0 ? i18np("%1 update available", "%1 updates available", page.s.total.count) : i18n("Everything is up to date"))
+                        }
+                        QQC2.Label {
+                            opacity: 0.7
+                            visible: page.s.total !== undefined && page.s.total.count > 0
+                            text: i18n("%1 to download", Qt.locale().formattedDataSize(page.s.total ? page.s.total.downloadBytes : 0))
+                        }
+                        QQC2.Label {
+                            opacity: 0.7
+                            font: Kirigami.Theme.smallFont
+                            visible: page.s.checkedAt !== undefined
+                            text: i18n("Checked %1 against the package lists you have now. “Refresh package lists” downloads newer ones.", page.s.checkedAt ?? "")
+                        }
+                    }
+                    QQC2.BusyIndicator { visible: page.updates.checking; running: visible }
+                    QQC2.Button {
+                        text: page.updates.dryRun ? i18n("Dry run: update everything selected") : i18n("Update everything selected")
+                        icon.name: "system-software-update"
+                        highlighted: true
+                        enabled: page.anything && !page.updates.checking && !(page.nativeCount && !page.updates.helperInstalled && !page.updates.dryRun) 
+                        onClicked: confirm.open()
+                    }
+                }
+            }
+
+            // ---- news first: this is what stops an update from breaking the system
+            Repeater {
+                model: page.updates.news.filter(n => n.recent)
+                delegate: Kirigami.InlineMessage {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    visible: true
+                    type: modelData.manual ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                    text: "<b>" + modelData.source + ": " + modelData.title + "</b> (" + modelData.date + ")"
+                          + (modelData.manual ? "<br>" + i18n("This post says an update needs something done by hand. Read it before updating.") : "")
+                          + (modelData.summary ? "<br>" + modelData.summary : "")
+                    actions: Kirigami.Action {
+                        text: i18n("Read the post")
+                        icon.name: "internet-services"
+                        onTriggered: Qt.openUrlExternally(modelData.link)
+                    }
+                }
+            }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: page.updates.newsErrors.length > 0
+                type: Kirigami.MessageType.Information
+                text: i18n("Some news feeds could not be read: %1", page.updates.newsErrors.join("; "))
+            }
+
+            // ---- pacman: always the whole system
+            Kirigami.AbstractCard {
+                Layout.fillWidth: true
+                visible: page.nat.enabled === true
+                contentItem: ColumnLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    RowLayout {
+                        SourceBadge { source: 0; text: i18n("System (pacman)") }
+                        Item { Layout.fillWidth: true }
+                        QQC2.Label {
+                            visible: page.nat.ok === true
+                            text: i18np("%1 package", "%1 packages", page.nat.count ?? 0) + " · " + Qt.locale().formattedDataSize(page.nat.downloadBytes ?? 0)
+                            opacity: 0.7
+                        }
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        opacity: 0.7
+                        text: i18n("pacman updates the whole system together. Updating only some packages can leave it broken, so this is all or nothing.")
+                    }
+                    QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: page.nat.ok === false; color: Kirigami.Theme.negativeTextColor; text: page.nat.error ?? "" }
+                    Kirigami.InlineMessage {
+                        Layout.fillWidth: true
+                        visible: (page.nat.heldBack ?? []).length > 0
+                        type: Kirigami.MessageType.Warning
+                        text: i18n("Held back by IgnorePkg in pacman.conf: %1. Updating everything else while these stay old can break things.", (page.nat.heldBack ?? []).join(", "))
+                    }
+                    Kirigami.InlineMessage {
+                        Layout.fillWidth: true
+                        visible: page.nat.rebootAdvised === true
+                        type: Kirigami.MessageType.Information
+                        text: i18n("This includes the kernel or core system libraries. Restart when convenient afterwards.")
+                    }
+                    Repeater {
+                        model: page.nat.warnings ?? []
+                        delegate: QQC2.Label { required property string modelData; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "⚠ " + modelData; color: Kirigami.Theme.neutralTextColor }
+                    }
+                    Kirigami.InlineMessage {
+                        Layout.fillWidth: true
+                        visible: page.nativeCount && !page.updates.helperInstalled && !page.updates.dryRun
+                        type: Kirigami.MessageType.Warning
+                        text: i18n("The Wrangler helper is not installed, so pacman updates cannot be made from here.")
+                    }
+                    Repeater {
+                        model: (page.nat.items ?? []).slice(0, 80)
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            QQC2.Label { Layout.fillWidth: true; text: modelData.name; elide: Text.ElideRight; font.bold: true }
+                            QQC2.Label { text: modelData.old ? modelData.old + " → " + modelData.new : i18n("new: %1", modelData.new); opacity: 0.7 }
+                            QQC2.Label { text: Qt.locale().formattedDataSize(modelData.download); opacity: 0.7; Layout.minimumWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight }
+                        }
+                    }
+                    QQC2.Label { visible: (page.nat.items ?? []).length > 80; opacity: 0.7; text: i18n("… and %1 more", (page.nat.items ?? []).length - 80) }
+                }
+            }
+
+            // ---- Flatpak and snaps: per item
+            Repeater {
+                model: [{ id: "flatpak", title: i18n("Flatpak"), src: 2 }, { id: "snap", title: i18n("Snap"), src: 3 }]
+                delegate: Kirigami.AbstractCard {
+                    id: card
+                    required property var modelData
+                    readonly property var section: modelData.id === "flatpak" ? page.fp : page.sn
+                    Layout.fillWidth: true
+                    visible: card.section.enabled === true && (card.section.items ?? []).length > 0
+                    contentItem: ColumnLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        RowLayout {
+                            SourceBadge { source: card.modelData.src; text: card.modelData.title }
+                            Item { Layout.fillWidth: true }
+                            QQC2.Label { text: Qt.locale().formattedDataSize(card.section.downloadBytes ?? 0); opacity: 0.7 }
+                        }
+                        Repeater {
+                            model: card.section.items ?? []
+                            delegate: QQC2.CheckDelegate {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                checked: { page.ticked; return page.isTicked(modelData); }
+                                onToggled: page.setTicked(modelData.key, checked)
+                                contentItem: RowLayout {
+                                    Layout.leftMargin: Kirigami.Units.gridUnit * 2
+                                    QQC2.Label { Layout.fillWidth: true; text: modelData.name; elide: Text.ElideRight; font.bold: true }
+                                    QQC2.Label { text: modelData.old ? modelData.old + " → " + modelData.new : (modelData.detail ?? ""); opacity: 0.7 }
+                                    QQC2.Label { text: Qt.locale().formattedDataSize(modelData.download); opacity: 0.7 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: page.fp.ok === false
+                color: Kirigami.Theme.neutralTextColor
+                wrapMode: Text.Wrap
+                text: page.fp.error ?? ""
+            }
+
+            Kirigami.AbstractCard {
+                Layout.fillWidth: true
+                visible: page.aurSection.enabled === true && (page.aurSection.items ?? []).length > 0
+                contentItem: ColumnLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    RowLayout {
+                        SourceBadge { source: 1; text: i18n("AUR") }
+                        QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.8; text: i18n("Each AUR update needs its recipe read again, so these are never part of “update everything”.") }
+                    }
+                    Repeater {
+                        model: page.aurSection.items ?? []
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            QQC2.Label { Layout.fillWidth: true; text: modelData.name; font.bold: true; elide: Text.ElideRight }
+                            QQC2.Label { text: modelData.old + " → " + modelData.new; opacity: 0.7 }
+                            QQC2.Label { visible: modelData.flagged; text: i18n("flagged out of date"); color: Kirigami.Theme.neutralTextColor; font: Kirigami.Theme.smallFont }
+                            QQC2.Button { text: i18n("Review and update…"); icon.name: "document-edit"; onClicked: page.reviewAur(modelData.name) }
+                        }
+                    }
+                }
+            }
+
+            Kirigami.AbstractCard {
+                Layout.fillWidth: true
+                contentItem: RowLayout {
+                    SourceBadge { source: 4; text: i18n("AppImage") }
+                    QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.8; text: i18n("AppImages update one by one, and only when you ask, from the AppImages page.") }
+                    QQC2.Button { text: i18n("Open AppImages"); onClicked: page.openAppImages() }
+                }
+            }
+
+            // ---- older news, for reference
+            Kirigami.Heading { level: 3; text: i18n("Recent news"); visible: page.updates.news.length > 0 }
+            Repeater {
+                model: page.updates.news.slice(0, 12)
+                delegate: QQC2.ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    onClicked: Qt.openUrlExternally(modelData.link)
+                    contentItem: RowLayout {
+                        QQC2.Label { Layout.fillWidth: true; text: modelData.title; elide: Text.ElideRight; font.bold: modelData.manual }
+                        QQC2.Label { text: modelData.source + " · " + modelData.date; opacity: 0.6; font: Kirigami.Theme.smallFont }
+                    }
+                }
+            }
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: confirm
+        title: page.updates.dryRun ? i18n("Dry run") : i18n("Update now?")
+        subtitle: i18n("This updates the whole system%1%2.",
+                       page.fpKeys.length > 0 ? i18np(", %1 Flatpak item", ", %1 Flatpak items", page.fpKeys.length) : "",
+                       page.snKeys.length > 0 ? i18np(", %1 snap", ", %1 snaps", page.snKeys.length) : "")
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: page.updates.updateAll(page.nativeCount, page.fpKeys, page.snKeys)
+    }
+}

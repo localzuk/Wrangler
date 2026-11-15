@@ -1,0 +1,500 @@
+#include "AlpmScratch.h"
+#include "AppImageFixtures.h"
+#include "FakeServers.h"
+#include "appimage/HubInstallJob.h"
+#include "backends/alpm/AlpmBackend.h"
+#include "backends/fake/FakeBackend.h"
+#include "model/InstallController.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace Wrangler;
+
+namespace
+{
+CatalogEntry native(const char *pkg, const char *name, const char *summary, const char *asId = "", bool appdata = false)
+{
+    CatalogEntry e;
+    e.ref = {Source::Native, QString::fromLatin1(pkg)};
+    e.name = QString::fromLatin1(name);
+    e.summary = QString::fromLatin1(summary);
+    e.appstreamId = QString::fromLatin1(asId);
+    e.hasAppData = appdata;
+    e.categories = {QStringLiteral("Graphics")};
+    return e;
+}
+} // namespace
+
+// Browse, preview and install against a scratch pacman root and a file:// repository, plus fake snapd and GitHub.
+class InstallTest : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir m_dir;
+
+    struct Env {
+        ScratchRoot root;
+        AlpmBackend *backend = nullptr;
+        ItemListModel inventory;
+        JobQueue queue;
+        QTemporaryDir state;
+        CatalogService *catalog = nullptr;
+        Preferences *prefs = nullptr;
+        RemovalController *removal = nullptr;
+        InstallController *install = nullptr;
+        QList<CatalogEntry> entries;
+        std::unique_ptr<QObject> owner = std::make_unique<QObject>();
+
+        // `exec` decides what a job really does; Direct runs libalpm in the scratch root.
+        void init(Executors::Mode mode, const QList<ScratchRoot::Pkg> &installed, const QList<ScratchRoot::Pkg> &repo)
+        {
+            QVERIFY(root.install(installed));
+            QVERIFY(root.makeRepo(QStringLiteral("testrepo"), repo));
+            QVERIFY(Alpm::refreshDatabases(root.ctx).ok);
+            backend = new AlpmBackend(root.ctx.root, root.ctx.dbPath, QString(), owner.get());
+            inventory.setBackend(backend);
+            QSignalSpy loaded(&inventory, &ItemListModel::graphChanged);
+            inventory.reload();
+            QVERIFY(loaded.count() > 0 || loaded.wait(10000));
+
+            CatalogIndex::BuildOptions opts;
+            opts.readPacman = false;
+            opts.readAppStream = false;
+            opts.extra = entries;
+            QVERIFY(CatalogIndex::rebuild(state.filePath(QStringLiteral("catalog.sqlite")), opts));
+            catalog = new CatalogService(state.filePath(QStringLiteral("catalog.sqlite")), owner.get());
+            prefs = new Preferences(state.filePath(QStringLiteral("rc")), owner.get());
+            prefs->setAllowSnapStore(false); // never ask the real store from a test
+
+            Executors ex(mode);
+            ex.setAlpmContext(root.ctx);
+            removal = new RemovalController(&inventory, &queue, ex, AppImagePaths::sandbox(state.path()), owner.get());
+            install = new InstallController(catalog, &inventory, &queue, ex, removal, prefs,
+                                            AppImagePaths::sandbox(state.path()), owner.get());
+            install->setNativeContext(root.ctx);
+        }
+    };
+
+    static QVariantMap findApp(const QVariantList &results, const QString &name)
+    {
+        for (const QVariant &r : results) {
+            if (r.toMap().value(QStringLiteral("name")).toString() == name) {
+                return r.toMap();
+            }
+        }
+        return {};
+    }
+
+    static QString memberKey(const QVariantMap &app, int source)
+    {
+        for (const QVariant &m : app.value(QStringLiteral("members")).toList()) {
+            if (m.toMap().value(QStringLiteral("source")).toInt() == source) {
+                return m.toMap().value(QStringLiteral("key")).toString();
+            }
+        }
+        return {};
+    }
+
+    static void waitJob(JobQueue &q, int id, JobQueue::State want)
+    {
+        QTRY_COMPARE_WITH_TIMEOUT(q.stateOf(id), want, 30000);
+    }
+
+  private Q_SLOTS:
+    void searchGroupsSourcesAndPreferencesChooseTheRecommendedOne()
+    {
+        Env e;
+        e.entries = {native("newapp", "New App", "A new application", "org.example.NewApp", true),
+                     CatalogEntry{{Source::Flatpak, QStringLiteral("app/org.example.NewApp/x86_64/stable")},
+                                  QStringLiteral("New App"),
+                                  QStringLiteral("Flatpak build"),
+                                  QStringLiteral("org.example.NewApp"),
+                                  {},
+                                  {},
+                                  0,
+                                  0,
+                                  QStringLiteral("flathub"),
+                                  {QStringLiteral("Graphics")},
+                                  {},
+                                  {},
+                                  {},
+                                  {},
+                                  {},
+                                  {},
+                                  true},
+                     CatalogEntry{{Source::Snap, QStringLiteral("newapp")},
+                                  QStringLiteral("New App"),
+                                  QStringLiteral("Snap build"),
+                                  {},
+                                  {},
+                                  {},
+                                  0,
+                                  0,
+                                  QStringLiteral("stable"),
+                                  {},
+                                  {},
+                                  {},
+                                  {},
+                                  QStringLiteral("strict")}};
+        e.init(Executors::DryRun, {{QStringLiteral("installedthing")}}, {{QStringLiteral("newapp")}});
+
+        QSignalSpy results(e.install, &InstallController::resultsChanged);
+        e.install->search(QStringLiteral("new app"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        const QVariantMap app = findApp(e.install->results(), QStringLiteral("New App"));
+        QCOMPARE(app.value(QStringLiteral("members")).toList().size(), 3); // one card, three ways to get it
+
+        auto recommended = [&] {
+            for (const QVariant &m :
+                 findApp(e.install->results(), QStringLiteral("New App")).value(QStringLiteral("members")).toList()) {
+                if (m.toMap().value(QStringLiteral("recommended")).toBool()) {
+                    return m.toMap().value(QStringLiteral("source")).toInt();
+                }
+            }
+            return -1;
+        };
+        QCOMPARE(recommended(), int(Source::Native)); // default order: native first
+
+        e.prefs->setSourceOrder(
+            {QStringLiteral("Flatpak"), QStringLiteral("Native"), QStringLiteral("Snap"), QStringLiteral("AppImage")});
+        e.install->search(QStringLiteral("new app"));
+        QTRY_COMPARE_WITH_TIMEOUT(recommended(), int(Source::Flatpak), 10000);
+
+        // Per-category override: Graphics apps prefer snaps.
+        e.prefs->setCategoryOrder(QStringLiteral("Graphics"), {QStringLiteral("Snap")});
+        e.install->search(QStringLiteral("new app"));
+        QTRY_COMPARE_WITH_TIMEOUT(recommended(), int(Source::Snap), 10000);
+        // ...and the choice survives a restart.
+        const Preferences again(e.state.filePath(QStringLiteral("rc")));
+        QCOMPARE(again.orderFor({QStringLiteral("Graphics")}).first(), Source::Snap);
+        QCOMPARE(again.orderFor({QStringLiteral("Office")}).first(), Source::Flatpak);
+    }
+
+    void aWrongMatchCanBeSplitOutAndItSticks()
+    {
+        Env e;
+        e.entries = {native("newapp", "New App", "A new application", "org.example.NewApp", true),
+                     CatalogEntry{{Source::Snap, QStringLiteral("newapp")},
+                                  QStringLiteral("New App"),
+                                  QStringLiteral("Not actually the same"),
+                                  {},
+                                  {},
+                                  {},
+                                  0,
+                                  0,
+                                  QStringLiteral("stable")}};
+        e.init(Executors::DryRun, {{QStringLiteral("installedthing")}}, {{QStringLiteral("newapp")}});
+        e.install->search(QStringLiteral("new app"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        QVariantMap app = findApp(e.install->results(), QStringLiteral("New App"));
+        QCOMPARE(app.value(QStringLiteral("members")).toList().size(), 2);
+        QVERIFY(app.value(QStringLiteral("uncertain")).toBool()); // matched by name only: shown as a guess
+
+        e.install->splitMember(memberKey(app, int(Source::Snap)));
+        QTRY_COMPARE_WITH_TIMEOUT(e.install->results().size(), 2, 10000);
+        QCOMPARE(
+            findApp(e.install->results(), QStringLiteral("New App")).value(QStringLiteral("members")).toList().size(),
+            1);
+        const Preferences reloaded(e.state.filePath(QStringLiteral("rc")));
+        QVERIFY(!reloaded.matchOverrides().split.isEmpty());
+        e.prefs->resetMatching();
+    }
+
+    void planThenInstallDoesExactlyWhatWasPreviewed()
+    {
+        Env e;
+        e.entries = {native("soloapp", "Solo App", "One source only")};
+        e.init(Executors::Direct, {{QStringLiteral("installedthing")}},
+               {{QStringLiteral("soloapp"), QStringLiteral("1.0-1"), {QStringLiteral("libsolo")}},
+                {QStringLiteral("libsolo")}});
+        e.install->search(QStringLiteral("solo"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        const QVariantMap app = findApp(e.install->results(), QStringLiteral("Solo App"));
+        const QString key = memberKey(app, int(Source::Native));
+        QVERIFY(!key.isEmpty());
+
+        // Nothing can be installed before a plan exists.
+        QCOMPARE(e.install->install(key, false, false), 0);
+
+        QSignalSpy ready(e.install, &InstallController::planReady);
+        e.install->planApp(app.value(QStringLiteral("key")).toString());
+        QVERIFY(ready.wait(20000));
+        const QVariantMap plan = ready.first().at(2).toMap();
+        QVERIFY2(plan.value(QStringLiteral("ok")).toBool(), qPrintable(plan.value(QStringLiteral("error")).toString()));
+        QCOMPARE(plan.value(QStringLiteral("newCount")).toInt(), 2);
+        QCOMPARE(plan.value(QStringLiteral("sourceName")).toString(), QStringLiteral("Native"));
+        QCOMPARE(plan.value(QStringLiteral("sandbox")).toMap().value(QStringLiteral("level")).toString(),
+                 QStringLiteral("none"));
+        QVERIFY(plan.value(QStringLiteral("downloadBytes")).toLongLong() > 0);
+        QCOMPARE(plan.value(QStringLiteral("deltaBytes")).toLongLong(), qint64(2 * 4096));
+        QCOMPARE(plan.value(QStringLiteral("items")).toList().size(), 2);
+        const QVariantMap graph = plan.value(QStringLiteral("graph")).toMap();
+        QCOMPARE(graph.value(QStringLiteral("nodes")).toList().size(), 2);
+        QCOMPARE(graph.value(QStringLiteral("edges")).toList().size(), 1); // soloapp -> libsolo
+        QCOMPARE(e.install->cachedPlan(key).value(QStringLiteral("ok")), QVariant(true));
+
+        // The plan graph can be drawn: new nodes are marked as added.
+        e.install->showPlanGraph(key);
+        auto *pg = qobject_cast<PlanGraphModel *>(e.install->planGraph());
+        QTRY_COMPARE_WITH_TIMEOUT(pg->nodes().size(), 2, 10000);
+        int added = 0;
+        for (const QVariant &n : pg->nodes()) {
+            added += n.toMap().value(QStringLiteral("added")).toBool();
+        }
+        QCOMPARE(added, 2);
+        QCOMPARE(pg->edges().size(), 1);
+
+        const int id = e.install->install(key, false, false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Succeeded);
+        QVERIFY(e.root.installed(QStringLiteral("soloapp")) && e.root.installed(QStringLiteral("libsolo")));
+        QCOMPARE(e.root.reason(QStringLiteral("soloapp")), 0);
+        QCOMPARE(e.root.reason(QStringLiteral("libsolo")), 1);
+        QVERIFY(e.queue.logOf(id).join(QLatin1Char('\n')).contains(QStringLiteral("installing")));
+        // It is installed now, and the next search says so.
+        e.inventory.reload();
+        QSignalSpy reloaded(&e.inventory, &ItemListModel::graphChanged);
+        QVERIFY(reloaded.wait(10000));
+        e.install->search(QStringLiteral("solo"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            findApp(e.install->results(), QStringLiteral("Solo App")).value(QStringLiteral("installed")).toBool(),
+            10000);
+    }
+
+    void aProblemWithThePlanIsShownNotHidden()
+    {
+        Env e;
+        e.entries = {native("brokenapp", "Broken App", "Needs something that does not exist")};
+        e.init(Executors::Direct, {{QStringLiteral("installedthing")}},
+               {{QStringLiteral("brokenapp"), QStringLiteral("1.0-1"), {QStringLiteral("not-in-any-repo")}}});
+        e.install->search(QStringLiteral("broken"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        const QVariantMap app = findApp(e.install->results(), QStringLiteral("Broken App"));
+        QSignalSpy ready(e.install, &InstallController::planReady);
+        e.install->planApp(app.value(QStringLiteral("key")).toString());
+        QVERIFY(ready.wait(20000));
+        const QVariantMap plan = ready.first().at(2).toMap();
+        QVERIFY(!plan.value(QStringLiteral("ok")).toBool());
+        QVERIFY2(plan.value(QStringLiteral("error")).toString().contains(QStringLiteral("not-in-any-repo")),
+                 qPrintable(plan.value(QStringLiteral("error")).toString()));
+        QCOMPARE(e.install->install(memberKey(app, int(Source::Native)), false, false), 0);
+        QVERIFY(!e.root.installed(QStringLiteral("brokenapp")));
+    }
+
+    void switchSourceInstallsTheNewOneBeforeRemovingTheOldOne()
+    {
+        Env e;
+        e.entries = {native("newtool", "New Tool", "Replacement")};
+        e.init(Executors::Direct, {{QStringLiteral("oldtool")}}, {{QStringLiteral("newtool")}});
+        e.install->search(QStringLiteral("new tool"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        const QVariantMap app = findApp(e.install->results(), QStringLiteral("New Tool"));
+        const QString key = memberKey(app, int(Source::Native));
+        QSignalSpy ready(e.install, &InstallController::planReady);
+        e.install->planApp(app.value(QStringLiteral("key")).toString());
+        QVERIFY(ready.wait(20000));
+
+        const QString oldKey = ItemListModel::refKey({Source::Native, QStringLiteral("oldtool")});
+        const QVariantMap removalPreview = e.install->previewSwitch(oldKey);
+        QVERIFY(removalPreview.value(QStringLiteral("ok")).toBool());
+
+        const int id = e.install->switchSource(key, oldKey, false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Succeeded);
+        QTRY_VERIFY_WITH_TIMEOUT(!e.root.installed(QStringLiteral("oldtool")), 20000);
+        QVERIFY(e.root.installed(QStringLiteral("newtool")));
+    }
+
+    void aFailedInstallLeavesTheOldVersionInPlace()
+    {
+        Env e;
+        e.entries = {native("newtool", "New Tool", "Replacement")};
+        e.init(Executors::Direct, {{QStringLiteral("oldtool")}}, {{QStringLiteral("newtool")}});
+        e.install->search(QStringLiteral("new tool"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        const QVariantMap app = findApp(e.install->results(), QStringLiteral("New Tool"));
+        QSignalSpy ready(e.install, &InstallController::planReady);
+        e.install->planApp(app.value(QStringLiteral("key")).toString());
+        QVERIFY(ready.wait(20000));
+
+        QFile lock(Alpm::lockFilePath(e.root.ctx)); // another package manager is busy: the install fails
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        lock.close();
+        const int id =
+            e.install->switchSource(memberKey(app, int(Source::Native)),
+                                    ItemListModel::refKey({Source::Native, QStringLiteral("oldtool")}), false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Failed);
+        QTest::qWait(300);
+        QVERIFY(e.root.installed(QStringLiteral("oldtool"))); // never left with neither
+        QVERIFY(!e.root.installed(QStringLiteral("newtool")));
+    }
+
+    void classicSnapsNeedExplicitConsent()
+    {
+        QTemporaryDir sockDir;
+        const QString sock = sockDir.filePath(QStringLiteral("snapd.socket"));
+        fakes::FakeSnapd snapd(sock);
+        snapd.script[QStringLiteral("GET /v2/find?name=code")] = {
+            {200, "{\"result\":[{\"name\":\"code\",\"title\":\"Code\",\"base\":\"core20\",\"confinement\":\"classic\","
+                  "\"download-size\":500,\"channel\":\"stable\"}]}"}};
+        snapd.script[QStringLiteral("GET /v2/snaps")] = {{200, "{\"result\":[{\"name\":\"core20\"}]}"}};
+
+        Env e;
+        CatalogEntry snap;
+        snap.ref = {Source::Snap, QStringLiteral("code")};
+        snap.name = QStringLiteral("Code");
+        snap.confinement = QStringLiteral("classic");
+        e.entries = {snap};
+        e.init(Executors::DryRun, {{QStringLiteral("installedthing")}}, {{QStringLiteral("unused")}});
+        e.install->setSnapSocket(sock);
+        e.install->search(QStringLiteral("code"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        const QVariantMap app = findApp(e.install->results(), QStringLiteral("Code"));
+        const QString key = memberKey(app, int(Source::Snap));
+        QSignalSpy ready(e.install, &InstallController::planReady);
+        e.install->planApp(app.value(QStringLiteral("key")).toString());
+        QVERIFY(ready.wait(20000));
+        const QVariantMap plan = ready.first().at(2).toMap();
+        QVERIFY2(plan.value(QStringLiteral("ok")).toBool(), qPrintable(plan.value(QStringLiteral("error")).toString()));
+        QCOMPARE(plan.value(QStringLiteral("sandbox")).toMap().value(QStringLiteral("level")).toString(),
+                 QStringLiteral("none"));
+        QVERIFY(plan.value(QStringLiteral("classic")).toBool());
+
+        QCOMPARE(e.install->install(key, false, false), 0); // refused without consent
+        const int id = e.install->install(key, true, false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Succeeded);
+        QVERIFY(e.queue.logOf(id).join(QLatin1Char('\n')).contains(QStringLiteral("snap install --classic code")));
+    }
+
+    void preferencesAreValidatedAndPersisted()
+    {
+        QTemporaryDir d;
+        const QString file = d.filePath(QStringLiteral("rc"));
+        {
+            Preferences p(file);
+            QCOMPARE(p.sourceOrder(), Preferences::allSourceNames());
+            QVERIFY(!p.appImageHub()); // unverified catalogue: opt in
+            QVERIFY(p.allowSnapStore());
+            p.setSourceOrder({QStringLiteral("Snap"), QStringLiteral("nonsense"), QStringLiteral("Snap")});
+            QCOMPARE(p.sourceOrder().first(), QStringLiteral("Snap"));
+            QCOMPARE(p.sourceOrder().size(), 4); // nothing lost, nothing invented, no duplicates
+            p.setEnabledSources({QStringLiteral("Native"), QStringLiteral("Flatpak")});
+            p.setAppImageHub(true);
+            p.setRefreshPolicy(QStringLiteral("nonsense"));
+            QCOMPARE(p.refreshPolicy(), QStringLiteral("daily"));
+            p.setRefreshPolicy(QStringLiteral("manual"));
+        }
+        const Preferences q(file);
+        QCOMPARE(q.sourceOrder().first(), QStringLiteral("Snap"));
+        QCOMPARE(q.enabledSources(), (QStringList{QStringLiteral("Native"), QStringLiteral("Flatpak")}));
+        QVERIFY(q.appImageHub());
+        QCOMPARE(q.refreshPolicy(), QStringLiteral("manual"));
+        const quint32 mask = q.sourceMask();
+        QVERIFY(mask & (1u << int(Source::Native)));
+        QVERIFY(!(mask & (1u << int(Source::Aur)))); // the AUR is its own opt-in, even with pacman on
+        QVERIFY(mask & (1u << int(Source::Flatpak)));
+        QVERIFY(!(mask & (1u << int(Source::Snap))));
+        Preferences withAur(file);
+        QVERIFY(!withAur.includeAur());
+        withAur.setIncludeAur(true);
+        QVERIFY(withAur.sourceMask() & (1u << int(Source::Aur)));
+        QVERIFY(Preferences(file).includeAur()); // and it persists
+        QVERIFY(!(mask & (1u << int(Source::AppImage))));
+    }
+
+    void communityAppImagesAreDownloadedCheckedAndImportedNeverRun()
+    {
+        QCOMPARE(HubInstallJob::pickAsset(
+                     {QStringLiteral("Tool-1.0-aarch64.AppImage"), QStringLiteral("Tool-1.0-x86_64.AppImage"),
+                      QStringLiteral("Tool-1.0-x86_64.AppImage.zsync"), QStringLiteral("Tool.exe")}),
+                 QStringLiteral("Tool-1.0-x86_64.AppImage"));
+        QCOMPARE(HubInstallJob::pickAsset({QStringLiteral("Tool.AppImage")}),
+                 QStringLiteral("Tool.AppImage")); // no arch in the name: take it
+        QCOMPARE(HubInstallJob::pickAsset({QStringLiteral("Tool-arm64.AppImage"), QStringLiteral("Tool.dmg")}),
+                 QString());
+
+        if (QStandardPaths::findExecutable(QStringLiteral("mksquashfs")).isEmpty()) {
+            QSKIP("squashfs-tools not installed");
+        }
+        fakes::FakeServer srv;
+        const QString built = fixtures::buildAppImage(m_dir.path(), m_dir.path() + QStringLiteral("/served"),
+                                                      QStringLiteral("served.AppImage"), QStringLiteral("Hub Tool"),
+                                                      QStringLiteral("1.0"), "payload");
+        QFile bf(built);
+        QVERIFY(bf.open(QIODevice::ReadOnly));
+        const QByteArray bytes = bf.readAll();
+
+        QJsonObject rel;
+        QJsonArray assets;
+        auto asset = [&](const QString &name, const QString &path) {
+            QJsonObject a;
+            a[QStringLiteral("name")] = name;
+            a[QStringLiteral("browser_download_url")] = QString(srv.base() + path);
+            assets.append(a);
+        };
+        asset(QStringLiteral("HubTool-1.0-aarch64.AppImage"), QStringLiteral("/dl/arm"));
+        asset(QStringLiteral("HubTool-1.0-x86_64.AppImage"), QStringLiteral("/dl/x86"));
+        rel[QStringLiteral("assets")] = assets;
+        srv.routes[QStringLiteral("/repos/someone/hubtool/releases/latest")] = {200, "application/json",
+                                                                                QJsonDocument(rel).toJson()};
+        srv.routes[QStringLiteral("/dl/x86")] = {200, "application/octet-stream", bytes};
+
+        const AppImagePaths paths = AppImagePaths::sandbox(m_dir.path() + QStringLiteral("/hub"));
+        HubInstallJob job(paths, QStringLiteral("someone/hubtool"), QStringLiteral("Hub Tool"), true);
+        job.setApiBase(srv.base());
+        QStringList log;
+        connect(&job, &Job::logLine, this, [&](const QString &l) { log << l; });
+        QSignalSpy finished(&job, &Job::finished);
+        job.start();
+        QVERIFY(finished.wait(20000));
+        QVERIFY2(finished.first().first().toBool(), qPrintable(job.summary()));
+        const QString joined = log.join(QLatin1Char('\n'));
+        QVERIFY(joined.contains(QStringLiteral("unverified")));
+        QVERIFY(joined.contains(QStringLiteral("SHA-256")));
+        const QString landed = paths.library + QStringLiteral("/HubTool-1.0-x86_64.AppImage");
+        QVERIFY(QFile::exists(landed));
+        QVERIFY(QFileInfo(landed).isExecutable());
+        QVERIFY(AppImageManager(paths).state(landed).inMenu);
+        QVERIFY(QDir(paths.updateDir()).entryList(QDir::Files).isEmpty()); // no .part left behind
+        QVERIFY(srv.requested.contains(QStringLiteral("GET /dl/x86")) &&
+                !srv.requested.contains(QStringLiteral("GET /dl/arm")));
+    }
+
+    void aCommunityDownloadThatIsNotAnAppImageIsRejected()
+    {
+        fakes::FakeServer srv;
+        QJsonObject rel, a;
+        a[QStringLiteral("name")] = QStringLiteral("Fake-x86_64.AppImage");
+        a[QStringLiteral("browser_download_url")] = QString(srv.base() + QStringLiteral("/dl/fake"));
+        rel[QStringLiteral("assets")] = QJsonArray{a};
+        srv.routes[QStringLiteral("/repos/someone/fake/releases/latest")] = {200, "application/json",
+                                                                             QJsonDocument(rel).toJson()};
+        srv.routes[QStringLiteral("/dl/fake")] = {200, "text/html", "<html>not an appimage</html>"};
+        const AppImagePaths paths = AppImagePaths::sandbox(m_dir.path() + QStringLiteral("/hub2"));
+        HubInstallJob job(paths, QStringLiteral("someone/fake"), QStringLiteral("Fake"), false);
+        job.setApiBase(srv.base());
+        QSignalSpy finished(&job, &Job::finished);
+        job.start();
+        QVERIFY(finished.wait(20000));
+        QVERIFY(!finished.first().first().toBool());
+        QVERIFY(QDir(paths.library).entryList(QDir::Files).isEmpty());
+        QVERIFY(QDir(paths.updateDir()).entryList(QDir::Files).isEmpty());
+
+        // No GitHub project, no download.
+        HubInstallJob bad(paths, QStringLiteral("not a repo"), QStringLiteral("Bad"), false);
+        QSignalSpy badDone(&bad, &Job::finished);
+        bad.start();
+        QVERIFY(badDone.wait(5000));
+        QVERIFY(!badDone.first().first().toBool());
+    }
+};
+
+QTEST_GUILESS_MAIN(InstallTest)
+#include "tst_install.moc"

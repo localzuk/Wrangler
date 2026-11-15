@@ -1,0 +1,672 @@
+#include "helper/AlpmOps.h"
+
+#include <QDir>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSet>
+
+#include <alpm.h>
+
+namespace Wrangler::Alpm
+{
+namespace
+{
+thread_local const Context *g_ctx = nullptr;
+thread_local QStringList *g_warnings = nullptr;
+
+QString str(const char *s)
+{
+    return s ? QString::fromUtf8(s) : QString();
+}
+
+void note(const QString &line)
+{
+    if (g_ctx && g_ctx->log) {
+        g_ctx->log(line);
+    }
+}
+
+void logCb(void *, alpm_loglevel_t level, const char *fmt, va_list args)
+{
+    if (!(level & (ALPM_LOG_ERROR | ALPM_LOG_WARNING))) {
+        return;
+    }
+    char buf[1024];
+    vsnprintf(buf, sizeof buf, fmt, args);
+    note(QString::fromUtf8(buf).trimmed());
+}
+
+void eventCb(void *, alpm_event_t *e)
+{
+    switch (e->type) {
+    case ALPM_EVENT_PACKAGE_OPERATION_START: {
+        const auto &op = e->package_operation;
+        alpm_pkg_t *p = const_cast<alpm_pkg_t *>(op.newpkg ? op.newpkg : op.oldpkg);
+        const char *verb = op.operation == ALPM_PACKAGE_INSTALL     ? "installing"
+                           : op.operation == ALPM_PACKAGE_UPGRADE   ? "upgrading"
+                           : op.operation == ALPM_PACKAGE_REINSTALL ? "reinstalling"
+                                                                    : "removing";
+        note(QStringLiteral("%1 %2 %3")
+                 .arg(QLatin1String(verb), str(alpm_pkg_get_name(p)), str(alpm_pkg_get_version(p))));
+        break;
+    }
+    case ALPM_EVENT_SCRIPTLET_INFO:
+        note(str(e->scriptlet_info.line).trimmed());
+        break;
+    case ALPM_EVENT_HOOK_RUN_START:
+        note(QStringLiteral("running hook %1").arg(str(e->hook_run.desc)));
+        break;
+    case ALPM_EVENT_DB_RETRIEVE_START:
+        note(QStringLiteral("refreshing package databases"));
+        break;
+    case ALPM_EVENT_INTEGRITY_START:
+        note(QStringLiteral("checking package integrity"));
+        break;
+    default:
+        break;
+    }
+}
+
+void questionCb(void *, alpm_question_t *q)
+{
+    // Nothing in a Wrangler transaction may ask the user mid-way. Take the safe answer, and say what happened.
+    switch (q->type) {
+    case ALPM_QUESTION_SELECT_PROVIDER: {
+        q->select_provider.use_index = 0;
+        QStringList names;
+        for (alpm_list_t *i = q->select_provider.providers; i; i = i->next) {
+            names << str(alpm_pkg_get_name(static_cast<alpm_pkg_t *>(i->data)));
+        }
+        const QString msg =
+            QStringLiteral("%1 can be provided by %2; using %3")
+                .arg(str(q->select_provider.depend->name), names.join(QStringLiteral(", ")), names.value(0));
+        note(msg);
+        if (g_warnings && !g_warnings->contains(msg)) {
+            g_warnings->append(msg);
+        }
+        break;
+    }
+    case ALPM_QUESTION_INSTALL_IGNOREPKG:
+        q->install_ignorepkg.install = 0;
+        break;
+    case ALPM_QUESTION_REPLACE_PKG:
+        q->replace.replace = 0;
+        break;
+    case ALPM_QUESTION_CONFLICT_PKG:
+        q->conflict.remove = 0;
+        break;
+    case ALPM_QUESTION_CORRUPTED_PKG:
+        q->corrupted.remove = 0;
+        break;
+    case ALPM_QUESTION_REMOVE_PKGS:
+        q->remove_pkgs.skip = 0;
+        break;
+    case ALPM_QUESTION_IMPORT_KEY:
+        q->import_key.import = 0; // never trust a new key unattended
+        note(QStringLiteral("a signing key is not trusted; refusing to import it automatically"));
+        break;
+    default:
+        break;
+    }
+}
+
+void downloadCb(void *, const char *filename, alpm_download_event_type_t event, void *data)
+{
+    if (event == ALPM_DOWNLOAD_PROGRESS && g_ctx && g_ctx->progress) {
+        const auto *p = static_cast<alpm_download_event_progress_t *>(data);
+        if (p->total > 0) {
+            g_ctx->progress(int(p->downloaded * 100 / p->total));
+        }
+    } else if (event == ALPM_DOWNLOAD_INIT) {
+        note(QStringLiteral("downloading %1").arg(str(filename)));
+    }
+}
+
+void progressCb(void *, alpm_progress_t progress, const char *, int percent, size_t howmany, size_t current)
+{
+    if (progress == ALPM_PROGRESS_ADD_START || progress == ALPM_PROGRESS_UPGRADE_START) {
+        if (g_ctx && g_ctx->progress && howmany > 0) {
+            g_ctx->progress(int(((current > 0 ? current - 1 : 0) * 100 + size_t(percent)) / howmany));
+        }
+    }
+}
+
+int parseSigLevel(const QStringList &tokens, int inherited)
+{
+    // Same words as pacman.conf. Package*/Database* apply to one side only; bare words apply to both.
+    if (tokens.isEmpty()) {
+        return inherited;
+    }
+    int level = 0;
+    auto pkg = [&](int bits) { level = (level & ~(ALPM_SIG_PACKAGE | ALPM_SIG_PACKAGE_OPTIONAL)) | bits; };
+    auto db = [&](int bits) { level = (level & ~(ALPM_SIG_DATABASE | ALPM_SIG_DATABASE_OPTIONAL)) | bits; };
+    for (const QString &t : tokens) {
+        const bool onlyPkg = t.startsWith(QLatin1String("Package")), onlyDb = t.startsWith(QLatin1String("Database"));
+        const QString w = onlyPkg ? t.mid(7) : (onlyDb ? t.mid(8) : t);
+        auto apply = [&](int pkgBits, int dbBits) {
+            if (!onlyDb) {
+                pkg(pkgBits);
+            }
+            if (!onlyPkg) {
+                db(dbBits);
+            }
+        };
+        if (w == QLatin1String("Never")) {
+            apply(0, 0);
+        } else if (w == QLatin1String("Optional")) {
+            apply(ALPM_SIG_PACKAGE | ALPM_SIG_PACKAGE_OPTIONAL, ALPM_SIG_DATABASE | ALPM_SIG_DATABASE_OPTIONAL);
+        } else if (w == QLatin1String("Required")) {
+            apply(ALPM_SIG_PACKAGE, ALPM_SIG_DATABASE);
+        } else if (w == QLatin1String("TrustedOnly")) {
+            if (!onlyDb) {
+                level &= ~(ALPM_SIG_PACKAGE_MARGINAL_OK | ALPM_SIG_PACKAGE_UNKNOWN_OK);
+            }
+            if (!onlyPkg) {
+                level &= ~(ALPM_SIG_DATABASE_MARGINAL_OK | ALPM_SIG_DATABASE_UNKNOWN_OK);
+            }
+        } else if (w == QLatin1String("TrustAll")) {
+            if (!onlyDb) {
+                level |= ALPM_SIG_PACKAGE_MARGINAL_OK | ALPM_SIG_PACKAGE_UNKNOWN_OK;
+            }
+            if (!onlyPkg) {
+                level |= ALPM_SIG_DATABASE_MARGINAL_OK | ALPM_SIG_DATABASE_UNKNOWN_OK;
+            }
+        }
+    }
+    return level;
+}
+
+QStringList confLines(const QStringList &args)
+{
+    QProcess p;
+    p.start(QStringLiteral("pacman-conf"), args);
+    if (!p.waitForFinished(10000) || p.exitCode() != 0) {
+        return {};
+    }
+    return QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+}
+
+struct Handle {
+    alpm_handle_t *h = nullptr;
+    QString error;
+    Handle(const Context &ctx, bool servers)
+    {
+        alpm_errno_t err = ALPM_ERR_OK;
+        h = alpm_initialize(ctx.root.toUtf8().constData(), ctx.dbPath.toUtf8().constData(), &err);
+        if (!h) {
+            error = QStringLiteral("Could not open the package database: %1").arg(str(alpm_strerror(err)));
+            return;
+        }
+        if (!ctx.logFile.isEmpty()) {
+            alpm_option_set_logfile(h, ctx.logFile.toUtf8().constData());
+        }
+        alpm_option_set_logcb(h, logCb, nullptr);
+        alpm_option_set_eventcb(h, eventCb, nullptr);
+        alpm_option_set_questioncb(h, questionCb, nullptr);
+        alpm_option_set_dlcb(h, downloadCb, nullptr);
+        alpm_option_set_progresscb(h, progressCb, nullptr);
+        if (!ctx.cacheDir.isEmpty()) {
+            alpm_option_add_cachedir(h, ctx.cacheDir.toUtf8().constData());
+        }
+        if (!ctx.gpgDir.isEmpty()) {
+            alpm_option_set_gpgdir(h, ctx.gpgDir.toUtf8().constData());
+        }
+        for (const QString &a : ctx.architectures) {
+            alpm_option_add_architecture(h, a.toUtf8().constData());
+        }
+        for (const QString &i : ctx.ignorePkgs) {
+            alpm_option_add_ignorepkg(h, i.toUtf8().constData());
+        }
+        if (ctx.localFileSigLevel >= 0) {
+            alpm_option_set_local_file_siglevel(h, ctx.localFileSigLevel);
+        }
+        if (ctx.remoteFileSigLevel >= 0) {
+            alpm_option_set_remote_file_siglevel(h, ctx.remoteFileSigLevel);
+        }
+        for (const RepoSpec &r : ctx.repos) {
+            // A read-only plan runs unprivileged and cannot read the keyring, so it does not verify database
+            // signatures; the privileged install and refresh do, with the levels pacman.conf asks for.
+            const int level = !servers ? 0 : (r.sigLevel >= 0 ? r.sigLevel : ALPM_SIG_USE_DEFAULT);
+            alpm_db_t *db = alpm_register_syncdb(h, r.name.toUtf8().constData(), level);
+            if (db && servers) {
+                for (const QString &s : r.servers) {
+                    alpm_db_add_server(db, s.toUtf8().constData());
+                }
+            }
+        }
+    }
+    ~Handle()
+    {
+        if (h) {
+            alpm_release(h);
+        }
+    }
+    Handle(const Handle &) = delete;
+    Handle &operator=(const Handle &) = delete;
+
+    alpm_list_t *syncDbs() const { return alpm_get_syncdbs(h); }
+};
+
+QString failureText(alpm_handle_t *h, alpm_list_t *data)
+{
+    const alpm_errno_t e = alpm_errno(h);
+    QStringList detail;
+    for (alpm_list_t *i = data; i; i = i->next) {
+        switch (e) {
+        case ALPM_ERR_UNSATISFIED_DEPS: {
+            auto *m = static_cast<alpm_depmissing_t *>(i->data);
+            char *dep = alpm_dep_compute_string(m->depend);
+            detail << QStringLiteral("%1 needs %2").arg(str(m->target), str(dep));
+            free(dep);
+            break;
+        }
+        case ALPM_ERR_CONFLICTING_DEPS: {
+            auto *c = static_cast<alpm_conflict_t *>(i->data);
+            detail << QStringLiteral("%1 conflicts with %2")
+                          .arg(str(alpm_pkg_get_name(c->package1)), str(alpm_pkg_get_name(c->package2)));
+            break;
+        }
+        case ALPM_ERR_PKG_INVALID_SIG:
+        case ALPM_ERR_PKG_INVALID_CHECKSUM:
+        case ALPM_ERR_PKG_INVALID:
+            detail << str(static_cast<const char *>(i->data));
+            break;
+        default:
+            break;
+        }
+    }
+    return detail.isEmpty() ? str(alpm_strerror(e))
+                            : str(alpm_strerror(e)) + QStringLiteral(": ") + detail.join(QStringLiteral("; "));
+}
+
+struct ScopedCtx {
+    ScopedCtx(const Context &c, QStringList *warnings)
+    {
+        g_ctx = &c;
+        g_warnings = warnings;
+    }
+    ~ScopedCtx()
+    {
+        g_ctx = nullptr;
+        g_warnings = nullptr;
+    }
+};
+
+// Adds the targets; returns an error text, or empty.
+QString queueTargets(alpm_handle_t *h, alpm_list_t *dbs, const QStringList &targets)
+{
+    alpm_db_t *local = alpm_get_localdb(h);
+    for (const QString &t : targets) {
+        alpm_pkg_t *pkg = alpm_find_dbs_satisfier(h, dbs, t.toUtf8().constData());
+        if (!pkg) {
+            return QStringLiteral("%1 was not found in any repository").arg(t);
+        }
+        if (alpm_pkg_t *have = alpm_db_get_pkg(local, alpm_pkg_get_name(pkg));
+            have && alpm_pkg_vercmp(alpm_pkg_get_version(have), alpm_pkg_get_version(pkg)) == 0) {
+            return QStringLiteral("%1 is already installed").arg(t);
+        }
+        if (alpm_add_pkg(h, pkg) != 0) {
+            return QStringLiteral("Could not queue %1: %2").arg(t, str(alpm_strerror(alpm_errno(h))));
+        }
+    }
+    return {};
+}
+
+Plan readPlan(alpm_handle_t *h, Plan plan)
+{
+    alpm_db_t *local = alpm_get_localdb(h);
+    qint64 removedSize = 0, oldOfUpgraded = 0, newSize = 0;
+    alpm_list_t *added = alpm_trans_get_add(h);
+    for (alpm_list_t *i = added; i; i = i->next) {
+        auto *pkg = static_cast<alpm_pkg_t *>(i->data);
+        PackageChange c;
+        // Who needs whom, for drawing the plan: dependencies met inside the plan, and a few already installed.
+        for (alpm_list_t *d = alpm_pkg_get_depends(pkg); d; d = d->next) {
+            char *dep = alpm_dep_compute_string(static_cast<alpm_depend_t *>(d->data));
+            if (alpm_pkg_t *in = alpm_find_satisfier(added, dep); in && in != pkg) {
+                const QString n = str(alpm_pkg_get_name(in));
+                if (!c.needs.contains(n)) {
+                    c.needs << n;
+                }
+            } else if (alpm_pkg_t *have = alpm_find_satisfier(alpm_db_get_pkgcache(local), dep);
+                       have && c.needsInstalled.size() < 6) {
+                const QString n = str(alpm_pkg_get_name(have));
+                if (!c.needsInstalled.contains(n)) {
+                    c.needsInstalled << n;
+                }
+            }
+            free(dep);
+        }
+        c.name = str(alpm_pkg_get_name(pkg));
+        c.version = str(alpm_pkg_get_version(pkg));
+        c.repo = str(alpm_db_get_name(alpm_pkg_get_db(pkg)));
+        c.downloadSize = alpm_pkg_download_size(pkg);
+        c.installedSize = alpm_pkg_get_isize(pkg);
+        newSize += c.installedSize;
+        plan.downloadBytes += c.downloadSize;
+        if (alpm_pkg_t *old = alpm_db_get_pkg(local, alpm_pkg_get_name(pkg))) {
+            c.oldVersion = str(alpm_pkg_get_version(old));
+            c.oldInstalledSize = alpm_pkg_get_isize(old);
+            oldOfUpgraded += c.oldInstalledSize;
+            plan.upgrade.append(c);
+        } else {
+            plan.install.append(c);
+        }
+    }
+    for (alpm_list_t *i = alpm_trans_get_remove(h); i; i = i->next) {
+        auto *pkg = static_cast<alpm_pkg_t *>(i->data);
+        plan.remove << str(alpm_pkg_get_name(pkg));
+        removedSize += alpm_pkg_get_isize(pkg);
+    }
+    plan.installDeltaBytes = newSize - oldOfUpgraded - removedSize;
+    plan.ok = true;
+    return plan;
+}
+} // namespace
+
+QStringList Plan::names() const
+{
+    QStringList n;
+    for (const PackageChange &c : install) {
+        n << c.name;
+    }
+    for (const PackageChange &c : upgrade) {
+        n << c.name;
+    }
+    return n;
+}
+
+bool loadFromPacmanConf(Context &ctx)
+{
+    const QStringList repos = confLines({QStringLiteral("--repo-list")});
+    if (repos.isEmpty()) {
+        return false;
+    }
+    ctx.architectures =
+        confLines({QStringLiteral("Architecture")}).replaceInStrings(QStringLiteral("Architecture = "), QString());
+    ctx.ignorePkgs =
+        confLines({QStringLiteral("IgnorePkg")}).replaceInStrings(QStringLiteral("IgnorePkg = "), QString());
+    const QStringList gpg = confLines({QStringLiteral("GPGDir")});
+    ctx.gpgDir = gpg.isEmpty() ? QString() : gpg.first().section(QLatin1String(" = "), 1);
+    auto levelOf = [](const QStringList &args, int inherited) {
+        QStringList tokens;
+        for (const QString &l : confLines(args)) {
+            tokens << l.section(QLatin1String(" = "), 1).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        }
+        return parseSigLevel(tokens, inherited);
+    };
+    const int global =
+        levelOf({QStringLiteral("SigLevel")}, ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE_OPTIONAL | ALPM_SIG_DATABASE);
+    ctx.localFileSigLevel = levelOf({QStringLiteral("LocalFileSigLevel")}, global);
+    ctx.remoteFileSigLevel = levelOf({QStringLiteral("RemoteFileSigLevel")}, global);
+    ctx.repos.clear();
+    for (const QString &name : repos) {
+        RepoSpec r;
+        r.name = name;
+        for (const QString &l : confLines({QStringLiteral("--repo"), name, QStringLiteral("Server")})) {
+            r.servers << l.section(QLatin1String(" = "), 1);
+        }
+        r.sigLevel = levelOf({QStringLiteral("--repo"), name, QStringLiteral("SigLevel")}, global);
+        ctx.repos.append(r);
+    }
+    return true;
+}
+
+Plan planInstall(const Context &in, const QStringList &targets, SystemUpgrade upgrade)
+{
+    Plan plan;
+    auto fail = [&](const QString &msg) {
+        plan.error = msg;
+        return plan;
+    };
+    if (targets.isEmpty() && upgrade == SystemUpgrade::No) {
+        return fail(QStringLiteral("Nothing to install"));
+    }
+    for (const QString &t : targets) {
+        if (!validPackageName(t)) {
+            return fail(QStringLiteral("\"%1\" is not a valid package name").arg(t));
+        }
+    }
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        return fail(QStringLiteral("Could not read the pacman configuration"));
+    }
+    ScopedCtx scope(ctx, &plan.warnings);
+    Handle handle(ctx, false);
+    if (!handle.h) {
+        return fail(handle.error);
+    }
+    // NOLOCK: this is a read-only look, exactly like `pacman -S --print`.
+    if (alpm_trans_init(handle.h, ALPM_TRANS_FLAG_NOLOCK) != 0) {
+        return fail(QStringLiteral("Could not start the planner: %1").arg(str(alpm_strerror(alpm_errno(handle.h)))));
+    }
+    if (upgrade == SystemUpgrade::Yes) {
+        alpm_sync_sysupgrade(handle.h, 0);
+        plan.systemUpgrade = true;
+    }
+    const QString queued = queueTargets(handle.h, handle.syncDbs(), targets);
+    if (!queued.isEmpty()) {
+        alpm_trans_release(handle.h);
+        return fail(queued);
+    }
+    alpm_list_t *data = nullptr;
+    if (alpm_trans_prepare(handle.h, &data) != 0) {
+        const QString msg = failureText(handle.h, data);
+        alpm_trans_release(handle.h);
+        return fail(msg);
+    }
+    plan.systemUpgrade = upgrade == SystemUpgrade::Yes && !readPlan(handle.h, plan).upgrade.isEmpty();
+    const bool sys = plan.systemUpgrade;
+    const QStringList warnings = plan.warnings;
+    plan = readPlan(handle.h, plan);
+    plan.systemUpgrade = sys;
+    plan.warnings = warnings;
+    alpm_trans_release(handle.h);
+
+    // IgnorePkg keeps some packages at their old version while the rest moves on: say which, because that is how
+    // a partial upgrade sneaks in.
+    for (alpm_list_t *i = alpm_db_get_pkgcache(alpm_get_localdb(handle.h)); i; i = i->next) {
+        auto *pkg = static_cast<alpm_pkg_t *>(i->data);
+        if (alpm_pkg_should_ignore(handle.h, pkg) && alpm_sync_get_new_version(pkg, handle.syncDbs())) {
+            plan.heldBack << str(alpm_pkg_get_name(pkg));
+        }
+    }
+    static const QRegularExpression rebootRe(
+        QStringLiteral("^(linux(-[a-z0-9-]+)?|systemd|systemd-libs|glibc|nvidia(-[a-z0-9-]+)?|mesa|dbus|dbus-broker|"
+                       "amd-ucode|intel-ucode)$"));
+    for (const PackageChange &c : plan.upgrade) {
+        plan.rebootAdvised = plan.rebootAdvised || rebootRe.match(c.name).hasMatch();
+    }
+    return plan;
+}
+
+Plan planUpgrade(const Context &ctx)
+{
+    return planInstall(ctx, {}, SystemUpgrade::Yes);
+}
+
+Result refreshDatabases(const Context &in)
+{
+    Result r;
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        r.error = QStringLiteral("Could not read the pacman configuration");
+        return r;
+    }
+    ScopedCtx scope(ctx, nullptr);
+    Handle handle(ctx, true);
+    if (!handle.h) {
+        r.error = handle.error;
+        return r;
+    }
+    // Like pacman -Sy: take the lock, then update every database.
+    if (alpm_trans_init(handle.h, 0) != 0) {
+        const bool busy = alpm_errno(handle.h) == ALPM_ERR_HANDLE_LOCK;
+        r.busy = busy;
+        r.error = busy ? QStringLiteral("Another package manager is running (%1)")
+                             .arg(runningPackageManagers().join(QStringLiteral(", ")))
+                       : QStringLiteral("Could not take the database lock");
+        return r;
+    }
+    const int rc = alpm_db_update(handle.h, handle.syncDbs(), 0);
+    alpm_trans_release(handle.h);
+    if (rc < 0) {
+        r.error =
+            QStringLiteral("Refreshing the package databases failed: %1").arg(str(alpm_strerror(alpm_errno(handle.h))));
+        return r;
+    }
+    r.ok = true;
+    return r;
+}
+
+namespace
+{
+Result runTransaction(const Context &in, const QStringList &targets, const QStringList &expected, bool upgradeOnly);
+}
+
+Result installPackages(const Context &in, const QStringList &targets, const QStringList &expected)
+{
+    return runTransaction(in, targets, expected, false);
+}
+
+Result upgradeSystem(const Context &in, const QStringList &expected)
+{
+    // Refuses to run without the list the user confirmed: an unattended full upgrade is not something to guess at.
+    if (expected.isEmpty()) {
+        Result r;
+        r.error = QStringLiteral("There is no confirmed list of packages to upgrade");
+        return r;
+    }
+    return runTransaction(in, {}, expected, true);
+}
+
+namespace
+{
+Result runTransaction(const Context &in, const QStringList &targets, const QStringList &expected, bool upgradeOnly)
+{
+    Result r;
+    auto fail = [&](const QString &msg, bool busy = false) {
+        r.error = msg;
+        r.busy = busy;
+        return r;
+    };
+    if ((targets.isEmpty() && !upgradeOnly) || targets.size() > 200) {
+        return fail(QStringLiteral("Nothing to install, or too many targets"));
+    }
+    for (const QString &t : targets) {
+        if (!validPackageName(t)) {
+            return fail(QStringLiteral("\"%1\" is not a valid package name").arg(t));
+        }
+    }
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        return fail(QStringLiteral("Could not read the pacman configuration"));
+    }
+    QStringList warnings;
+    ScopedCtx scope(ctx, &warnings);
+    Handle handle(ctx, true);
+    if (!handle.h) {
+        return fail(handle.error);
+    }
+    if (alpm_trans_init(handle.h, 0) != 0) {
+        const bool busy = alpm_errno(handle.h) == ALPM_ERR_HANDLE_LOCK;
+        return fail(
+            busy ? QStringLiteral("Another package manager is running (%1)")
+                       .arg(runningPackageManagers().join(QStringLiteral(", ")))
+                 : QStringLiteral("Could not start the transaction: %1").arg(str(alpm_strerror(alpm_errno(handle.h)))),
+            busy);
+    }
+    // Never a partial upgrade: whatever is out of date is upgraded in the same transaction.
+    alpm_sync_sysupgrade(handle.h, 0);
+    const QString queued = queueTargets(handle.h, handle.syncDbs(), targets);
+    if (!queued.isEmpty()) {
+        alpm_trans_release(handle.h);
+        return fail(queued);
+    }
+    alpm_list_t *data = nullptr;
+    if (alpm_trans_prepare(handle.h, &data) != 0) {
+        const QString msg = failureText(handle.h, data);
+        alpm_trans_release(handle.h);
+        return fail(msg);
+    }
+    const Plan now = readPlan(handle.h, Plan());
+    if (!expected.isEmpty()) {
+        const QSet<QString> want(expected.begin(), expected.end());
+        const QStringList nowNames = now.names();
+        const QSet<QString> have(nowNames.begin(), nowNames.end());
+        if (want != have) {
+            QStringList extra = (have - want).values(), missing = (want - have).values();
+            extra.sort();
+            missing.sort();
+            alpm_trans_release(handle.h);
+            return fail(QStringLiteral("The plan changed since the preview (extra: %1; no longer needed: %2). Nothing "
+                                       "was changed; review it again.")
+                            .arg(extra.isEmpty() ? QStringLiteral("none") : extra.join(QStringLiteral(", ")),
+                                 missing.isEmpty() ? QStringLiteral("none") : missing.join(QStringLiteral(", "))));
+        }
+    }
+    note(QStringLiteral("installing %1 package(s)").arg(now.install.size() + now.upgrade.size()));
+    if (alpm_trans_commit(handle.h, &data) != 0) {
+        const QString msg = QStringLiteral("The installation failed: %1").arg(failureText(handle.h, data));
+        alpm_trans_release(handle.h);
+        return fail(msg);
+    }
+    alpm_trans_release(handle.h);
+    r.ok = true;
+    r.affected = now.names();
+    return r;
+}
+} // namespace
+
+DepState dependencyState(const Context &in, const QString &dependency)
+{
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        return DepState::Missing;
+    }
+    Handle handle(ctx, false);
+    if (!handle.h) {
+        return DepState::Missing;
+    }
+    const QByteArray dep = dependency.toUtf8();
+    if (alpm_find_satisfier(alpm_db_get_pkgcache(alpm_get_localdb(handle.h)), dep.constData())) {
+        return DepState::Installed;
+    }
+    return alpm_find_dbs_satisfier(handle.h, handle.syncDbs(), dep.constData()) ? DepState::InRepo : DepState::Missing;
+}
+
+bool isInstalled(const Context &ctx, const QString &name)
+{
+    Handle handle(ctx, false);
+    return handle.h && alpm_db_get_pkg(alpm_get_localdb(handle.h), name.toUtf8().constData());
+}
+
+QList<InstalledPackage> foreignPackages(const Context &in)
+{
+    QList<InstalledPackage> out;
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        return out;
+    }
+    Handle handle(ctx, false);
+    if (!handle.h) {
+        return out;
+    }
+    for (alpm_list_t *i = alpm_db_get_pkgcache(alpm_get_localdb(handle.h)); i; i = i->next) {
+        auto *pkg = static_cast<alpm_pkg_t *>(i->data);
+        bool inRepo = false;
+        for (alpm_list_t *d = handle.syncDbs(); d && !inRepo; d = d->next) {
+            inRepo = alpm_db_get_pkg(static_cast<alpm_db_t *>(d->data), alpm_pkg_get_name(pkg)) != nullptr;
+        }
+        if (!inRepo) {
+            out.append({str(alpm_pkg_get_name(pkg)), str(alpm_pkg_get_version(pkg))});
+        }
+    }
+    return out;
+}
+
+int versionCompare(const QString &a, const QString &b)
+{
+    return alpm_pkg_vercmp(a.toUtf8().constData(), b.toUtf8().constData());
+}
+} // namespace Wrangler::Alpm

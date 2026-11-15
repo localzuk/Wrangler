@@ -1,0 +1,136 @@
+#pragma once
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+
+namespace Wrangler::Alpm
+{
+// Everything that changes the pacman database. This code runs as root inside the KAuth helper, so it is small,
+// validates every input and never does more than it was asked: no cascades, no recursion, no HoldPkg removals.
+// A sync repository as pacman.conf describes it.
+struct RepoSpec {
+    QString name;
+    QStringList servers;
+    int sigLevel = -1; // libalpm bit set; -1: libalpm's default
+};
+
+struct Context {
+    QString root = QStringLiteral("/");
+    QString dbPath = QStringLiteral("/var/lib/pacman");
+    QString logFile = QStringLiteral("/var/log/pacman.log");
+    QString cacheDir = QStringLiteral("/var/cache/pacman/pkg");
+    QString confFile = QStringLiteral("/etc/pacman.conf");
+    // Repositories and options for syncing/installing. Empty `repos` means "read them from pacman.conf with
+    // pacman-conf" (see loadFromPacmanConf); tests fill them in directly with file:// repositories.
+    QList<RepoSpec> repos;
+    QStringList architectures;
+    QStringList ignorePkgs;
+    QString gpgDir;
+    int localFileSigLevel = -1;
+    int remoteFileSigLevel = -1;
+    std::function<void(const QString &)> log;
+    std::function<void(int)> progress;
+};
+
+struct Result {
+    bool ok = false;
+    bool busy = false; // another package manager holds the database lock
+    QString error;
+    QStringList affected;
+};
+
+// A real package name: letters, digits and @ . _ + -, not starting with - or .
+bool validPackageName(const QString &name);
+QString lockFilePath(const Context &ctx);
+bool lockHeld(const Context &ctx);
+// Names of running package managers (pacman, paru, yay, pamac...), for the "waiting for ..." message.
+QStringList runningPackageManagers();
+QStringList holdPackages(const Context &ctx);
+
+// Removes exactly `names`. Fails, changing nothing, if the transaction would remove anything else,
+// break a dependency, or touch a HoldPkg. `nosave` also deletes modified config files (pacman -n).
+Result removePackages(const Context &ctx, const QStringList &names, bool nosave);
+// pacman -D --asexplicit / --asdeps
+Result setReason(const Context &ctx, const QStringList &names, bool explicitReason);
+
+struct CacheFile {
+    QString path;
+    QString packageName;
+    QString version;
+    qint64 size = 0;
+    bool installed = false; // this exact version is the installed one
+    bool packageInstalled = false;
+};
+QList<CacheFile> cacheFiles(const Context &ctx);
+// What cleaning would delete: all but the newest `keep` versions of each package, and optionally every
+// version of packages that are no longer installed.
+QList<CacheFile> cacheCleanPlan(const Context &ctx, int keep, bool removeUninstalled);
+// Deletes the listed files (and their .sig). Only package files inside ctx.cacheDir are accepted.
+Result removeCacheFiles(const Context &ctx, const QStringList &files);
+
+// Fills repos, architectures, ignore lists, GPG dir and signature levels from `pacman-conf`, which applies
+// pacman's own parsing (Include, mirrorlists, SigLevel inheritance). Returns false if pacman-conf is unusable.
+bool loadFromPacmanConf(Context &ctx);
+
+struct PackageChange {
+    QString name;
+    QString version;
+    QString oldVersion; // set for upgrades
+    QString repo;
+    qint64 downloadSize = 0; // 0 when already in the cache
+    qint64 installedSize = 0;
+    qint64 oldInstalledSize = 0;
+    QStringList needs;          // other packages in this plan that this one depends on
+    QStringList needsInstalled; // already-installed packages it depends on (a few; for the plan graph)
+};
+
+struct Plan {
+    bool ok = false;
+    QString error;
+    QList<PackageChange> install; // new packages: the targets and the dependencies they pull in
+    QList<PackageChange> upgrade; // packages upgraded along the way
+    QStringList remove;           // packages replaced or removed because of conflicts
+    bool systemUpgrade = false;   // the plan includes a full system upgrade (see SystemUpgrade::Yes)
+    qint64 downloadBytes = 0;
+    qint64 installDeltaBytes = 0; // disk space change: new minus old minus removed
+    QStringList warnings;         // e.g. a provider was chosen automatically
+    QStringList heldBack;         // newer versions exist but IgnorePkg keeps them back: a partial-upgrade risk
+    bool rebootAdvised = false;   // kernel, systemd, glibc or a driver is being upgraded
+    QStringList names() const;    // everything that will be installed or upgraded
+};
+
+enum class SystemUpgrade { No, Yes };
+
+// What installing `targets` would do, computed by libalpm itself with the same resolver `pacman -S` uses, without
+// taking the database lock or changing anything. With SystemUpgrade::Yes the plan starts from a full upgrade of
+// whatever is out of date, which is what Arch requires whenever the sync databases are newer than the system.
+Plan planInstall(const Context &ctx, const QStringList &targets, SystemUpgrade upgrade);
+
+// What a full system upgrade would do right now with the package databases as they are. Same as planInstall with no
+// targets: one resolver, one answer.
+Plan planUpgrade(const Context &ctx);
+// Upgrades the whole system (never part of it). `expected` is the list of package names the user saw.
+Result upgradeSystem(const Context &ctx, const QStringList &expected);
+
+// Installs `targets` (always together with the system upgrade, never as a partial upgrade). `expected` is the list
+// of package names the user saw in the preview: if the recomputed plan differs, nothing is changed.
+Result installPackages(const Context &ctx, const QStringList &targets, const QStringList &expected);
+
+// Downloads fresh sync databases (pacman -Sy). Safe on its own only because installPackages always upgrades too.
+Result refreshDatabases(const Context &ctx);
+
+// Read-only questions about the local system, for the AUR review and update checks.
+enum class DepState { Installed, InRepo, Missing };
+DepState dependencyState(const Context &ctx, const QString &dependency); // "zlib>=1.2" style
+bool isInstalled(const Context &ctx, const QString &name);
+struct InstalledPackage {
+    QString name;
+    QString version;
+};
+// Installed packages that are in none of the sync repositories: built locally or from the AUR.
+QList<InstalledPackage> foreignPackages(const Context &ctx);
+int versionCompare(const QString &a, const QString &b); // like vercmp(8): <0, 0, >0
+} // namespace Wrangler::Alpm

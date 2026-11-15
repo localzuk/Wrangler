@@ -1,0 +1,343 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+// Pick where to get an app from. Each source shows what installing it really does: what is new, how much is
+// downloaded, how much disk it takes, and how sandboxed it is, computed by that source's own tool.
+Kirigami.Dialog {
+    id: dialog
+
+    required property QtObject installer
+    required property QtObject removal
+
+    property var app: ({})
+    property var plans: ({})           // memberKey -> plan
+    property string detailKey: ""      // member whose items/graph are expanded
+    property bool showGraph: true
+    property var consent: ({})         // memberKey -> true when the user accepted a classic snap
+    property var reviewed: ({})        // memberKey -> true when the user says they read the AUR recipe
+
+    function openFor(appMap) {
+        app = appMap;
+        plans = {};
+        detailKey = "";
+        consent = {};
+        reviewed = {};
+        installer.planApp(appMap.key);
+        open();
+    }
+    function member(key) { return app.members.find(m => m.key === key); }
+    readonly property var installedMember: (app.members ?? []).find(m => m.installed)
+
+    Connections {
+        target: dialog.installer
+        function onPlanReady(appKey, memberKey, plan) {
+            if (appKey !== dialog.app.key) return;
+            const p = Object.assign({}, dialog.plans);
+            p[memberKey] = plan;
+            dialog.plans = p;
+            if (plan.ok && (dialog.detailKey === "" || plan.review !== undefined)) {
+                // An AUR recipe is shown first, because reading it is the point.
+                dialog.detailKey = memberKey;
+                dialog.installer.showPlanGraph(memberKey);
+            }
+        }
+    }
+
+    title: app.name ?? ""
+    padding: Kirigami.Units.largeSpacing
+    preferredWidth: Kirigami.Units.gridUnit * 52
+    preferredHeight: Kirigami.Units.gridUnit * 36
+    standardButtons: Kirigami.Dialog.Close
+
+    ColumnLayout {
+        spacing: Kirigami.Units.largeSpacing
+
+        // Opaque, so the page behind the dialog (its app icons) never shows through gaps between the cards.
+        Rectangle { anchors.fill: parent; z: -1; color: Kirigami.Theme.backgroundColor }
+
+        QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: dialog.app.summary ?? ""; opacity: 0.8 }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: dialog.installer.dryRun
+            type: Kirigami.MessageType.Information
+            text: i18n("Dry-run mode: installing only records what would be done.")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: dialog.app.uncertain === true
+            type: Kirigami.MessageType.Warning
+            text: i18n("Some of these were matched by name only (marked ?). If one is a different app, use “not the same app” from the card's menu.")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: dialog.installedMember !== undefined
+            type: Kirigami.MessageType.Positive
+            text: dialog.installedMember ? i18n("Already installed from %1. Installing from another source offers to switch: the new one goes in first, the old one is removed only after it works.", dialog.installedMember.sourceName) : ""
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+            Repeater {
+                model: dialog.app.members ?? []
+                delegate: Kirigami.AbstractCard {
+                    id: col
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
+                    readonly property var plan: dialog.plans[modelData.key]
+                    readonly property bool classic: plan !== undefined && plan.classic === true
+                    readonly property bool aur: plan !== undefined && plan.review !== undefined
+                    readonly property bool readIt: dialog.reviewed[modelData.key] === true
+                    readonly property bool accepted: dialog.consent[modelData.key] === true
+                    readonly property bool canInstall: plan !== undefined && plan.ok === true && !modelData.installed
+                        && !(plan.needsHelper === true) && (!classic || accepted) && (!aur || readIt)
+
+                    contentItem: ColumnLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        RowLayout {
+                            SourceBadge { source: col.modelData.source; text: col.modelData.sourceName }
+                            QQC2.Label { visible: col.modelData.recommended; text: i18n("★ your preference") ; font: Kirigami.Theme.smallFont }
+                            Item { Layout.fillWidth: true }
+                            QQC2.Label { visible: col.modelData.installed; text: i18n("Installed ✓"); opacity: 0.7 }
+                        }
+                        QQC2.Label { text: col.modelData.version ? i18n("Version %1", col.modelData.version) : ""; visible: text.length > 0; opacity: 0.7 }
+                        QQC2.Label { text: col.modelData.origin ? i18n("From %1", col.modelData.origin) : ""; visible: text.length > 0; opacity: 0.7; font: Kirigami.Theme.smallFont }
+                        Kirigami.Separator { Layout.fillWidth: true }
+
+                        QQC2.BusyIndicator { visible: col.plan === undefined; running: visible; Layout.alignment: Qt.AlignHCenter }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: col.plan !== undefined && !col.plan.ok
+                            wrapMode: Text.Wrap
+                            color: Kirigami.Theme.negativeTextColor
+                            text: col.plan ? col.plan.error : ""
+                        }
+                        ColumnLayout {
+                            visible: col.plan !== undefined && col.plan.ok === true
+                            spacing: Kirigami.Units.smallSpacing
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                font.bold: true
+                                text: col.plan ? i18np("Adds %1 item", "Adds %1 items", col.plan.newCount) + (col.plan.upgradeCount > 0 ? i18np(", upgrades %1", ", upgrades %1", col.plan.upgradeCount) : "") : ""
+                            }
+                            QQC2.Label { text: col.plan ? (col.plan.sizeUnknown ? i18n("Download and size: known only after the build") : i18n("Download: %1", Qt.locale().formattedDataSize(col.plan.downloadBytes))) : "" }
+                            QQC2.Label { visible: col.plan && !col.plan.sizeUnknown; text: col.plan ? i18n("Disk space: %1%2", col.plan.deltaBytes >= 0 ? "+" : "−", Qt.locale().formattedDataSize(Math.abs(col.plan.deltaBytes))) : "" }
+                            RowLayout {
+                                Kirigami.Icon {
+                                    source: col.plan ? (col.plan.sandbox.level === "sandboxed" ? "security-high" : col.plan.sandbox.level === "partial" ? "security-medium" : "security-low") : ""
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                                }
+                                QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: col.plan ? col.plan.sandbox.text : "" }
+                            }
+                            Repeater {
+                                model: col.plan ? col.plan.sandbox.permissions : []
+                                delegate: QQC2.Label { required property string modelData; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "• " + modelData; opacity: 0.8; font: Kirigami.Theme.smallFont; Layout.leftMargin: Kirigami.Units.largeSpacing }
+                            }
+                            Repeater {
+                                model: col.plan ? col.plan.warnings : []
+                                delegate: QQC2.Label {
+                                    required property string modelData
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    text: "⚠ " + modelData
+                                    color: Kirigami.Theme.neutralTextColor
+                                    font: Kirigami.Theme.smallFont
+                                }
+                            }
+                            QQC2.CheckBox {
+                                visible: col.aur
+                                text: i18n("I have read the recipe below")
+                                checked: col.readIt
+                                onToggled: { const r = Object.assign({}, dialog.reviewed); r[col.modelData.key] = checked; dialog.reviewed = r; }
+                            }
+                            QQC2.CheckBox {
+                                visible: col.classic
+                                text: i18n("I understand it is not sandboxed")
+                                checked: col.accepted
+                                onToggled: { const c = Object.assign({}, dialog.consent); c[col.modelData.key] = checked; dialog.consent = c; }
+                            }
+                            QQC2.Button {
+                                text: dialog.detailKey === col.modelData.key ? i18n("Hide details") : i18n("Show what gets added")
+                                flat: true
+                                icon.name: "view-list-tree"
+                                onClicked: {
+                                    dialog.detailKey = dialog.detailKey === col.modelData.key ? "" : col.modelData.key;
+                                    if (dialog.detailKey !== "") dialog.installer.showPlanGraph(dialog.detailKey);
+                                }
+                            }
+                        }
+                        Item { Layout.fillHeight: true }
+                        QQC2.Button {
+                            Layout.fillWidth: true
+                            text: col.modelData.installed ? i18n("Installed") : (col.aur ? (dialog.installer.dryRun ? i18n("Dry run: build in a terminal") : i18n("Build in a terminal"))
+                                : (dialog.installedMember ? i18n("Switch to %1", col.modelData.sourceName) : (dialog.installer.dryRun ? i18n("Dry run") : i18n("Install"))))
+                            icon.name: dialog.installedMember ? "exchange-positions" : "download"
+                            highlighted: col.modelData.recommended
+                            enabled: col.canInstall
+                            onClicked: {
+                                const id = col.aur
+                                    ? dialog.installer.installAur(col.modelData.key, col.readIt)
+                                    : (dialog.installedMember
+                                       ? dialog.installer.switchSource(col.modelData.key, dialog.installedMember.installedKey, col.accepted)
+                                       : dialog.installer.install(col.modelData.key, col.accepted, true));
+                                if (id > 0) dialog.close();
+                            }
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: col.plan !== undefined && col.plan.needsHelper === true
+                            wrapMode: Text.Wrap
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.neutralTextColor
+                            text: i18n("The Wrangler helper is not installed, so pacman changes cannot be made from here.")
+                        }
+                    }
+                }
+            }
+        }
+
+
+        // AUR: the recipe itself. Everything the build will run is here.
+        ColumnLayout {
+            Layout.fillWidth: true
+            readonly property var plan: dialog.plans[dialog.detailKey]
+            visible: plan !== undefined && plan.review !== undefined
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Heading { level: 3; text: i18n("Read the recipe before building") }
+            QQC2.Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: parent.plan && parent.plan.review ? i18n("From %1 · %2. %3", parent.plan.review.maintainer || i18n("nobody (orphaned)"), parent.plan.review.details, parent.plan.review.previouslyReviewed ? i18n("You approved an earlier version of it.") : i18n("You have not seen this recipe before.")) : ""
+                opacity: 0.8
+            }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: parent.plan !== undefined && parent.plan.review !== undefined && parent.plan.review.changedSinceReview === true
+                type: Kirigami.MessageType.Warning
+                text: i18n("This recipe changed since you last approved it. These are the changes:")
+            }
+            QQC2.TextArea {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 10
+                visible: parent.plan !== undefined && parent.plan.review !== undefined && parent.plan.review.changedSinceReview === true
+                readOnly: true
+                text: parent.plan && parent.plan.review ? parent.plan.review.diff : ""
+                font.family: "monospace"
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: i18n("Changes to the recipe since you last approved it")
+            }
+            Repeater {
+                model: parent.plan && parent.plan.review ? parent.plan.review.findings : []
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+                    Kirigami.Icon {
+                        source: modelData.severity === 2 ? "dialog-error" : modelData.severity === 1 ? "dialog-warning" : "dialog-information"
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        Accessible.name: modelData.severity === 2 ? i18n("Serious") : modelData.severity === 1 ? i18n("Warning") : i18n("Note")
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WrapAnywhere
+                        text: (modelData.line > 0 ? i18n("Line %1: ", modelData.line) : "") + modelData.message + (modelData.excerpt ? "  —  " + modelData.excerpt : "")
+                        color: modelData.severity === 2 ? Kirigami.Theme.negativeTextColor : modelData.severity === 1 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
+                    }
+                }
+            }
+            Kirigami.Heading { level: 4; text: i18n("Needs"); visible: parent.plan !== undefined && parent.plan.review !== undefined && parent.plan.dependencies.length > 0 }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: parent.parent.plan && parent.parent.plan.dependencies ? parent.parent.plan.dependencies : []
+                    delegate: Kirigami.Chip {
+                        required property var modelData
+                        text: modelData.name + " · " + (modelData.state === "installed" ? i18n("installed") : modelData.state === "repo" ? i18n("from the repositories") : modelData.state === "aur" ? i18n("from the AUR too") : i18n("not found"))
+                        checkable: false
+                        closable: false
+                        opacity: modelData.state === "installed" ? 0.6 : 1
+                    }
+                }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+                text: i18n("The helper (%1) builds this as you, in a terminal you can see, and asks for your password there. Its own review prompt stays on.", parent.plan ? parent.plan.helper : "")
+            }
+            Kirigami.Heading { level: 4; text: i18n("PKGBUILD") }
+            QQC2.TextArea {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 16
+                readOnly: true
+                text: parent.plan && parent.plan.review ? parent.plan.review.pkgbuild : ""
+                font.family: "monospace"
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: i18n("The PKGBUILD recipe")
+            }
+            Kirigami.Heading { level: 4; text: i18n("Install script (%1): runs as root", parent.plan && parent.plan.review ? parent.plan.review.installFile : ""); visible: parent.plan !== undefined && parent.plan.review !== undefined && parent.plan.review.installScript.length > 0 }
+            QQC2.TextArea {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 8
+                visible: parent.plan !== undefined && parent.plan.review !== undefined && parent.plan.review.installScript.length > 0
+                readOnly: true
+                text: parent.plan && parent.plan.review ? parent.plan.review.installScript : ""
+                font.family: "monospace"
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: i18n("The install script")
+            }
+        }
+
+        // What exactly gets added, for the source picked above.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: dialog.detailKey !== "" && dialog.plans[dialog.detailKey] !== undefined && dialog.plans[dialog.detailKey].ok === true
+            spacing: Kirigami.Units.smallSpacing
+            readonly property var plan: dialog.plans[dialog.detailKey]
+            RowLayout {
+                Kirigami.Heading { level: 4; text: i18n("What gets added") ; Layout.fillWidth: true }
+                QQC2.Button { text: dialog.showGraph ? i18n("List") : i18n("Graph"); flat: true; onClicked: dialog.showGraph = !dialog.showGraph }
+            }
+            GraphView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 15
+                visible: dialog.showGraph && !dialog.installer.planGraph.useList
+                graphModel: dialog.installer.planGraph
+            }
+            QQC2.Label {
+                visible: dialog.showGraph && !dialog.installer.planGraph.useList
+                font: Kirigami.Theme.smallFont
+                opacity: 0.7
+                text: i18n("Green: new. Blue: upgraded. Grey: already installed and needed.")
+            }
+            Repeater {
+                model: !dialog.showGraph || dialog.installer.planGraph.useList ? ((parent.plan ? parent.plan.items : []).slice(0, 60)) : []
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Rectangle { width: Kirigami.Units.smallSpacing; Layout.fillHeight: true; color: modelData.state === "upgrade" ? SourceColors.upgraded : SourceColors.added }
+                    QQC2.Label { Layout.fillWidth: true; text: modelData.name + "  " + modelData.version + (modelData.oldVersion ? "  (from " + modelData.oldVersion + ")" : ""); elide: Text.ElideRight }
+                    QQC2.Label { text: Qt.locale().formattedDataSize(modelData.download); opacity: 0.7 }
+                }
+            }
+            Kirigami.Heading { level: 5; text: i18n("Equivalent command"); visible: !!(parent.plan && parent.plan.commands.length > 0) }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: parent.plan !== undefined && parent.plan.commands.length > 0
+                wrapMode: Text.WrapAnywhere
+                font.family: "monospace"
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                text: parent.plan ? parent.plan.commands.join("\n") : ""
+            }
+        }
+    }
+}

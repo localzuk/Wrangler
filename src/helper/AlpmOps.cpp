@@ -1,0 +1,394 @@
+#include "helper/AlpmOps.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QRegularExpression>
+#include <QSet>
+
+#include <algorithm>
+#include <alpm.h>
+
+namespace Wrangler::Alpm
+{
+namespace
+{
+thread_local const Context *g_ctx = nullptr;
+
+QString str(const char *s)
+{
+    return s ? QString::fromUtf8(s) : QString();
+}
+
+void note(const QString &line)
+{
+    if (g_ctx && g_ctx->log) {
+        g_ctx->log(line);
+    }
+}
+
+void logCallback(void *, alpm_loglevel_t level, const char *fmt, va_list args)
+{
+    if (!(level & (ALPM_LOG_ERROR | ALPM_LOG_WARNING))) {
+        return;
+    }
+    char buf[1024];
+    vsnprintf(buf, sizeof buf, fmt, args);
+    note(QString::fromUtf8(buf).trimmed());
+}
+
+void eventCallback(void *, alpm_event_t *event)
+{
+    switch (event->type) {
+    case ALPM_EVENT_PACKAGE_OPERATION_START:
+        if (event->package_operation.operation == ALPM_PACKAGE_REMOVE) {
+            note(QStringLiteral("removing %1 %2")
+                     .arg(str(alpm_pkg_get_name(event->package_operation.oldpkg)),
+                          str(alpm_pkg_get_version(event->package_operation.oldpkg))));
+        }
+        break;
+    case ALPM_EVENT_SCRIPTLET_INFO:
+        note(str(event->scriptlet_info.line).trimmed());
+        break;
+    case ALPM_EVENT_HOOK_RUN_START:
+        note(QStringLiteral("running hook %1").arg(str(event->hook_run.desc)));
+        break;
+    default:
+        break;
+    }
+}
+
+void progressCallback(void *, alpm_progress_t progress, const char *, int percent, size_t howmany, size_t current)
+{
+    if (progress != ALPM_PROGRESS_REMOVE_START || !g_ctx || !g_ctx->progress || howmany == 0) {
+        return;
+    }
+    g_ctx->progress(int(((current > 0 ? current - 1 : 0) * 100 + size_t(percent)) / howmany));
+}
+
+void questionCallback(void *, alpm_question_t *q)
+{
+    // A removal should never need to ask anything; if it does, answer "no" and say so.
+    note(QStringLiteral("pacman asked a question (type %1); answering no").arg(int(q->type)));
+}
+
+struct Handle {
+    alpm_handle_t *h = nullptr;
+    QString error;
+    explicit Handle(const Context &ctx)
+    {
+        alpm_errno_t err = ALPM_ERR_OK;
+        h = alpm_initialize(ctx.root.toUtf8().constData(), ctx.dbPath.toUtf8().constData(), &err);
+        if (!h) {
+            error = QStringLiteral("Could not open the package database: %1").arg(str(alpm_strerror(err)));
+            return;
+        }
+        if (!ctx.logFile.isEmpty()) {
+            alpm_option_set_logfile(h, ctx.logFile.toUtf8().constData());
+        }
+        alpm_option_set_logcb(h, logCallback, nullptr);
+        alpm_option_set_eventcb(h, eventCallback, nullptr);
+        alpm_option_set_progresscb(h, progressCallback, nullptr);
+        alpm_option_set_questioncb(h, questionCallback, nullptr);
+    }
+    ~Handle()
+    {
+        if (h) {
+            alpm_release(h);
+        }
+    }
+    Handle(const Handle &) = delete;
+    Handle &operator=(const Handle &) = delete;
+};
+
+struct ContextScope {
+    explicit ContextScope(const Context &c) { g_ctx = &c; }
+    ~ContextScope() { g_ctx = nullptr; }
+};
+
+Result fail(const QString &message, bool busy = false)
+{
+    Result r;
+    r.error = message;
+    r.busy = busy;
+    return r;
+}
+
+QString depmissingText(alpm_list_t *data)
+{
+    QStringList parts;
+    for (alpm_list_t *i = data; i; i = i->next) {
+        auto *m = static_cast<alpm_depmissing_t *>(i->data);
+        parts << QStringLiteral("%1 is needed by %2").arg(str(m->target), str(m->causingpkg));
+    }
+    return parts.join(QStringLiteral("; "));
+}
+
+const QRegularExpression &cacheName()
+{
+    static const QRegularExpression re(QStringLiteral("^(.+)-([^-]+-[^-]+)-([^-]+)\\.pkg\\.tar(\\.[A-Za-z0-9]+)?$"));
+    return re;
+}
+} // namespace
+
+bool validPackageName(const QString &name)
+{
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$"));
+    return !name.isEmpty() && name.size() <= 255 && re.match(name).hasMatch();
+}
+
+QString lockFilePath(const Context &ctx)
+{
+    return QDir(ctx.dbPath).filePath(QStringLiteral("db.lck"));
+}
+
+bool lockHeld(const Context &ctx)
+{
+    return QFileInfo::exists(lockFilePath(ctx));
+}
+
+QStringList runningPackageManagers()
+{
+    static const QSet<QString> names{QStringLiteral("pacman"), QStringLiteral("paru"),         QStringLiteral("yay"),
+                                     QStringLiteral("pamac"),  QStringLiteral("pamac-daemon"), QStringLiteral("octopi"),
+                                     QStringLiteral("makepkg")};
+    QStringList found;
+    for (const QString &pid : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool numeric = false;
+        pid.toInt(&numeric);
+        if (!numeric) {
+            continue;
+        }
+        QFile comm(QStringLiteral("/proc/%1/comm").arg(pid));
+        if (comm.open(QIODevice::ReadOnly)) {
+            const QString name = QString::fromUtf8(comm.readAll()).trimmed();
+            if (names.contains(name) && !found.contains(name)) {
+                found << name;
+            }
+        }
+    }
+    return found;
+}
+
+QStringList holdPackages(const Context &ctx)
+{
+    QStringList hold;
+    QFile f(ctx.confFile);
+    if (f.open(QIODevice::ReadOnly)) {
+        while (!f.atEnd()) {
+            const QString line = QString::fromUtf8(f.readLine()).trimmed();
+            if (line.startsWith(QLatin1String("HoldPkg"))) {
+                hold << line.section(QLatin1Char('='), 1)
+                            .split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+            }
+        }
+    }
+    return hold;
+}
+
+Result removePackages(const Context &ctx, const QStringList &names, bool nosave)
+{
+    ContextScope scope(ctx);
+    if (names.isEmpty()) {
+        return fail(QStringLiteral("No packages were given"));
+    }
+    if (names.size() > 2000) {
+        return fail(QStringLiteral("Too many packages in one transaction"));
+    }
+    for (const QString &n : names) {
+        if (!validPackageName(n)) {
+            return fail(QStringLiteral("\"%1\" is not a valid package name").arg(n));
+        }
+    }
+    const QStringList holdList = ctx.confFile.isEmpty() ? QStringList() : holdPackages(ctx);
+    const QSet<QString> hold(holdList.begin(), holdList.end());
+    for (const QString &n : names) {
+        if (hold.contains(n)) {
+            return fail(QStringLiteral("%1 is listed in HoldPkg in pacman.conf; Wrangler will not remove it").arg(n));
+        }
+    }
+
+    Handle handle(ctx);
+    if (!handle.h) {
+        return fail(handle.error);
+    }
+    alpm_db_t *local = alpm_get_localdb(handle.h);
+    QList<alpm_pkg_t *> pkgs;
+    for (const QString &n : names) {
+        alpm_pkg_t *p = alpm_db_get_pkg(local, n.toUtf8().constData());
+        if (!p) {
+            return fail(QStringLiteral("%1 is not installed").arg(n));
+        }
+        pkgs << p;
+    }
+
+    if (alpm_trans_init(handle.h, nosave ? ALPM_TRANS_FLAG_NOSAVE : 0) != 0) {
+        const alpm_errno_t e = alpm_errno(handle.h);
+        const bool busy = e == ALPM_ERR_HANDLE_LOCK;
+        return fail(busy ? QStringLiteral("Another package manager is running (%1)")
+                               .arg(runningPackageManagers().join(QStringLiteral(", ")))
+                         : QStringLiteral("Could not start the transaction: %1").arg(str(alpm_strerror(e))),
+                    busy);
+    }
+    for (alpm_pkg_t *p : std::as_const(pkgs)) {
+        if (alpm_remove_pkg(handle.h, p) != 0) {
+            const QString msg = QStringLiteral("Could not queue %1: %2")
+                                    .arg(str(alpm_pkg_get_name(p)), str(alpm_strerror(alpm_errno(handle.h))));
+            alpm_trans_release(handle.h);
+            return fail(msg);
+        }
+    }
+    alpm_list_t *data = nullptr;
+    if (alpm_trans_prepare(handle.h, &data) != 0) {
+        const QString detail = depmissingText(data);
+        const QString msg = QStringLiteral("The removal cannot proceed: %1")
+                                .arg(detail.isEmpty() ? str(alpm_strerror(alpm_errno(handle.h))) : detail);
+        alpm_trans_release(handle.h);
+        return fail(msg);
+    }
+
+    // The preview the user confirmed named exactly these packages; anything extra means the system
+    // changed since, or the plan was wrong. Either way, stop.
+    QSet<QString> wanted(names.begin(), names.end()), planned;
+    for (alpm_list_t *i = alpm_trans_get_remove(handle.h); i; i = i->next) {
+        planned.insert(str(alpm_pkg_get_name(static_cast<alpm_pkg_t *>(i->data))));
+    }
+    if (planned != wanted) {
+        QStringList extra = (planned - wanted).values();
+        extra.sort();
+        alpm_trans_release(handle.h);
+        return fail(
+            QStringLiteral("The transaction would also remove %1, which was not requested. Nothing was changed.")
+                .arg(extra.join(QStringLiteral(", "))));
+    }
+
+    note(QStringLiteral("removing %1 package(s)").arg(names.size()));
+    if (alpm_trans_commit(handle.h, &data) != 0) {
+        const QString msg = QStringLiteral("The removal failed: %1").arg(str(alpm_strerror(alpm_errno(handle.h))));
+        alpm_trans_release(handle.h);
+        return fail(msg);
+    }
+    alpm_trans_release(handle.h);
+    Result r;
+    r.ok = true;
+    r.affected = names;
+    return r;
+}
+
+Result setReason(const Context &ctx, const QStringList &names, bool explicitReason)
+{
+    ContextScope scope(ctx);
+    for (const QString &n : names) {
+        if (!validPackageName(n)) {
+            return fail(QStringLiteral("\"%1\" is not a valid package name").arg(n));
+        }
+    }
+    if (names.isEmpty()) {
+        return fail(QStringLiteral("No packages were given"));
+    }
+    Handle handle(ctx);
+    if (!handle.h) {
+        return fail(handle.error);
+    }
+    if (alpm_trans_init(handle.h, 0) != 0) {
+        const bool busy = alpm_errno(handle.h) == ALPM_ERR_HANDLE_LOCK;
+        return fail(busy ? QStringLiteral("Another package manager is running")
+                         : QStringLiteral("Could not take the database lock"),
+                    busy);
+    }
+    Result r;
+    r.ok = true;
+    for (const QString &n : names) {
+        alpm_pkg_t *p = alpm_db_get_pkg(alpm_get_localdb(handle.h), n.toUtf8().constData());
+        if (!p || alpm_pkg_set_reason(p, explicitReason ? ALPM_PKG_REASON_EXPLICIT : ALPM_PKG_REASON_DEPEND) != 0) {
+            r.ok = false;
+            r.error = QStringLiteral("Could not change the install reason of %1").arg(n);
+            break;
+        }
+        r.affected << n;
+    }
+    alpm_trans_release(handle.h);
+    return r;
+}
+
+QList<CacheFile> cacheFiles(const Context &ctx)
+{
+    QList<CacheFile> out;
+    Handle handle(ctx);
+    alpm_db_t *local = handle.h ? alpm_get_localdb(handle.h) : nullptr;
+    const QDir dir(ctx.cacheDir);
+    for (const QFileInfo &fi : dir.entryInfoList(QDir::Files | QDir::NoSymLinks)) {
+        const auto m = cacheName().match(fi.fileName());
+        if (!m.hasMatch() || fi.fileName().endsWith(QLatin1String(".sig"))) {
+            continue;
+        }
+        CacheFile c;
+        c.path = fi.absoluteFilePath();
+        c.packageName = m.captured(1);
+        c.version = m.captured(2);
+        c.size = fi.size();
+        if (local) {
+            if (alpm_pkg_t *p = alpm_db_get_pkg(local, c.packageName.toUtf8().constData())) {
+                c.packageInstalled = true;
+                c.installed = str(alpm_pkg_get_version(p)) == c.version;
+            }
+        }
+        out.append(c);
+    }
+    return out;
+}
+
+QList<CacheFile> cacheCleanPlan(const Context &ctx, int keep, bool removeUninstalled)
+{
+    QHash<QString, QList<CacheFile>> byName;
+    for (const CacheFile &c : cacheFiles(ctx)) {
+        byName[c.packageName].append(c);
+    }
+    QList<CacheFile> doomed;
+    for (auto it = byName.begin(); it != byName.end(); ++it) {
+        QList<CacheFile> &files = it.value();
+        std::sort(files.begin(), files.end(), [](const CacheFile &a, const CacheFile &b) {
+            return alpm_pkg_vercmp(a.version.toUtf8().constData(), b.version.toUtf8().constData()) > 0; // newest first
+        });
+        const bool installed = files.first().packageInstalled;
+        for (qsizetype i = 0; i < files.size(); ++i) {
+            const bool tooOld = i >= keep;
+            // The installed version is always kept, however old, so a reinstall never needs the network.
+            if (installed ? (tooOld && !files.at(i).installed) : removeUninstalled) {
+                doomed.append(files.at(i));
+            }
+        }
+    }
+    std::sort(doomed.begin(), doomed.end(), [](const CacheFile &a, const CacheFile &b) { return a.path < b.path; });
+    return doomed;
+}
+
+Result removeCacheFiles(const Context &ctx, const QStringList &files)
+{
+    Result r;
+    const QString base = QFileInfo(ctx.cacheDir).canonicalFilePath();
+    if (base.isEmpty()) {
+        return fail(QStringLiteral("The package cache folder does not exist"));
+    }
+    for (const QString &f : files) {
+        const QFileInfo fi(f);
+        // Package files directly inside the cache folder: no symlinks, no sub-folders, no other file types.
+        if (fi.isSymLink() || !fi.isFile() || fi.canonicalPath() != base ||
+            !cacheName().match(fi.fileName()).hasMatch()) {
+            return fail(QStringLiteral("Refusing to delete %1: it is not a package file in the cache").arg(f));
+        }
+    }
+    for (const QString &f : files) {
+        if (QFile::remove(f)) {
+            r.affected << f;
+        }
+        QFile::remove(f + QStringLiteral(".sig"));
+    }
+    r.ok = r.affected.size() == files.size();
+    if (!r.ok) {
+        r.error = QStringLiteral("Some files could not be deleted");
+    }
+    return r;
+}
+} // namespace Wrangler::Alpm

@@ -1,0 +1,298 @@
+#include "model/Preferences.h"
+
+#include <QSettings>
+
+namespace Wrangler
+{
+QStringList Preferences::allSourceNames()
+{
+    return {QStringLiteral("Native"), QStringLiteral("Flatpak"), QStringLiteral("Snap"), QStringLiteral("AppImage")};
+}
+
+QString Preferences::nameOf(Source s)
+{
+    switch (s) {
+    case Source::Native:
+    case Source::Aur:
+        return QStringLiteral("Native");
+    case Source::Flatpak:
+        return QStringLiteral("Flatpak");
+    case Source::Snap:
+        return QStringLiteral("Snap");
+    case Source::AppImage:
+        return QStringLiteral("AppImage");
+    }
+    return {};
+}
+
+bool Preferences::fromName(const QString &name, Source *out)
+{
+    static const QHash<QString, Source> map{{QStringLiteral("Native"), Source::Native},
+                                            {QStringLiteral("Flatpak"), Source::Flatpak},
+                                            {QStringLiteral("Snap"), Source::Snap},
+                                            {QStringLiteral("AppImage"), Source::AppImage}};
+    const auto it = map.constFind(name);
+    if (it == map.constEnd()) {
+        return false;
+    }
+    *out = *it;
+    return true;
+}
+
+namespace
+{
+QStringList sanitise(const QStringList &in)
+{
+    // Only known names, each once, and anything missing appended in the default order so no source disappears.
+    QStringList out;
+    for (const QString &n : in) {
+        Source s;
+        if (Preferences::fromName(n, &s) && !out.contains(n)) {
+            out << n;
+        }
+    }
+    for (const QString &n : Preferences::allSourceNames()) {
+        if (!out.contains(n)) {
+            out << n;
+        }
+    }
+    return out;
+}
+} // namespace
+
+Preferences::Preferences(const QString &file, QObject *parent)
+    : QObject(parent), m_file(file), m_order(allSourceNames()), m_enabled(allSourceNames())
+{
+    QSettings s(m_file, QSettings::IniFormat);
+    s.beginGroup(QStringLiteral("Preferences"));
+    if (s.contains(QStringLiteral("order"))) {
+        m_order = sanitise(s.value(QStringLiteral("order")).toStringList());
+    }
+    if (s.contains(QStringLiteral("enabled"))) {
+        m_enabled.clear();
+        for (const QString &n : s.value(QStringLiteral("enabled")).toStringList()) {
+            Source src;
+            if (fromName(n, &src)) {
+                m_enabled << n;
+            }
+        }
+    }
+    m_allowSnap = s.value(QStringLiteral("allowSnapStore"), true).toBool();
+    m_aur = s.value(QStringLiteral("includeAur"), false).toBool();
+    m_hub = s.value(QStringLiteral("appImageHub"), false).toBool();
+    m_refresh = s.value(QStringLiteral("refresh"), QStringLiteral("daily")).toString();
+    m_news = s.value(QStringLiteral("checkNews"), true).toBool();
+    m_tray = s.value(QStringLiteral("tray"), false).toBool();
+    m_checkHours = qBound(1, s.value(QStringLiteral("updateCheckHours"), 6).toInt(), 168);
+    s.endGroup();
+    s.beginGroup(QStringLiteral("PreferencesByCategory"));
+    for (const QString &k : s.childKeys()) {
+        m_categoryOrder.insert(k, sanitise(s.value(k).toStringList()));
+    }
+    s.endGroup();
+    s.beginGroup(QStringLiteral("CatalogMatch"));
+    m_split = s.value(QStringLiteral("split")).toStringList();
+    m_merge = s.value(QStringLiteral("merge")).toStringList();
+}
+
+void Preferences::save() const
+{
+    QSettings s(m_file, QSettings::IniFormat);
+    s.beginGroup(QStringLiteral("Preferences"));
+    s.setValue(QStringLiteral("order"), m_order);
+    s.setValue(QStringLiteral("enabled"), m_enabled);
+    s.setValue(QStringLiteral("allowSnapStore"), m_allowSnap);
+    s.setValue(QStringLiteral("includeAur"), m_aur);
+    s.setValue(QStringLiteral("appImageHub"), m_hub);
+    s.setValue(QStringLiteral("refresh"), m_refresh);
+    s.setValue(QStringLiteral("checkNews"), m_news);
+    s.setValue(QStringLiteral("tray"), m_tray);
+    s.setValue(QStringLiteral("updateCheckHours"), m_checkHours);
+    s.endGroup();
+    s.beginGroup(QStringLiteral("PreferencesByCategory"));
+    s.remove(QString());
+    for (auto it = m_categoryOrder.cbegin(); it != m_categoryOrder.cend(); ++it) {
+        s.setValue(it.key(), it.value());
+    }
+    s.endGroup();
+    s.beginGroup(QStringLiteral("CatalogMatch"));
+    s.setValue(QStringLiteral("split"), m_split);
+    s.setValue(QStringLiteral("merge"), m_merge);
+}
+
+void Preferences::setSourceOrder(const QStringList &order)
+{
+    m_order = sanitise(order);
+    save();
+    Q_EMIT changed();
+}
+
+QVariantMap Preferences::categoryOrders() const
+{
+    QVariantMap m;
+    for (auto it = m_categoryOrder.cbegin(); it != m_categoryOrder.cend(); ++it) {
+        m.insert(it.key(), it.value());
+    }
+    return m;
+}
+
+void Preferences::setCategoryOrder(const QString &category, const QStringList &order)
+{
+    if (category.trimmed().isEmpty()) {
+        return;
+    }
+    m_categoryOrder.insert(category.trimmed(), sanitise(order));
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::clearCategoryOrder(const QString &category)
+{
+    if (m_categoryOrder.remove(category) > 0) {
+        save();
+        Q_EMIT changed();
+    }
+}
+
+void Preferences::setEnabledSources(const QStringList &s)
+{
+    m_enabled.clear();
+    for (const QString &n : s) {
+        Source src;
+        if (fromName(n, &src) && !m_enabled.contains(n)) {
+            m_enabled << n;
+        }
+    }
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setAllowSnapStore(bool v)
+{
+    m_allowSnap = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setIncludeAur(bool v)
+{
+    m_aur = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setAppImageHub(bool v)
+{
+    m_hub = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setCheckNews(bool v)
+{
+    m_news = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setTrayEnabled(bool v)
+{
+    m_tray = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setUpdateCheckHours(int h)
+{
+    m_checkHours = qBound(1, h, 168);
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setRefreshPolicy(const QString &p)
+{
+    m_refresh = (p == QLatin1String("launch") || p == QLatin1String("manual")) ? p : QStringLiteral("daily");
+    save();
+    Q_EMIT changed();
+}
+
+QList<Source> Preferences::orderFor(const QStringList &categories) const
+{
+    QStringList names = m_order;
+    for (const QString &c : categories) {
+        if (m_categoryOrder.contains(c)) {
+            names = m_categoryOrder.value(c);
+            break;
+        }
+    }
+    QList<Source> out;
+    for (const QString &n : names) {
+        Source s;
+        if (fromName(n, &s)) {
+            out << s;
+        }
+    }
+    return out;
+}
+
+quint32 Preferences::sourceMask() const
+{
+    quint32 mask = 0;
+    for (const QString &n : m_enabled) {
+        Source s;
+        if (fromName(n, &s)) {
+            mask |= 1u << int(s);
+        }
+    }
+    if (m_aur) {
+        mask |= 1u << int(Source::Aur); // a source of its own: it is only searched when the user has switched it on
+    }
+    return mask;
+}
+
+Matcher::Overrides Preferences::matchOverrides() const
+{
+    Matcher::Overrides o;
+    for (const QString &k : m_split) {
+        o.split.insert(k);
+    }
+    for (const QString &m : m_merge) {
+        const QStringList p = m.split(QLatin1Char('|'));
+        if (p.size() == 2) {
+            o.merge.append({p[0], p[1]});
+        }
+    }
+    return o;
+}
+
+void Preferences::splitEntry(const QString &key)
+{
+    if (!m_split.contains(key)) {
+        m_split << key;
+    }
+    // A split undoes any earlier merge involving this entry.
+    m_merge.removeIf([&](const QString &m) { return m.split(QLatin1Char('|')).contains(key); });
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::mergeEntries(const QString &a, const QString &b)
+{
+    m_split.removeAll(a);
+    m_split.removeAll(b);
+    const QString m = a + QLatin1Char('|') + b;
+    if (!m_merge.contains(m)) {
+        m_merge << m;
+    }
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::resetMatching()
+{
+    m_split.clear();
+    m_merge.clear();
+    save();
+    Q_EMIT changed();
+}
+} // namespace Wrangler

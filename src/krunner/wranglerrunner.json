@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Authors": [{"Name": "Wrangler contributors"}],
+        "Description": "Find software to install or manage in Wrangler",
+        "EnabledByDefault": true,
+        "Icon": "system-software-install",
+        "Id": "wrangler",
+        "Name": "Wrangler",
+        "Version": "0.1"
+    }
+}

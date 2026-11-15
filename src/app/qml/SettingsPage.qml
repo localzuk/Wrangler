@@ -1,0 +1,195 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.ScrollablePage {
+    id: page
+
+    required property QtObject installer
+    readonly property QtObject prefs: installer.preferences
+
+    title: i18n("Settings")
+
+    readonly property var categories: ["Internet", "Office", "Graphics", "Multimedia", "Games", "Development", "Education", "Science", "Utilities", "System Tools"]
+    property string editCategory: categories[2]
+    property var editOrder: ["Native", "Flatpak", "Snap", "AppImage"]
+
+    function move(list, index, delta) {
+        const l = list.slice();
+        const j = index + delta;
+        if (j < 0 || j >= l.length) return l;
+        [l[index], l[j]] = [l[j], l[index]];
+        return l;
+    }
+    function resetEditor() {
+        editOrder = (prefs.categoryOrders[editCategory] ?? prefs.sourceOrder).slice();
+    }
+    Component.onCompleted: resetEditor()
+    onEditCategoryChanged: resetEditor()
+
+    ColumnLayout {
+        spacing: Kirigami.Units.largeSpacing
+
+        // ---- which source to prefer
+        Kirigami.Heading { level: 2; text: i18n("Where apps come from") }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7
+            text: i18n("When an app is available from several sources, the first one here is marked as your preference. You always choose before anything is installed.")
+        }
+        Repeater {
+            model: page.prefs.sourceOrder
+            delegate: RowLayout {
+                required property string modelData
+                required property int index
+                Layout.fillWidth: true
+                QQC2.Label { text: (index + 1) + "." ; Layout.preferredWidth: Kirigami.Units.gridUnit }
+                QQC2.Label { text: modelData; Layout.fillWidth: true }
+                QQC2.ToolButton { icon.name: "go-up"; Accessible.name: i18n("Move %1 up", modelData); enabled: index > 0; onClicked: page.prefs.sourceOrder = page.move(page.prefs.sourceOrder, index, -1) }
+                QQC2.ToolButton { icon.name: "go-down"; Accessible.name: i18n("Move %1 down", modelData); enabled: index < 3; onClicked: page.prefs.sourceOrder = page.move(page.prefs.sourceOrder, index, 1) }
+            }
+        }
+
+        Kirigami.Heading { level: 3; text: i18n("Different order for a kind of app") }
+        RowLayout {
+            QQC2.ComboBox { Accessible.name: i18n("Kind of app"); model: page.categories; currentIndex: page.categories.indexOf(page.editCategory); onActivated: index => page.editCategory = page.categories[index] }
+            Item { Layout.fillWidth: true }
+        }
+        Repeater {
+            model: page.editOrder
+            delegate: RowLayout {
+                required property string modelData
+                required property int index
+                Layout.fillWidth: true
+                QQC2.Label { text: (index + 1) + "." ; Layout.preferredWidth: Kirigami.Units.gridUnit }
+                QQC2.Label { text: modelData; Layout.fillWidth: true }
+                QQC2.ToolButton { icon.name: "go-up"; Accessible.name: i18n("Move %1 up", modelData); enabled: index > 0; onClicked: page.editOrder = page.move(page.editOrder, index, -1) }
+                QQC2.ToolButton { icon.name: "go-down"; Accessible.name: i18n("Move %1 down", modelData); enabled: index < 3; onClicked: page.editOrder = page.move(page.editOrder, index, 1) }
+            }
+        }
+        RowLayout {
+            QQC2.Button { text: i18n("Use this order for %1", page.editCategory); icon.name: "dialog-ok-apply"; onClicked: page.prefs.setCategoryOrder(page.editCategory, page.editOrder) }
+            QQC2.Button {
+                text: i18n("Remove the override")
+                enabled: page.prefs.categoryOrders[page.editCategory] !== undefined
+                onClicked: { page.prefs.clearCategoryOrder(page.editCategory); page.resetEditor(); }
+            }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            visible: Object.keys(page.prefs.categoryOrders).length > 0
+            text: i18n("Overrides: %1", Object.keys(page.prefs.categoryOrders).map(k => k + " → " + page.prefs.categoryOrders[k].join(", ")).join(" · "))
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // ---- which sources exist at all
+        Kirigami.Heading { level: 2; text: i18n("Sources") }
+        Repeater {
+            model: ["Native", "Flatpak", "Snap", "AppImage"]
+            delegate: QQC2.Switch {
+                required property string modelData
+                text: i18n("Show %1", modelData)
+                checked: page.prefs.enabledSources.indexOf(modelData) >= 0
+                onToggled: page.prefs.enabledSources = checked
+                    ? page.prefs.enabledSources.concat([modelData])
+                    : page.prefs.enabledSources.filter(s => s !== modelData)
+            }
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // ---- privacy
+        Kirigami.Heading { level: 2; text: i18n("Privacy") }
+        QQC2.Switch {
+            text: i18n("Ask the Snap store about what I search for")
+            checked: page.prefs.allowSnapStore
+            onToggled: page.prefs.allowSnapStore = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("Snap results come from the store, so your search words are sent to it (through snapd). Without this, only snaps you searched for before are shown.")
+        }
+        QQC2.Switch {
+            text: i18n("Include the AUR (Arch User Repository)")
+            checked: page.prefs.includeAur
+            onToggled: page.prefs.includeAur = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: page.installer.aurHelper() !== ""
+                ? i18n("Searching sends your search words to aur.archlinux.org. AUR packages are built from recipes anyone can submit, so Wrangler shows you the recipe first and builds with %1 in a terminal you can see.", page.installer.aurHelper())
+                : i18n("Searching sends your search words to aur.archlinux.org. Building needs an AUR helper (paru or yay), and neither is installed.")
+        }
+        QQC2.Switch {
+            text: i18n("Include the AppImageHub community catalogue")
+            checked: page.prefs.appImageHub
+            onToggled: page.prefs.appImageHub = checked
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: true
+            type: Kirigami.MessageType.Warning
+            text: i18n("Community catalogue, unverified: nobody checks these apps. They are downloaded from the project's GitHub releases, shown with a checksum, and never run by Wrangler. Their icons are loaded from appimage.github.io, one at a time, as cards appear on screen.")
+        }
+        QQC2.Button {
+            visible: page.prefs.appImageHub
+            text: i18n("Update the community catalogue")
+            icon.name: "view-refresh"
+            onClicked: page.installer.updateCommunityCatalogue()
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // ---- updates
+        Kirigami.Heading { level: 2; text: i18n("Updates") }
+        QQC2.Switch {
+            text: i18n("Read the Arch Linux and CachyOS news when I check for updates")
+            checked: page.prefs.checkNews
+            onToggled: page.prefs.checkNews = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("This contacts archlinux.org and cachyos.org, only when you open or refresh the Updates page, so a post that needs manual intervention is not missed.")
+        }
+        QQC2.Switch {
+            text: i18n("Show an update counter in the system tray")
+            checked: page.prefs.trayEnabled
+            onToggled: page.prefs.trayEnabled = checked
+        }
+        RowLayout {
+            enabled: page.prefs.trayEnabled
+            QQC2.Label { text: i18n("Look for updates every") }
+            QQC2.SpinBox { Accessible.name: i18n("Hours between update checks"); from: 1; to: 168; value: page.prefs.updateCheckHours; onValueModified: page.prefs.updateCheckHours = value }
+            QQC2.Label { text: i18n("hours") }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("The tray icon appears the next time Wrangler starts. Start it at login with “wrangler --tray” to keep just the icon running. It only counts and tells you; it never installs anything.")
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // ---- the catalogue itself
+        Kirigami.Heading { level: 2; text: i18n("Catalogue") }
+        QQC2.Label { text: page.installer.indexInfo; opacity: 0.7 }
+        RowLayout {
+            QQC2.Label { text: i18n("Rebuild the catalogue") }
+            QQC2.ComboBox {
+                Accessible.name: i18n("When to rebuild the catalogue")
+                model: [i18n("on launch"), i18n("daily"), i18n("only when I ask")]
+                readonly property var values: ["launch", "daily", "manual"]
+                currentIndex: values.indexOf(page.prefs.refreshPolicy)
+                onActivated: index => page.prefs.refreshPolicy = values[index]
+            }
+            QQC2.Button { text: i18n("Rebuild now"); icon.name: "view-refresh"; enabled: !page.installer.indexBuilding; onClicked: page.installer.rebuildIndex() }
+            QQC2.Button { text: i18n("Refresh package lists"); icon.name: "download"; onClicked: page.installer.refreshNativeDatabases()
+                QQC2.ToolTip.text: i18n("Downloads fresh pacman databases. Installs always update the system together, so this never leaves it half-upgraded.")
+                QQC2.ToolTip.visible: hovered }
+        }
+        QQC2.Button {
+            text: i18n("Forget my matching corrections")
+            onClicked: page.prefs.resetMatching()
+        }
+    }
+}

@@ -1,0 +1,52 @@
+#pragma once
+
+#include "backends/flatpak/FlatpakOps.h"
+#include "helper/AlpmOps.h"
+#include "jobs/Job.h"
+
+namespace Wrangler
+{
+struct SnapRemoval {
+    QString name;
+    QString revision; // empty: the whole snap
+};
+
+// Turns "remove these" into jobs. The mode decides whether anything real can happen:
+//   Real    pacman changes go through the polkit-gated helper, Flatpak through libflatpak, snaps through snapd
+//   DryRun  every job only logs the command it would have run
+//   Direct  pacman operations run in-process against `alpmContext` (a scratch root in tests); no privileges involved
+class Executors
+{
+  public:
+    enum Mode { Real, DryRun, Direct };
+
+    explicit Executors(Mode mode = Real) : m_mode(mode) {}
+    void setAlpmContext(const Alpm::Context &ctx) { m_alpm = ctx; }
+    void setSnapSocket(const QString &path) { m_snapSocket = path; }
+    Mode mode() const { return m_mode; }
+
+    // Installs `targets` together with a full system upgrade (never a partial upgrade). `expected` is the list of
+    // package names shown in the preview; the helper refuses to proceed if the real plan differs.
+    Job *installPackages(const QStringList &targets, const QStringList &expected) const;
+    // Full system upgrade, always whole (pacman has no safe partial upgrade). `expected` is what the preview listed.
+    Job *upgradeSystem(const QStringList &expected) const;
+    Job *updateFlatpaks(const QList<FlatpakRefId> &refs) const;
+    Job *refreshSnaps(const QStringList &names) const; // empty: all
+    Job *refreshDatabases() const;
+    Job *installFlatpak(const QString &installation, const QString &remote, const QString &ref) const;
+    Job *installSnap(const QString &name, const QString &channel, bool classic) const;
+    Job *removePackages(const QStringList &names, bool nosave) const;
+    Job *markReason(const QStringList &names, bool explicitReason) const;
+    Job *cleanPacmanCache(const QStringList &files) const;
+    Job *removeFlatpaks(const QList<FlatpakRefId> &refs) const;
+    Job *removeSnaps(const QList<SnapRemoval> &snaps) const;
+
+    // The equivalent command lines, for previews and the activity log.
+    static QStringList commandsForPackages(const QStringList &names, bool nosave);
+
+  private:
+    Mode m_mode;
+    Alpm::Context m_alpm;
+    QString m_snapSocket = QStringLiteral("/run/snapd.socket");
+};
+} // namespace Wrangler

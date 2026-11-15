@@ -1,0 +1,39 @@
+[Domain]
+Name=Wrangler package changes
+Icon=system-software-install
+
+[net.tonyayre.wrangler.alpm.remove]
+Name=Remove packages
+Description=Wrangler needs permission to remove the packages you selected
+Policy=auth_admin
+Persistence=session
+
+[net.tonyayre.wrangler.alpm.markreason]
+Name=Change how a package was installed
+Description=Wrangler needs permission to mark packages as explicitly installed or as dependencies
+Policy=auth_admin
+Persistence=session
+
+[net.tonyayre.wrangler.alpm.cleancache]
+Name=Clean the package cache
+Description=Wrangler needs permission to delete old downloaded packages
+Policy=auth_admin
+Persistence=session
+
+[net.tonyayre.wrangler.alpm.install]
+Name=Install packages
+Description=Wrangler needs permission to install the packages you selected, and to bring the system up to date with them
+Policy=auth_admin
+Persistence=session
+
+[net.tonyayre.wrangler.alpm.refresh]
+Name=Refresh package databases
+Description=Wrangler needs permission to download fresh package lists
+Policy=auth_admin
+Persistence=session
+
+[net.tonyayre.wrangler.alpm.upgrade]
+Name=Update the system
+Description=Wrangler needs permission to update all installed packages
+Policy=auth_admin
+Persistence=session

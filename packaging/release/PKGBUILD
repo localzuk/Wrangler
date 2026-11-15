@@ -1,0 +1,35 @@
+# Maintainer: Wrangler authors
+pkgname=wrangler
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='See, understand and control all software on a KDE Plasma machine'
+arch=(x86_64)
+url='https://github.com/localzuk/Wrangler'
+license=(GPL-3.0-or-later)
+depends=(qt6-base qt6-declarative kirigami kirigami-addons ki18n kcoreaddons kcrash kparts qqc2-desktop-style breeze-icons pacman flatpak appstream-qt squashfs-tools libyaml graphviz kauth knotifications kstatusnotifieritem krunner polkit)
+optdepends=('konsole: show AUR builds inside the window instead of a separate terminal'
+            'paru: build AUR packages (yay also works)'
+            "flatpak-kcm: change a Flatpak app's permissions from System Settings"
+            'firejail: run AppImages in a sandbox'
+            'appimageupdatetool: update AppImages that carry update information'
+            'snapd: manage Snap packages')
+makedepends=(cmake extra-cmake-modules qt6-tools pkgconf gettext)
+conflicts=(wrangler-git)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Fill in after tagging: updpkgsums
+sha256sums=(SKIP)
+
+build() {
+  cmake -S "$pkgname-$pkgver" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+check() {
+  cmake -S "$pkgname-$pkgver" -B build-test -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+  cmake --build build-test
+  QT_QPA_PLATFORM=offscreen ctest --test-dir build-test --output-on-failure
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

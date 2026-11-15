@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;
+Actions=manageWithWrangler;
+X-KDE-Priority=TopLevel
+
+[Desktop Action manageWithWrangler]
+Name=Manage with Wrangler
+Name[en_GB]=Manage with Wrangler
+Icon=system-software-install
+Exec=wrangler --appimage %f

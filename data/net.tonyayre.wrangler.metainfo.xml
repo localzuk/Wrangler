@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.tonyayre.wrangler</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Wrangler</name>
+  <summary>See, understand and control all software on your system</summary>
+  <description>
+    <p>Wrangler brings pacman, Flatpak, Snap and AppImage together in one place, and shows how everything on the machine fits together.</p>
+    <ul>
+      <li>One list of everything installed, with apps separated from the libraries behind them</li>
+      <li>A dependency graph for any item, and a plain answer to "why is this installed?"</li>
+      <li>A map of where the disk space goes, grouped by source and category</li>
+      <li>Removal previews that show exactly what would go, before anything is removed</li>
+      <li>One search across every source, with the install options compared side by side</li>
+      <li>Combined updates, with a check of the distribution's news before a system update</li>
+      <li>An AppImage manager: menu entries, shortcuts, updates and rollback</li>
+      <li>Optional AUR support, with the recipe shown for review before anything is built</li>
+    </ul>
+    <p>Wrangler only changes the system when you ask it to, and every change it proposes is previewed using the package manager's own resolver.</p>
+  </description>
+  <launchable type="desktop-id">net.tonyayre.wrangler.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Everything installed, in one list</caption>
+      <image>https://raw.githubusercontent.com/localzuk/Wrangler/main/docs/screenshots/installed.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>What a package needs, and what needs it</caption>
+      <image>https://raw.githubusercontent.com/localzuk/Wrangler/main/docs/screenshots/dependencies.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Where the disk space goes</caption>
+      <image>https://raw.githubusercontent.com/localzuk/Wrangler/main/docs/screenshots/map.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/localzuk/Wrangler</url>
+  <url type="bugtracker">https://github.com/localzuk/Wrangler/issues</url>
+  <categories>
+    <category>System</category>
+    <category>PackageManager</category>
+  </categories>
+  <provides>
+    <binary>wrangler</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-11-15"/>
+  </releases>
+  <developer id="net.tonyayre.wrangler">
+    <name>Wrangler contributors</name>
+  </developer>
+</component>

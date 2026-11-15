@@ -1,0 +1,201 @@
+#include "AlpmScratch.h"
+#include "jobs/Executors.h"
+#include "jobs/JobQueue.h"
+#include "jobs/KAuthJob.h"
+
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace Wrangler;
+
+namespace
+{
+// Finishes only when the test says so.
+class ManualJob : public Job
+{
+  public:
+    explicit ManualJob(bool *started = nullptr) : m_started(started) {}
+    void start() override
+    {
+        if (m_started) {
+            *m_started = true;
+        }
+        log(QStringLiteral("started"));
+    }
+    void cancel() override { finish({false, tr("Cancelled")}); }
+    void done(bool ok, const QString &summary = QStringLiteral("ok")) { finish({ok, summary}); }
+
+  private:
+    bool *m_started;
+};
+} // namespace
+
+class JobsTest : public QObject
+{
+    Q_OBJECT
+  private Q_SLOTS:
+    void jobsRunOneAtATimePerPackageManagerButInParallelAcrossThem()
+    {
+        JobQueue q;
+        bool a = false, b = false, c = false, d = false;
+        ManualJob *ja = nullptr, *jb = nullptr, *jc = nullptr, *jd = nullptr;
+        q.enqueue(QStringLiteral("pacman 1"), Source::Native, [&] { return ja = new ManualJob(&a); });
+        q.enqueue(QStringLiteral("pacman 2"), Source::Native, [&] { return jb = new ManualJob(&b); });
+        q.enqueue(QStringLiteral("aur shares pacman's lock"), Source::Aur, [&] { return jc = new ManualJob(&c); });
+        q.enqueue(QStringLiteral("flatpak"), Source::Flatpak, [&] { return jd = new ManualJob(&d); });
+
+        QVERIFY(a && d);   // different managers: both run
+        QVERIFY(!b && !c); // pacman is busy: the others wait their turn
+        QCOMPARE(q.activeCount(), 4);
+
+        QSignalSpy finished(&q, &JobQueue::jobFinished);
+        ja->done(true);
+        QTRY_VERIFY(b); // next pacman job starts once the first one ends
+        QVERIFY(!c);
+        jb->done(true);
+        QTRY_VERIFY(c);
+        jc->done(false, QStringLiteral("boom"));
+        jd->done(true);
+        QTRY_COMPARE(finished.count(), 4);
+        QCOMPARE(q.activeCount(), 0);
+        QCOMPARE(finished.at(2).at(1).toBool(), false);
+        QCOMPARE(finished.at(2).at(3).toString(), QStringLiteral("boom"));
+    }
+
+    void recordsAreKeptInAPersistentLog()
+    {
+        QTemporaryDir dir;
+        const QString log = dir.filePath(QStringLiteral("jobs.jsonl"));
+        int firstId = 0;
+        {
+            JobQueue q;
+            q.setLogFile(log);
+            QStringList notified;
+            q.setNotifier([&](const QString &title, bool ok, const QString &) {
+                notified << title + (ok ? QStringLiteral(": ok") : QStringLiteral(": failed"));
+            });
+            ManualJob *j = nullptr;
+            firstId = q.enqueue(QStringLiteral("remove things"), Source::Native, [&] { return j = new ManualJob; },
+                                {QStringLiteral("pacman -R things")});
+            j->done(true, QStringLiteral("Removed 3 packages"));
+            QTRY_COMPARE(q.stateOf(firstId), JobQueue::Succeeded);
+            QCOMPARE(notified, QStringList{QStringLiteral("remove things: ok")});
+            QVERIFY(q.logOf(firstId).contains(QStringLiteral("started")));
+            // The Activity view shows the equivalent command above the output.
+            QVERIFY(q.data(q.index(0), JobQueue::LogRole).toString().contains(QStringLiteral("pacman -R things")));
+        }
+        // A new session sees the history and keeps counting from where it left off.
+        JobQueue again;
+        again.setLogFile(log);
+        QCOMPARE(again.rowCount(), 1);
+        QCOMPARE(again.data(again.index(0), JobQueue::TitleRole).toString(), QStringLiteral("remove things"));
+        QCOMPARE(again.data(again.index(0), JobQueue::SummaryRole).toString(), QStringLiteral("Removed 3 packages"));
+        QCOMPARE(again.data(again.index(0), JobQueue::StateRole).toInt(), int(JobQueue::Succeeded));
+        ManualJob *j2 = nullptr;
+        const int next = again.enqueue(QStringLiteral("later"), Source::Flatpak, [&] { return j2 = new ManualJob; });
+        QVERIFY(next > firstId);
+        j2->done(true);
+        QTRY_COMPARE(again.stateOf(next), JobQueue::Succeeded);
+        again.clearFinished();
+        QCOMPARE(again.rowCount(), 0);
+    }
+
+    void aQueuedJobCanBeCancelledAndNeverStarts()
+    {
+        JobQueue q;
+        bool started2 = false;
+        ManualJob *first = nullptr;
+        q.enqueue(QStringLiteral("one"), Source::Native, [&] { return first = new ManualJob; });
+        const int second = q.enqueue(QStringLiteral("two"), Source::Native, [&] { return new ManualJob(&started2); });
+        q.cancel(second);
+        QCOMPARE(q.stateOf(second), JobQueue::Cancelled);
+        first->done(true);
+        QTRY_COMPARE(q.activeCount(), 0);
+        QVERIFY(!started2);
+    }
+
+    void aFactoryThatFailsEndsTheJobInsteadOfBlockingTheQueue()
+    {
+        JobQueue q;
+        QSignalSpy finished(&q, &JobQueue::jobFinished);
+        const int id = q.enqueue(QStringLiteral("broken"), Source::Native, [] { return static_cast<Job *>(nullptr); });
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(q.stateOf(id), JobQueue::Failed);
+        bool ran = false;
+        q.enqueue(QStringLiteral("next"), Source::Native, [&] {
+            ran = true;
+            return new DryRunJob({QStringLiteral("echo")});
+        });
+        QTRY_VERIFY(ran);
+    }
+
+    void dryRunNeverChangesAnything()
+    {
+        ScratchRoot s;
+        QVERIFY(s.install({{QStringLiteral("victim")}}));
+        Executors ex(Executors::DryRun);
+        JobQueue q;
+        const int id = q.enqueue(QStringLiteral("dry removal"), Source::Native,
+                                 [&] { return ex.removePackages({QStringLiteral("victim")}, true); });
+        QTRY_COMPARE(q.stateOf(id), JobQueue::Succeeded);
+        QVERIFY(s.installed(QStringLiteral("victim")));
+        QVERIFY(QFile::exists(s.file(QStringLiteral("usr/bin/victim"))));
+        const QStringList log = q.logOf(id);
+        QVERIFY(log.join(QLatin1Char('\n')).contains(QStringLiteral("pacman -Rn -- victim")));
+
+        // The other managers describe their commands the same way.
+        QList<FlatpakRefId> refs{FlatpakRefId::fromItemId(QStringLiteral("runtime/org.x.Platform/x86_64/1@system"))};
+        Job *fj = ex.removeFlatpaks(refs);
+        QStringList flog;
+        connect(fj, &Job::logLine, this, [&](const QString &l) { flog << l; });
+        fj->start();
+        QTRY_VERIFY(fj->isFinished());
+        QVERIFY(flog.join(QLatin1Char('\n'))
+                    .contains(QStringLiteral("flatpak uninstall --system -y runtime/org.x.Platform/x86_64/1")));
+        delete fj;
+        Job *sj = ex.removeSnaps({{QStringLiteral("core18"), {}}, {QStringLiteral("firefox"), QStringLiteral("5")}});
+        QStringList slog;
+        connect(sj, &Job::logLine, this, [&](const QString &l) { slog << l; });
+        sj->start();
+        QTRY_VERIFY(sj->isFinished());
+        QVERIFY(slog.join(QLatin1Char('\n')).contains(QStringLiteral("snap remove --revision=5 firefox")));
+        delete sj;
+    }
+
+    void directModeRemovesInTheScratchRootThroughTheQueue()
+    {
+        ScratchRoot s;
+        QVERIFY(s.install({{QStringLiteral("app")}, {QStringLiteral("keeper")}}));
+        Executors ex(Executors::Direct);
+        ex.setAlpmContext(s.ctx);
+        JobQueue q;
+        const int id = q.enqueue(QStringLiteral("real removal in scratch"), Source::Native,
+                                 [&] { return ex.removePackages({QStringLiteral("app")}, false); });
+        QTRY_COMPARE_WITH_TIMEOUT(q.stateOf(id), JobQueue::Succeeded, 10000);
+        QVERIFY(!s.installed(QStringLiteral("app")));
+        QVERIFY(s.installed(QStringLiteral("keeper")));
+
+        // A refused removal fails the job and says why.
+        const int bad = q.enqueue(QStringLiteral("refused"), Source::Native,
+                                  [&] { return ex.removePackages({QStringLiteral("glibc")}, false); });
+        QTRY_COMPARE_WITH_TIMEOUT(q.stateOf(bad), JobQueue::Failed, 10000);
+        QVERIFY(q.data(q.index(1), JobQueue::SummaryRole).toString().contains(QStringLiteral("HoldPkg")));
+    }
+
+    void withoutTheHelperRealModeFailsCleanlyAndChangesNothing()
+    {
+        if (KAuthJob::helperInstalled()) {
+            QSKIP("the Wrangler helper is installed here; not exercising the real path from a test");
+        }
+        Executors ex(Executors::Real);
+        JobQueue q;
+        const int id = q.enqueue(QStringLiteral("needs helper"), Source::Native,
+                                 [&] { return ex.removePackages({QStringLiteral("anything")}, false); });
+        QTRY_COMPARE(q.stateOf(id), JobQueue::Failed);
+        QVERIFY(q.data(q.index(0), JobQueue::SummaryRole).toString().contains(QStringLiteral("helper")));
+    }
+};
+
+QTEST_GUILESS_MAIN(JobsTest)
+#include "tst_jobs.moc"

@@ -1,0 +1,20 @@
+[Global]
+IconName=system-software-install
+Comment=Wrangler
+DesktopEntry=net.tonyayre.wrangler
+
+[Event/jobDone]
+Name=Task finished
+Comment=A removal, cleanup or update finished
+Action=Popup
+
+[Event/jobFailed]
+Name=Task failed
+Comment=A removal, cleanup or update did not complete
+Action=Popup
+Urgency=Normal
+
+[Event/updatesAvailable]
+Name=Updates available
+Comment=New updates are waiting to be installed
+Action=Popup

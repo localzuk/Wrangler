@@ -1,0 +1,262 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+QQC2.ScrollView {
+    id: page
+
+    required property QtObject inventory
+    required property string refKey
+    required property QtObject removal
+    property bool autoRemove: false
+
+    signal openItem(string refKey)
+
+    property var d: inventory.details(refKey)
+    property int uncategorised: inventory.uncategorisedCount()
+    property var others: inventory.alsoInstalledAs(refKey)
+    function refresh() {
+        d = inventory.details(refKey);
+        uncategorised = inventory.uncategorisedCount();
+        others = inventory.alsoInstalledAs(refKey);
+    }
+    Connections {
+        target: page.inventory
+        function onOverridesChanged() { page.refresh(); }
+        function onCountChanged() { page.refresh(); }
+    }
+    property var fileList: []
+    property bool filesLoaded: false
+
+    padding: Kirigami.Units.largeSpacing
+    contentWidth: availableWidth
+
+    ColumnLayout {
+        width: page.availableWidth
+        spacing: Kirigami.Units.largeSpacing
+
+        RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+            AppIcon { iconSource: page.d.icon ?? ""; isApp: (page.d.kind ?? 0) <= 1; size: Kirigami.Units.iconSizes.large }
+            Kirigami.Heading {
+                text: page.d.name + "  " + page.d.version
+                level: 1
+            }
+            SourceBadge {
+                source: page.d.source ?? 0
+                text: page.d.sourceName ?? ""
+            }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            text: page.d.summary
+            wrapMode: Text.Wrap
+            visible: text.length > 0
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.d.duplicate === true
+            type: Kirigami.MessageType.Warning
+            text: page.d.duplicateNote
+        }
+
+        Kirigami.FormLayout {
+            Layout.fillWidth: true
+            QQC2.Label { Kirigami.FormData.label: i18n("Kind:"); text: page.d.kindName }
+            QQC2.Label {
+                Kirigami.FormData.label: i18n("Category:")
+                text: page.d.category + "  (" + page.d.categoryReason + ")"
+            }
+            QQC2.Label { Kirigami.FormData.label: i18n("Installed size:"); text: Qt.locale().formattedDataSize(page.d.installedSize) }
+            QQC2.Label {
+                Kirigami.FormData.label: i18n("Installed as:")
+                text: page.d.explicit ? i18n("Chosen by you") : i18n("Pulled in as a dependency")
+            }
+            QQC2.Label { Kirigami.FormData.label: i18n("Origin:"); text: page.d.origin; visible: text.length > 0 }
+            QQC2.Label { Kirigami.FormData.label: i18n("Groups:"); text: page.d.groups; visible: text.length > 0 }
+            QQC2.Label { Kirigami.FormData.label: i18n("Sandbox:"); text: page.d.confinement; visible: text.length > 0 }
+            QQC2.Label { Kirigami.FormData.label: i18n("AppStream ID:"); text: page.d.appstreamId; visible: text.length > 0 }
+            QQC2.Label {
+                Kirigami.FormData.label: i18n("Location:")
+                text: page.d.path
+                visible: text.length > 0
+                Layout.fillWidth: true
+                wrapMode: Text.WrapAnywhere
+            }
+            QQC2.Label {
+                Kirigami.FormData.label: i18n("SHA-256:")
+                text: page.d.sha256
+                visible: text.length > 0
+                font.family: "monospace"
+                Layout.fillWidth: true
+                wrapMode: Text.WrapAnywhere
+            }
+        }
+
+        Kirigami.Heading { text: i18n("Footprint"); level: 2 }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.d.orphan === true
+            type: Kirigami.MessageType.Warning
+            text: page.d.optionalOnly
+                ? i18n("Nothing you chose needs this. It is only kept as an optional dependency of something else.")
+                : i18n("Nothing you chose needs this any more. It is an orphan and a candidate for cleanup.")
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: i18n("Removing this frees %1 across %2.",
+                       Qt.locale().formattedDataSize(page.d.exclusiveSize ?? 0),
+                       i18np("%1 item", "%1 items", page.d.exclusiveCount ?? 1))
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: (page.d.reachableCount ?? 0) > 0
+            opacity: 0.7
+            text: i18n("It needs %1 items in total; %2 of them (%3) are also needed by other things, so they would stay.",
+                       page.d.reachableCount ?? 0, page.d.sharedCount ?? 0,
+                       Qt.locale().formattedDataSize(page.d.sharedSize ?? 0))
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: page.others.length > 0
+            QQC2.Label { text: i18n("Also installed as:") ; font.bold: true }
+            Repeater {
+                model: page.others
+                delegate: QQC2.ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.name + "  " + modelData.version + "  (" + modelData.sourceName + ")"
+                    onClicked: page.openItem(modelData.key)
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            QQC2.Button {
+                text: i18n("Remove…")
+                icon.name: "edit-delete"
+                visible: page.d.source !== 4 // AppImages have their own page
+                onClicked: removalDialog.openFor([page.refKey], page.d.name)
+            }
+            QQC2.Label {
+                visible: page.d.source === 4
+                opacity: 0.7
+                text: i18n("AppImages are removed from the AppImages page.")
+            }
+            QQC2.Button {
+                // Permission overrides belong to Plasma's Flatpak KCM; Wrangler just opens it on this app.
+                visible: page.inventory.flatpakAppId(page.refKey) !== ""
+                text: i18n("Permissions…")
+                icon.name: "preferences-security"
+                enabled: page.inventory.flatpakKcmAvailable()
+                onClicked: page.inventory.openFlatpakPermissions(page.refKey)
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: enabled ? i18n("Open this app's permissions in System Settings")
+                                           : i18n("Install flatpak-kcm to change this app's permissions from System Settings")
+            }
+        }
+        Component.onCompleted: if (page.autoRemove) Qt.callLater(() => removalDialog.openFor([page.refKey], page.d.name))
+        RemovalDialog {
+            id: removalDialog
+            inventory: page.inventory
+            removal: page.removal
+        }
+
+        Kirigami.Heading { text: i18n("Category"); level: 2 }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.d.category === "Uncategorised"
+            type: Kirigami.MessageType.Information
+            text: i18n("No rule matched this item. Pick what it is and Wrangler will remember your choice.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.ComboBox {
+                id: kindBox
+                Accessible.name: i18n("Kind of item")
+                model: page.inventory.kindChoices()
+                textRole: "name"
+                valueRole: "key"
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 11
+                // Pre-select the item's current kind by its display name.
+                Component.onCompleted: currentIndex = Math.max(0, indexOfValue(page.d.kindKey))
+            }
+            QQC2.ComboBox {
+                id: categoryBox
+                Accessible.name: i18n("Category")
+                editable: true
+                model: page.inventory.categoryChoices()
+                Layout.fillWidth: true
+                Component.onCompleted: {
+                    const i = find(page.d.category);
+                    if (i >= 0) {
+                        currentIndex = i;
+                    } else {
+                        editText = "";
+                    }
+                }
+            }
+            QQC2.Button {
+                text: i18n("Apply")
+                icon.name: "dialog-ok-apply"
+                enabled: categoryBox.editText.trim().length > 0
+                onClicked: page.inventory.setOverride(page.refKey, kindBox.currentValue, categoryBox.editText)
+            }
+            QQC2.Button {
+                text: i18n("Reset")
+                icon.name: "edit-undo"
+                visible: page.d.categoryReason === "user override"
+                onClicked: page.inventory.clearOverride(page.refKey)
+            }
+        }
+        QQC2.Button {
+            visible: page.uncategorised > 0
+            text: i18np("Next uncategorised (%1 left)", "Next uncategorised (%1 left)", page.uncategorised)
+            icon.name: "go-next"
+            onClicked: {
+                const next = page.inventory.nextUncategorised(page.refKey);
+                if (next !== "") {
+                    page.openItem(next);
+                }
+            }
+        }
+
+        Kirigami.Heading { text: i18n("Files"); level: 2 }
+        QQC2.Button {
+            visible: !page.filesLoaded
+            text: i18n("Show files")
+            icon.name: "document-open-folder"
+            onClicked: {
+                page.fileList = page.inventory.filesFor(page.refKey);
+                page.filesLoaded = true;
+            }
+        }
+        QQC2.Label {
+            visible: page.filesLoaded
+            text: i18np("%1 file", "%1 files", page.fileList.length)
+            opacity: 0.7
+        }
+        Repeater {
+            // Cap what the UI instantiates; the full list stays available via the backend.
+            model: page.filesLoaded ? page.fileList.slice(0, 500) : []
+            delegate: QQC2.Label {
+                required property string modelData
+                Layout.fillWidth: true
+                text: modelData
+                font.family: "monospace"
+                elide: Text.ElideMiddle
+            }
+        }
+        QQC2.Label {
+            visible: page.filesLoaded && page.fileList.length > 500
+            text: i18n("… and %1 more", page.fileList.length - 500)
+            opacity: 0.7
+        }
+    }
+}

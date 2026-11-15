@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Wrangler (AppImage)
+GenericName=Run or import an AppImage
+Comment=Run an AppImage once, or import it into your library and add it to the menu
+Exec=wrangler --appimage %f
+Icon=system-software-install
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;
+NoDisplay=true
+Terminal=false
+StartupNotify=true
+Categories=System;PackageManager;

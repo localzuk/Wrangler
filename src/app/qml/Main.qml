@@ -1,0 +1,318 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.ApplicationWindow {
+    id: root
+
+    required property QtObject inventory
+    required property QtObject filtered
+    property string startup: ""
+    required property QtObject appImages
+    required property QtObject removal
+    required property QtObject installer
+    required property QtObject updates
+    required property QtObject history
+    required property QtObject jobs
+    property string openAppImage: ""
+
+    title: i18n("Wrangler")
+    width: Kirigami.Units.gridUnit * 55
+    height: Kirigami.Units.gridUnit * 35
+
+    property string currentPage: "installed"
+
+    function show(page: string, component: Component): void {
+        if (currentPage === page && pageStack.depth > 0) {
+            // Choosing the page you are on takes you back to its top level (out of a zoomed map, an opened app...).
+            while (pageStack.depth > 1) {
+                pageStack.pop();
+            }
+            return;
+        }
+        currentPage = page;
+        pageStack.clear();
+        pageStack.push(component);
+    }
+
+    // Zoomed Map pages stay in the stack under an opened app, so Back returns to exactly where you were; only other
+    // app pages are dropped, so following links between apps does not pile up.
+    function openDetail(refKey: string, tab: int, autoRemove: bool): void {
+        while (pageStack.depth > 1 && pageStack.currentItem && pageStack.currentItem.refKey !== undefined) {
+            pageStack.pop();
+        }
+        pageStack.push(detailPage, {refKey: refKey, initialTab: tab ?? 0, autoRemove: autoRemove ?? false});
+    }
+
+    function pushMap(names): void {
+        const cur = pageStack.currentItem;
+        pageStack.push(mapPage, {startFocus: names, startMode: cur.currentMode ?? 0, appsOnly: cur.appsOnly ?? true});
+    }
+
+    // Open the chooser for the best match of `name`: how "review and update" for an AUR package gets to its recipe.
+    function openChooser(name: string): void {
+        show("browse", browsePage);
+        installer.search(name);
+        const once = () => { installer.resultsChanged.disconnect(once); Qt.callLater(() => pageStack.currentItem.chooseFirst()); };
+        installer.resultsChanged.connect(once);
+    }
+
+    // Called by the tray icon.
+    function showUpdates(): void {
+        show("updates", updatesPage);
+        root.show();
+        root.raise();
+        root.requestActivate();
+    }
+
+    // --page support, used for screenshots and quick navigation while developing.
+    function applyStartup(): void {
+        const [kind, name] = startup.split(":");
+        if (kind === "overview") show("overview", overviewPage);
+        else if (kind === "map") {
+            show("map", mapPage);
+            // map:Native/Utilities opens already zoomed in, as clicking through would
+            if (name) { const parts = name.split("/"); for (let i = 1; i <= parts.length; ++i) pushMap(parts.slice(0, i)); }
+        }
+        else if (kind === "appimages") show("appimages", appImagesPage);
+        else if (kind === "cleanup") show("cleanup", cleanupPage);
+        else if (kind === "updates") show("updates", updatesPage);
+        else if (kind === "history") show("activity", activityPage);
+        else if (kind === "browse" || kind === "choose") {
+            show("browse", browsePage);
+            if (name) {
+                installer.search(name);
+                if (kind === "choose") {
+                    const once = () => { installer.resultsChanged.disconnect(once); Qt.callLater(() => pageStack.currentItem.chooseFirst()); };
+                    installer.resultsChanged.connect(once);
+                }
+            }
+        }
+        else if (kind === "category") {
+            show("browse", browsePage);
+            const c = installer.categories().find(x => x.key === name);
+            if (c) pageStack.currentItem.openCategory(c.key, c.name);
+        }
+        else if (kind === "settings") show("settings", settingsPage);
+        else if (kind === "activity") show("activity", activityPage);
+        else if (kind === "detail" || kind === "deps" || kind === "why" || kind === "remove") {
+            const key = inventory.findKeyByName(name ?? "");
+            if (key !== "") openDetail(key, kind === "deps" ? 1 : kind === "why" ? 2 : 0, kind === "remove");
+        }
+    }
+    Connections {
+        target: root.inventory
+        function onGraphChanged() { if (root.startup !== "") root.applyStartup(); }
+    }
+    Component.onCompleted: {
+        if (startup !== "" && inventory.count > 0) Qt.callLater(applyStartup);
+        if (openAppImage !== "") importPrompt.open();
+        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
+    }
+
+    // The service menu / MIME handler starts us with `--appimage <file>`.
+    Kirigami.PromptDialog {
+        id: importPrompt
+        title: i18n("AppImage")
+        subtitle: i18n("%1 is an AppImage. Run it once, or import it into your library and add it to the application menu?", root.openAppImage.split("/").pop())
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18n("Run once")
+                icon.name: "media-playback-start"
+                onTriggered: { root.appImages.runOnce(root.openAppImage); importPrompt.close(); }
+            },
+            Kirigami.Action {
+                text: i18n("Import and add to menu")
+                icon.name: "list-add"
+                onTriggered: { root.appImages.importAndAddToMenu(root.openAppImage); importPrompt.close(); root.show("appimages", appImagesPage); }
+            },
+            Kirigami.Action {
+                text: i18n("Cancel")
+                icon.name: "dialog-cancel"
+                onTriggered: importPrompt.close()
+            }
+        ]
+    }
+
+    Connections {
+        target: root.appImages
+        function onOperationFinished(op, ok, message, path) {
+            root.showPassiveNotification(message);
+        }
+    }
+
+    Component {
+        id: overviewPage
+        OverviewPage {
+            inventory: root.inventory
+            onShowOrphans: {
+                root.filtered.orphansOnly = true;
+                root.filtered.category = "";
+                root.show("installed", installedPage);
+            }
+        }
+    }
+    Component {
+        id: installedPage
+        InstalledPage {
+            inventory: root.inventory
+            filtered: root.filtered
+            onOpenItem: refKey => root.openDetail(refKey, 0)
+        }
+    }
+    Component {
+        id: detailPage
+        DetailPage {
+            history: root.history
+            removal: root.removal
+            inventory: root.inventory
+            onOpenItem: refKey => root.openDetail(refKey, 0)
+        }
+    }
+    Component {
+        id: mapPage
+        MapPage {
+            inventory: root.inventory
+            onOpenItem: refKey => root.openDetail(refKey, 0)
+            onZoomInto: names => root.pushMap(names)
+            onZoomOut: root.pageStack.pop()
+        }
+    }
+    Component {
+        id: appImagesPage
+        AppImagesPage {
+            appImages: root.appImages
+        }
+    }
+    Component {
+        id: browsePage
+        BrowsePage {
+            installer: root.installer
+            inventory: root.inventory
+            removal: root.removal
+            onOpenSettings: root.show("settings", settingsPage)
+        }
+    }
+    Component {
+        id: settingsPage
+        SettingsPage {
+            installer: root.installer
+        }
+    }
+    Component {
+        id: updatesPage
+        UpdatesPage {
+            updates: root.updates
+            jobs: root.jobs
+            onOpenAppImages: root.show("appimages", appImagesPage)
+            onReviewAur: name => root.openChooser(name)
+        }
+    }
+    Component {
+        id: cleanupPage
+        CleanupPage {
+            inventory: root.inventory
+            removal: root.removal
+        }
+    }
+    Component {
+        id: activityPage
+        ActivityPage {
+            jobs: root.jobs
+            history: root.history
+        }
+    }
+
+    globalDrawer: Kirigami.GlobalDrawer {
+        title: i18n("Wrangler")
+        titleIcon: "system-software-install"
+        isMenu: false
+        collapsible: true
+        modal: !root.wideScreen
+
+        // Dry-run is a mode of the whole app, so it is announced in the sidebar, which is always visible, rather than
+        // in a window footer (which Kirigami does not stretch across a docked sidebar).
+        footer: RowLayout {
+            visible: root.removal.dryRun
+            spacing: Kirigami.Units.smallSpacing
+            // A fixed width: the text wraps instead of widening the sidebar.
+            implicitWidth: Kirigami.Units.gridUnit * 10
+            Layout.margins: Kirigami.Units.smallSpacing
+            Kirigami.Icon {
+                source: "dialog-information"
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                Layout.alignment: Qt.AlignTop
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+                text: i18n("Dry-run mode: removals and cleanups are only recorded, nothing on this system is changed.")
+            }
+        }
+
+        actions: [
+            Kirigami.Action {
+                text: i18n("Overview")
+                icon.name: "view-statistics"
+                checked: root.currentPage === "overview"
+                onTriggered: root.show("overview", overviewPage)
+            },
+            Kirigami.Action {
+                text: i18n("Browse")
+                icon.name: "edit-find"
+                checked: root.currentPage === "browse"
+                onTriggered: root.show("browse", browsePage)
+            },
+            Kirigami.Action {
+                text: root.updates.updateCount > 0 ? i18n("Updates (%1)", root.updates.updateCount) : i18n("Updates")
+                icon.name: "system-software-update"
+                checked: root.currentPage === "updates"
+                onTriggered: root.show("updates", updatesPage)
+            },
+            Kirigami.Action {
+                text: i18n("Installed")
+                icon.name: "package-installed-updated"
+                checked: root.currentPage === "installed"
+                onTriggered: root.show("installed", installedPage)
+            },
+            Kirigami.Action {
+                text: i18n("Map")
+                icon.name: "map-globe"
+                checked: root.currentPage === "map"
+                onTriggered: root.show("map", mapPage)
+            },
+            Kirigami.Action {
+                text: i18n("AppImages")
+                icon.name: "application-x-executable"
+                checked: root.currentPage === "appimages"
+                onTriggered: root.show("appimages", appImagesPage)
+            },
+            Kirigami.Action {
+                text: i18n("Cleanup")
+                icon.name: "edit-clear-all"
+                checked: root.currentPage === "cleanup"
+                onTriggered: root.show("cleanup", cleanupPage)
+            },
+            Kirigami.Action {
+                text: i18n("Settings")
+                icon.name: "configure"
+                checked: root.currentPage === "settings"
+                onTriggered: root.show("settings", settingsPage)
+            },
+            Kirigami.Action {
+                text: root.jobs.activeCount > 0 ? i18n("Activity (%1)", root.jobs.activeCount) : i18n("Activity")
+                icon.name: "view-history"
+                checked: root.currentPage === "activity"
+                onTriggered: root.show("activity", activityPage)
+            }
+        ]
+    }
+
+    pageStack.columnView.columnResizeMode: Kirigami.ColumnView.SingleColumn
+    pageStack.initialPage: installedPage
+}

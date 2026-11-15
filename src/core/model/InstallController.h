@@ -1,0 +1,157 @@
+#pragma once
+
+#include "appimage/AppImagePaths.h"
+#include "aur/AurInstall.h"
+#include "aur/PkgbuildReview.h"
+#include "catalog/CatalogService.h"
+#include "helper/AlpmOps.h"
+#include "jobs/Executors.h"
+#include "jobs/JobQueue.h"
+#include "model/ItemListModel.h"
+#include "model/PlanGraphModel.h"
+#include "model/Preferences.h"
+#include "model/RemovalController.h"
+
+#include <QHash>
+#include <QObject>
+#include <QVariantList>
+#include <QVariantMap>
+
+namespace Wrangler
+{
+// Browse, search, preview and install. Every install shows a plan first; the plan is computed by the package
+// manager's own resolver and is the same list the install is then checked against.
+class InstallController : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
+    Q_PROPERTY(bool searching READ searching NOTIFY searchingChanged)
+    Q_PROPERTY(QString query READ query NOTIFY resultsChanged)
+    Q_PROPERTY(QString category READ category NOTIFY resultsChanged) // key of the category being explored, or ""
+    Q_PROPERTY(bool indexReady READ indexReady NOTIFY indexChanged)
+    Q_PROPERTY(bool indexBuilding READ indexBuilding NOTIFY indexChanged)
+    Q_PROPERTY(QString indexInfo READ indexInfo NOTIFY indexChanged)
+    Q_PROPERTY(QObject *preferences READ preferences CONSTANT)
+    Q_PROPERTY(QObject *planGraph READ planGraph CONSTANT)
+    Q_PROPERTY(bool dryRun READ dryRun CONSTANT)
+    Q_PROPERTY(bool helperInstalled READ helperInstalled CONSTANT)
+  public:
+    InstallController(CatalogService *catalog, ItemListModel *inventory, JobQueue *queue, const Executors &executors,
+                      RemovalController *removal, Preferences *prefs, const AppImagePaths &appImagePaths,
+                      QObject *parent = nullptr);
+
+    // Tests point native planning at a scratch repository instead of the live pacman configuration.
+    void setNativeContext(const Alpm::Context &ctx);
+    void setSnapSocket(const QString &path) { m_snapSocket = path; }
+    void setGithubApi(const QString &base) { m_githubApi = base; }
+    // AUR builds run in the user's terminal; the app supplies the launcher. Without one, AUR installs are refused.
+    void setTerminalLauncher(TerminalLauncher *launcher) { m_launcher = launcher; }
+    void setAurBase(const QString &base) { m_aurBase = base; }
+    void setReviewDir(const QString &dir) { m_reviewDir = dir; }
+    void setAurHelper(const QString &helper)
+    {
+        m_aurHelperOverride = helper;
+        m_hasHelperOverride = true;
+    } // tests
+    QString hubCachePath() const { return m_hubCache; }
+
+    QVariantList results() const { return m_results; }
+    bool searching() const { return m_searching; }
+    QString query() const { return m_query; }
+    QString category() const { return m_category; }
+    bool indexReady() const;
+    bool indexBuilding() const { return m_building; }
+    QString indexInfo() const;
+    QObject *preferences() const { return m_prefs; }
+    QObject *planGraph() const { return m_graph; }
+    bool dryRun() const { return m_exec.mode() == Executors::DryRun; }
+    bool helperInstalled() const;
+
+    Q_INVOKABLE void search(const QString &text);
+    // Exploring: [{key, name, icon, count}] for the landing page, and one category's apps (A to Z), optionally
+    // narrowed by `filter`. Results arrive in `results`, like a search.
+    Q_INVOKABLE QVariantList categories() const;
+    Q_INVOKABLE void browseCategory(const QString &key, const QString &filter = {});
+    // Rebuild when the index is missing, or stale under the user's refresh policy.
+    Q_INVOKABLE void ensureIndex();
+    Q_INVOKABLE void rebuildIndex();
+    Q_INVOKABLE void
+    updateCommunityCatalogue(); // fetches the AppImageHub feed; only when the user asked and enabled it
+
+    // Work out what installing each source's version would do. Results arrive one by one via planReady.
+    Q_INVOKABLE void planApp(const QString &appKey);
+    Q_INVOKABLE void showPlanGraph(const QString &memberKey);
+    Q_INVOKABLE QVariantMap cachedPlan(const QString &memberKey) const;
+
+    // Queues the install of one source's version. `acceptClassic` must be true for classic snaps.
+    // Returns the job id, or 0 if refused (no plan, not allowed, nothing to do).
+    Q_INVOKABLE int install(const QString &memberKey, bool acceptClassic, bool addToMenu);
+    // "Switch source": install from another source, then remove the old one once that worked.
+    // AUR packages are built from a recipe anyone can submit, so installing one is a separate step: review the recipe,
+    // confirm you read it, and the build starts in a terminal with your AUR helper.
+    // The AUR helper Wrangler would use (paru, then yay), or "" when neither is installed.
+    Q_INVOKABLE QString aurHelper() const { return m_hasHelperOverride ? m_aurHelperOverride : detectAurHelper(); }
+    Q_INVOKABLE int installAur(const QString &memberKey, bool reviewedConfirmed);
+    Q_INVOKABLE QVariantMap previewSwitch(const QString &installedKey) const;
+    Q_INVOKABLE int switchSource(const QString &toMemberKey, const QString &installedKey, bool acceptClassic);
+    Q_INVOKABLE int refreshNativeDatabases();
+
+    // Fix a wrong match. `entryKey`s come from the member lists in `results`.
+    Q_INVOKABLE void splitMember(const QString &memberKey);
+    Q_INVOKABLE void mergeApps(const QString &appKeyA, const QString &appKeyB);
+
+  Q_SIGNALS:
+    void resultsChanged();
+    void searchingChanged();
+    void indexChanged();
+    void planReady(const QString &appKey, const QString &memberKey, const QVariantMap &plan);
+    void notice(const QString &message);
+
+  private:
+    struct PlanBundle {
+        QVariantMap map;
+        QStringList expected; // native: package names the preview listed
+        QString installation, remote, ref;
+        QString channel;
+        bool classic = false;
+        QMap<QString, QString> reviewFiles; // AUR: the recipe files shown, remembered once the user confirms
+        QStringList aurCommand;
+    };
+    void applySearch(const QString &text, const QList<CatalogApp> &apps);
+    void applyCategory(const QString &key, const QString &filter, const QList<CatalogApp> &apps);
+    QVariantMap appMap(const CatalogApp &app) const;
+    QString installedKeyFor(const CatalogEntry &e) const;
+    PlanBundle computePlan(const CatalogEntry &e) const;
+    int queueInstall(const CatalogEntry &e, bool acceptClassic, bool addToMenu);
+    QString appKeyOf(const QString &memberKey) const;
+    Alpm::Context nativeContext() const;
+    QString configFile() const { return m_configFile; }
+
+    CatalogService *m_catalog;
+    ItemListModel *m_inventory;
+    JobQueue *m_queue;
+    Executors m_exec;
+    RemovalController *m_removal;
+    Preferences *m_prefs;
+    PlanGraphModel *m_graph;
+    AppImagePaths m_appImagePaths;
+    QString m_snapSocket = QStringLiteral("/run/snapd.socket");
+    QString m_githubApi = QStringLiteral("https://api.github.com");
+    QString m_hubCache, m_configFile;
+    TerminalLauncher *m_launcher = nullptr;
+    QString m_aurBase = QStringLiteral("https://aur.archlinux.org");
+    QString m_reviewDir, m_aurHelperOverride;
+    bool m_hasHelperOverride = false;
+    bool m_hasNativeOverride = false;
+    Alpm::Context m_nativeOverride;
+
+    QVariantList m_results;
+    QString m_query;
+    QString m_category;
+    bool m_searching = false, m_building = false;
+    QHash<QString, CatalogEntry> m_members;
+    QHash<QString, CatalogApp> m_apps;
+    QHash<QString, PlanBundle> m_plans;
+    QHash<QString, QString> m_memberApp;
+};
+} // namespace Wrangler

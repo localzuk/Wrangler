@@ -1,0 +1,87 @@
+#pragma once
+
+#include "catalog/Matcher.h"
+#include "model/Types.h"
+
+#include <QObject>
+#include <QStringList>
+#include <QVariantMap>
+
+namespace Wrangler
+{
+// What the user wants Wrangler to prefer and allow. Stored in the same INI file as the other settings, so a person can
+// read and edit it. Every change is saved at once.
+class Preferences : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QStringList sourceOrder READ sourceOrder WRITE setSourceOrder NOTIFY changed)
+    Q_PROPERTY(QVariantMap categoryOrders READ categoryOrders NOTIFY changed)
+    Q_PROPERTY(QStringList enabledSources READ enabledSources WRITE setEnabledSources NOTIFY changed)
+    Q_PROPERTY(bool allowSnapStore READ allowSnapStore WRITE setAllowSnapStore NOTIFY changed)
+    Q_PROPERTY(bool includeAur READ includeAur WRITE setIncludeAur NOTIFY changed)
+    Q_PROPERTY(bool appImageHub READ appImageHub WRITE setAppImageHub NOTIFY changed)
+    Q_PROPERTY(bool checkNews READ checkNews WRITE setCheckNews NOTIFY changed)
+    Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
+    Q_PROPERTY(int updateCheckHours READ updateCheckHours WRITE setUpdateCheckHours NOTIFY changed)
+    Q_PROPERTY(
+        QString refreshPolicy READ refreshPolicy WRITE setRefreshPolicy NOTIFY changed) // launch | daily | manual
+  public:
+    explicit Preferences(const QString &file, QObject *parent = nullptr);
+
+    // Source names as the UI shows them: Native, Flatpak, Snap, AppImage.
+    static QStringList allSourceNames();
+    static QString nameOf(Source s);
+    static bool fromName(const QString &name, Source *out);
+
+    QStringList sourceOrder() const { return m_order; }
+    void setSourceOrder(const QStringList &order);
+    QVariantMap categoryOrders() const;
+    Q_INVOKABLE void setCategoryOrder(const QString &category, const QStringList &order);
+    Q_INVOKABLE void clearCategoryOrder(const QString &category);
+    QStringList enabledSources() const { return m_enabled; }
+    void setEnabledSources(const QStringList &s);
+    bool allowSnapStore() const { return m_allowSnap; }
+    void setAllowSnapStore(bool v);
+    bool includeAur() const { return m_aur; }
+    void setIncludeAur(bool v);
+    bool appImageHub() const { return m_hub; }
+    void setAppImageHub(bool v);
+    bool checkNews() const { return m_news; }
+    void setCheckNews(bool v);
+    bool trayEnabled() const { return m_tray; }
+    void setTrayEnabled(bool v);
+    int updateCheckHours() const { return m_checkHours; }
+    void setUpdateCheckHours(int h);
+    QString refreshPolicy() const { return m_refresh; }
+    void setRefreshPolicy(const QString &p);
+
+    // The order to prefer for an app in these categories: the first matching per-category override, else the default.
+    QList<Source> orderFor(const QStringList &categories) const;
+    quint32 sourceMask() const;
+
+    // Catalogue matching the user has corrected: "not the same app" and "same app".
+    Matcher::Overrides matchOverrides() const;
+    Q_INVOKABLE void splitEntry(const QString &entryKey);
+    Q_INVOKABLE void mergeEntries(const QString &keyA, const QString &keyB);
+    Q_INVOKABLE void resetMatching();
+
+  Q_SIGNALS:
+    void changed();
+
+  private:
+    void save() const;
+
+    QString m_file;
+    QStringList m_order, m_enabled;
+    QHash<QString, QStringList> m_categoryOrder;
+    bool m_allowSnap = true;
+    bool m_aur = false; // the AUR sends search words to aur.archlinux.org and offers unreviewed recipes: opt-in
+    bool m_hub = false; // the community catalogue is unverified, so it is opt-in
+    QString m_refresh = QStringLiteral("daily");
+    bool m_news = true; // reading the distribution news feeds, only when the Updates page asks
+    bool m_tray = false;
+    int m_checkHours = 6;
+    QStringList m_split;
+    QStringList m_merge; // "a|b"
+};
+} // namespace Wrangler

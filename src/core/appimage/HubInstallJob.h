@@ -1,0 +1,43 @@
+#pragma once
+
+#include "appimage/AppImageManager.h"
+#include "jobs/Job.h"
+
+#include <QNetworkAccessManager>
+
+class QNetworkReply;
+class QFile;
+
+namespace Wrangler
+{
+// Downloads an AppImage from the latest GitHub release of a community-catalogue entry and imports it into the library.
+// The catalogue is unverified, so the job says so, records the SHA-256 and never runs the file.
+class HubInstallJob : public Job
+{
+    Q_OBJECT
+  public:
+    // `repo` is "owner/repo".
+    HubInstallJob(const AppImagePaths &paths, const QString &repo, const QString &displayName, bool addToMenu,
+                  QObject *parent = nullptr);
+    void setApiBase(const QString &base) { m_apiBase = base; } // tests use a local server
+
+    void start() override;
+    void cancel() override;
+
+    // The release asset that is "the" x86_64 AppImage, or empty.
+    static QString pickAsset(const QStringList &names);
+
+  private:
+    void downloadAsset(const QString &name, const QString &url);
+    void fail(const QString &why);
+
+    AppImagePaths m_paths;
+    AppImageManager m_manager;
+    QString m_repo, m_display, m_apiBase = QStringLiteral("https://api.github.com");
+    bool m_addToMenu;
+    QNetworkAccessManager m_net;
+    QNetworkReply *m_reply = nullptr;
+    QFile *m_file = nullptr;
+    bool m_cancelled = false;
+};
+} // namespace Wrangler

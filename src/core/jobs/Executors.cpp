@@ -1,0 +1,201 @@
+#include "jobs/Executors.h"
+
+#include "backends/snap/SnapOps.h"
+#include "jobs/KAuthJob.h"
+
+namespace Wrangler
+{
+namespace
+{
+JobOutcome toOutcome(const Alpm::Result &r, const QString &doneText)
+{
+    return r.ok ? JobOutcome{true, doneText} : JobOutcome{false, r.error};
+}
+
+Alpm::Context withCallbacks(Alpm::Context ctx, Job &job)
+{
+    ctx.log = [&job](const QString &l) { job.log(l); };
+    ctx.progress = [&job](int p) { job.reportProgress(p); };
+    return ctx;
+}
+} // namespace
+
+QStringList Executors::commandsForPackages(const QStringList &names, bool nosave)
+{
+    return {QStringLiteral("pacman -R%1 -- %2")
+                .arg(nosave ? QStringLiteral("n") : QString(), names.join(QLatin1Char(' ')))};
+}
+
+Job *Executors::installPackages(const QStringList &targets, const QStringList &expected) const
+{
+    switch (m_mode) {
+    case DryRun:
+        return new DryRunJob({QStringLiteral("pacman -Syu --needed -- %1").arg(targets.join(QLatin1Char(' ')))});
+    case Direct:
+        return new FunctionJob([ctx = m_alpm, targets, expected](Job &job) {
+            return toOutcome(Alpm::installPackages(withCallbacks(ctx, job), targets, expected),
+                             QObject::tr("Installed %1").arg(targets.join(QStringLiteral(", "))));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.install"),
+                        {{QStringLiteral("packages"), targets}, {QStringLiteral("expected"), expected}});
+}
+
+Job *Executors::upgradeSystem(const QStringList &expected) const
+{
+    switch (m_mode) {
+    case DryRun:
+        return new DryRunJob({QStringLiteral("pacman -Syu")});
+    case Direct:
+        return new FunctionJob([ctx = m_alpm, expected](Job &job) {
+            return toOutcome(Alpm::upgradeSystem(withCallbacks(ctx, job), expected),
+                             QObject::tr("The system was updated"));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.upgrade"), {{QStringLiteral("expected"), expected}});
+}
+
+Job *Executors::updateFlatpaks(const QList<FlatpakRefId> &refs) const
+{
+    if (m_mode == DryRun) {
+        return new DryRunJob(FlatpakOps::updateCommandLines(refs));
+    }
+    return new FunctionJob([refs](Job &job) { return FlatpakOps::update(refs, job); });
+}
+
+Job *Executors::refreshSnaps(const QStringList &names) const
+{
+    if (m_mode == DryRun) {
+        return new DryRunJob(SnapOps::refreshCommandLines(names));
+    }
+    return new FunctionJob([names, socket = m_snapSocket](Job &job) { return SnapOps::refresh(socket, names, job); });
+}
+
+Job *Executors::refreshDatabases() const
+{
+    switch (m_mode) {
+    case DryRun:
+        return new DryRunJob({QStringLiteral("pacman -Sy")});
+    case Direct:
+        return new FunctionJob([ctx = m_alpm](Job &job) {
+            return toOutcome(Alpm::refreshDatabases(withCallbacks(ctx, job)),
+                             QObject::tr("Package databases refreshed"));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.refresh"), {});
+}
+
+Job *Executors::installFlatpak(const QString &installation, const QString &remote, const QString &ref) const
+{
+    if (m_mode == DryRun) {
+        return new DryRunJob({FlatpakOps::installCommandLine(installation, remote, ref)});
+    }
+    return new FunctionJob([=](Job &job) { return FlatpakOps::install(installation, remote, ref, job); });
+}
+
+Job *Executors::installSnap(const QString &name, const QString &channel, bool classic) const
+{
+    if (m_mode == DryRun) {
+        return new DryRunJob(SnapOps::installCommandLines(name, channel, classic));
+    }
+    return new FunctionJob(
+        [=, socket = m_snapSocket](Job &job) { return SnapOps::install(socket, name, channel, classic, job); });
+}
+
+Job *Executors::removePackages(const QStringList &names, bool nosave) const
+{
+    switch (m_mode) {
+    case DryRun:
+        return new DryRunJob(commandsForPackages(names, nosave));
+    case Direct:
+        return new FunctionJob([ctx = m_alpm, names, nosave](Job &job) {
+            return toOutcome(Alpm::removePackages(withCallbacks(ctx, job), names, nosave),
+                             QObject::tr("Removed %1 packages").arg(names.size()));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.remove"),
+                        {{QStringLiteral("packages"), names}, {QStringLiteral("nosave"), nosave}});
+}
+
+Job *Executors::markReason(const QStringList &names, bool explicitReason) const
+{
+    switch (m_mode) {
+    case DryRun:
+        return new DryRunJob({QStringLiteral("pacman -D --%1 -- %2")
+                                  .arg(explicitReason ? QStringLiteral("asexplicit") : QStringLiteral("asdeps"),
+                                       names.join(QLatin1Char(' ')))});
+    case Direct:
+        return new FunctionJob([ctx = m_alpm, names, explicitReason](Job &job) {
+            return toOutcome(Alpm::setReason(withCallbacks(ctx, job), names, explicitReason),
+                             QObject::tr("Updated %1 packages").arg(names.size()));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.markreason"),
+                        {{QStringLiteral("packages"), names}, {QStringLiteral("explicit"), explicitReason}});
+}
+
+Job *Executors::cleanPacmanCache(const QStringList &files) const
+{
+    switch (m_mode) {
+    case DryRun: {
+        QStringList cmds;
+        for (qsizetype i = 0; i < files.size() && i < 20; ++i) {
+            cmds << QStringLiteral("rm -- %1").arg(files.at(i));
+        }
+        if (files.size() > 20) {
+            cmds << QStringLiteral("… and %1 more files").arg(files.size() - 20);
+        }
+        return new DryRunJob(cmds);
+    }
+    case Direct:
+        return new FunctionJob([ctx = m_alpm, files](Job &job) {
+            return toOutcome(Alpm::removeCacheFiles(withCallbacks(ctx, job), files),
+                             QObject::tr("Deleted %1 cached packages").arg(files.size()));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.cleancache"), {{QStringLiteral("files"), files}});
+}
+
+Job *Executors::removeFlatpaks(const QList<FlatpakRefId> &refs) const
+{
+    if (m_mode == DryRun) {
+        return new DryRunJob(FlatpakOps::commandLines(refs));
+    }
+    return new FunctionJob([refs](Job &job) { return FlatpakOps::uninstall(refs, job); });
+}
+
+Job *Executors::removeSnaps(const QList<SnapRemoval> &snaps) const
+{
+    if (m_mode == DryRun) {
+        QStringList cmds;
+        for (const SnapRemoval &s : snaps) {
+            cmds << SnapOps::commandLines(s.name, s.revision, false);
+        }
+        return new DryRunJob(cmds);
+    }
+    return new FunctionJob([snaps, socket = m_snapSocket](Job &job) {
+        JobOutcome last{true, QObject::tr("Removed %1 snaps").arg(snaps.size())};
+        int done = 0;
+        for (const SnapRemoval &s : snaps) {
+            const JobOutcome o = SnapOps::remove(socket, s.name, s.revision, false, job);
+            if (!o.ok) {
+                return o; // stop at the first failure; later snaps may depend on this one
+            }
+            job.reportProgress(++done * 100 / int(snaps.size()));
+        }
+        return last;
+    });
+}
+} // namespace Wrangler

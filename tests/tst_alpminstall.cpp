@@ -1,0 +1,356 @@
+#include "AlpmScratch.h"
+
+#include <QFileInfo>
+#include <QProcess>
+#include <QSet>
+#include <QtTest>
+
+using namespace Wrangler::Alpm;
+
+// Installing and planning against a real pacman repository (file://) served from disk. libalpm does the resolving,
+// downloading and committing exactly as it does on the live system; only the root and the repository differ.
+class AlpmInstallTest : public QObject
+{
+    Q_OBJECT
+
+    static QSet<QString> set(const QStringList &l) { return QSet<QString>(l.begin(), l.end()); }
+
+  private Q_SLOTS:
+    void refreshDownloadsTheSyncDatabases()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}}));
+        QVERIFY(!QFile::exists(s.ctx.dbPath + QStringLiteral("/sync/testrepo.db")));
+        const Result r = refreshDatabases(s.ctx);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(QFile::exists(s.ctx.dbPath + QStringLiteral("/sync/testrepo.db")));
+    }
+
+    void planListsTheTargetAndWhatItPullsIn()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(
+            QStringLiteral("testrepo"),
+            {{QStringLiteral("app"), QStringLiteral("1.0-1"), {QStringLiteral("libfoo"), QStringLiteral("libbar>=2")}},
+             {QStringLiteral("libfoo")},
+             {QStringLiteral("libbar"), QStringLiteral("2.1-1")},
+             {QStringLiteral("unrelated")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        const Plan p = planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::No);
+        QVERIFY2(p.ok, qPrintable(p.error));
+        QCOMPARE(set(p.names()),
+                 (QSet<QString>{QStringLiteral("app"), QStringLiteral("libfoo"), QStringLiteral("libbar")}));
+        QVERIFY(p.upgrade.isEmpty());
+        QCOMPARE(p.install.size(), 3);
+        QVERIFY(!p.systemUpgrade);
+        QVERIFY(p.downloadBytes > 0);
+        // Four KiB each as declared in the test packages' .PKGINFO.
+        QCOMPARE(p.installDeltaBytes, qint64(3 * 4096));
+        QCOMPARE(p.install.first().repo, QStringLiteral("testrepo"));
+        // Planning is read-only: nothing was installed.
+        QVERIFY(!s.installed(QStringLiteral("app")));
+        QVERIFY(!lockHeld(s.ctx));
+    }
+
+    void planReportsProblemsPlainly()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(
+            QStringLiteral("testrepo"),
+            {{QStringLiteral("broken"), QStringLiteral("1.0-1"), {QStringLiteral("does-not-exist")}},
+             {QStringLiteral("newcomer"), QStringLiteral("1.0-1"), {}, {}, true, {QStringLiteral("incumbent")}},
+             {QStringLiteral("incumbent")},
+             {QStringLiteral("already")}}));
+        QVERIFY(s.install({{QStringLiteral("incumbent")}, {QStringLiteral("already")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        Plan p = planInstall(s.ctx, {QStringLiteral("nope")}, SystemUpgrade::No);
+        QVERIFY(!p.ok);
+        QVERIFY2(p.error.contains(QStringLiteral("not found")), qPrintable(p.error));
+        p = planInstall(s.ctx, {QStringLiteral("broken")}, SystemUpgrade::No);
+        QVERIFY(!p.ok);
+        QVERIFY2(p.error.contains(QStringLiteral("does-not-exist")), qPrintable(p.error));
+        p = planInstall(s.ctx, {QStringLiteral("newcomer")}, SystemUpgrade::No); // conflicts with an installed package
+        QVERIFY(!p.ok);
+        QVERIFY2(p.error.contains(QStringLiteral("conflict")), qPrintable(p.error));
+        p = planInstall(s.ctx, {QStringLiteral("already")}, SystemUpgrade::No);
+        QVERIFY(!p.ok);
+        QVERIFY(p.error.contains(QStringLiteral("already installed")));
+        QVERIFY(!planInstall(s.ctx, {QStringLiteral("../x")}, SystemUpgrade::No).ok);
+        QVERIFY(!planInstall(s.ctx, {}, SystemUpgrade::No).ok);
+    }
+
+    void aPartialUpgradeIsNeverPlanned()
+    {
+        ScratchRoot s;
+        // The system has old-1.0; the repository, refreshed since, has old-2.0 and a new app that does not need it.
+        QVERIFY(s.install({{QStringLiteral("old"), QStringLiteral("1.0-1")}}));
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"),
+                           {{QStringLiteral("old"), QStringLiteral("2.0-1")}, {QStringLiteral("app")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+
+        // What pacman -S app would print: just the target.
+        const Plan bare = planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::No);
+        QVERIFY(bare.ok);
+        QCOMPARE(bare.names(), QStringList{QStringLiteral("app")});
+
+        // What Wrangler does: update the system and install, as one plan.
+        const Plan combined = planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::Yes);
+        QVERIFY2(combined.ok, qPrintable(combined.error));
+        QVERIFY(combined.systemUpgrade);
+        QCOMPARE(combined.upgrade.size(), 1);
+        QCOMPARE(combined.upgrade.first().name, QStringLiteral("old"));
+        QCOMPARE(combined.upgrade.first().oldVersion, QStringLiteral("1.0-1"));
+        QCOMPARE(combined.upgrade.first().version, QStringLiteral("2.0-1"));
+        QCOMPARE(set(combined.names()), (QSet<QString>{QStringLiteral("app"), QStringLiteral("old")}));
+
+        // The install itself always upgrades too.
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, combined.names());
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(s.installed(QStringLiteral("app")));
+        QCOMPARE(s.version(QStringLiteral("old")), QStringLiteral("2.0-1"));
+    }
+
+    void installDoesExactlyWhatThePreviewSaid()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"),
+                           {{QStringLiteral("app"), QStringLiteral("1.0-1"), {QStringLiteral("libfoo")}},
+                            {QStringLiteral("libfoo")},
+                            {QStringLiteral("other")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        const Plan p = planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::Yes);
+        QVERIFY(p.ok);
+        QStringList lines;
+        int progress = -1;
+        s.ctx.log = [&](const QString &l) { lines << l; };
+        s.ctx.progress = [&](int v) { progress = v; };
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, p.names());
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(set(r.affected), set(p.names()));
+        QVERIFY(s.installed(QStringLiteral("app")) && s.installed(QStringLiteral("libfoo")));
+        QVERIFY(!s.installed(QStringLiteral("other")));
+        QVERIFY(QFile::exists(s.file(QStringLiteral("usr/bin/app"))));
+        QVERIFY(!lines.filter(QStringLiteral("installing")).isEmpty());
+        // The dependency came in as a dependency, the target as chosen.
+        QCOMPARE(s.reason(QStringLiteral("app")), 0);
+        QCOMPARE(s.reason(QStringLiteral("libfoo")), 1);
+    }
+
+    void aChangedPlanStopsBeforeAnythingIsInstalled()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"),
+                           {{QStringLiteral("app"), QStringLiteral("1.0-1"), {QStringLiteral("libfoo")}},
+                            {QStringLiteral("libfoo")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        // The user saw only "app"; the real plan also needs libfoo (say a mirror changed in between).
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, {QStringLiteral("app")});
+        QVERIFY(!r.ok);
+        QVERIFY2(r.error.contains(QStringLiteral("plan changed")) && r.error.contains(QStringLiteral("libfoo")),
+                 qPrintable(r.error));
+        QVERIFY(!s.installed(QStringLiteral("app")) && !s.installed(QStringLiteral("libfoo")));
+        QVERIFY(!QFile::exists(s.file(QStringLiteral("usr/bin/app"))));
+    }
+
+    void providerChoicesAreMadeAndReported()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"),
+                           {{QStringLiteral("needs-editor"), QStringLiteral("1.0-1"), {QStringLiteral("editor")}},
+                            {QStringLiteral("alpha"), QStringLiteral("1.0-1"), {}, {QStringLiteral("editor")}},
+                            {QStringLiteral("beta"), QStringLiteral("1.0-1"), {}, {QStringLiteral("editor")}}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        const Plan p = planInstall(s.ctx, {QStringLiteral("needs-editor")}, SystemUpgrade::No);
+        QVERIFY2(p.ok, qPrintable(p.error));
+        QCOMPARE(p.names().size(), 2);
+        QVERIFY2(!p.warnings.isEmpty() && p.warnings.first().contains(QStringLiteral("editor")),
+                 "the automatic provider choice must be reported");
+    }
+
+    void busyDatabaseIsWaitedForNotBroken()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        QFile lock(lockFilePath(s.ctx));
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        lock.close();
+        Result r = installPackages(s.ctx, {QStringLiteral("app")}, {});
+        QVERIFY(!r.ok && r.busy);
+        r = refreshDatabases(s.ctx);
+        QVERIFY(!r.ok && r.busy);
+        // Planning does not need the lock.
+        QVERIFY(planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::No).ok);
+        QVERIFY(!s.installed(QStringLiteral("app")));
+    }
+
+    // Phase 5 acceptance: the preview is what `pacman -S --print` says, on this machine's real repositories.
+    // Read-only: planning takes no lock and installs nothing.
+    void previewMatchesPacmanSPrintOnTheLiveSystem()
+    {
+        Context live;
+        if (!QFile::exists(QStringLiteral("/var/lib/pacman/sync")) || !loadFromPacmanConf(live)) {
+            QSKIP("no pacman repositories here");
+        }
+        // Candidates: packages in the sync databases that are not installed, spread across the alphabet.
+        QStringList candidates;
+        {
+            alpm_errno_t err;
+            alpm_handle_t *h = alpm_initialize("/", "/var/lib/pacman", &err);
+            QVERIFY(h);
+            for (const RepoSpec &r : live.repos) {
+                alpm_register_syncdb(h, r.name.toUtf8().constData(), ALPM_SIG_USE_DEFAULT);
+            }
+            QSet<QString> seen;
+            for (alpm_list_t *d = alpm_get_syncdbs(h); d; d = d->next) {
+                for (alpm_list_t *i = alpm_db_get_pkgcache(static_cast<alpm_db_t *>(d->data)); i; i = i->next) {
+                    const QString n = QString::fromUtf8(alpm_pkg_get_name(static_cast<alpm_pkg_t *>(i->data)));
+                    if (!seen.contains(n) && !alpm_db_get_pkg(alpm_get_localdb(h), n.toUtf8().constData())) {
+                        seen.insert(n);
+                        candidates << n;
+                    }
+                }
+            }
+            alpm_release(h);
+        }
+        candidates.sort();
+        QVERIFY(candidates.size() > 100);
+
+        int compared = 0, refused = 0;
+        const int step = int(candidates.size()) / 24;
+        for (int k = 0; k < candidates.size() && compared < 24; k += qMax(1, step)) {
+            const QString name = candidates.at(k);
+            QProcess p;
+            p.setProgram(QStringLiteral("pacman"));
+            p.setArguments({QStringLiteral("-Sp"), QStringLiteral("--noconfirm"), QStringLiteral("--print-format"),
+                            QStringLiteral("%n"), name});
+            p.start();
+            p.closeWriteChannel();
+            QVERIFY(p.waitForFinished(60000));
+            const Plan plan = planInstall(live, {name}, SystemUpgrade::No);
+            ++compared;
+            if (p.exitCode() != 0) {
+                QVERIFY2(!plan.ok, qPrintable(name + QStringLiteral(": pacman refuses but we plan it")));
+                ++refused;
+                continue;
+            }
+            QSet<QString> expected;
+            for (const QByteArray &l : p.readAllStandardOutput().split('\n')) {
+                if (!l.trimmed().isEmpty()) {
+                    expected.insert(QString::fromUtf8(l.trimmed()));
+                }
+            }
+            if (!plan.ok && plan.error.contains(QStringLiteral("conflict"))) {
+                // pacman -Sp --noconfirm quietly answers "remove the conflicting package"; Wrangler never removes an
+                // installed package to make room unasked, so it refuses and says which one is in the way.
+                ++refused;
+                continue;
+            }
+            QVERIFY2(plan.ok, qPrintable(name + QStringLiteral(": ") + plan.error));
+            QVERIFY2(set(plan.names()) == expected,
+                     qPrintable(name + QStringLiteral(": ours=") + plan.names().join(QLatin1Char(',')) +
+                                QStringLiteral(" pacman=") + QStringList(expected.values()).join(QLatin1Char(','))));
+        }
+        qInfo("install preview agreed with pacman -Sp on %d packages (%d of them refused by both)", compared, refused);
+        QVERIFY(compared >= 20);
+    }
+
+    // Phase 6 acceptance: the update list is what `pacman -Su --print` says on this machine (read-only).
+    void upgradePlanMatchesPacmanSuPrintOnTheLiveSystem()
+    {
+        Context live;
+        if (!QFile::exists(QStringLiteral("/var/lib/pacman/sync")) || !loadFromPacmanConf(live)) {
+            QSKIP("no pacman repositories here");
+        }
+        QProcess p;
+        p.setProgram(QStringLiteral("pacman"));
+        p.setArguments({QStringLiteral("-Sup"), QStringLiteral("--noconfirm"), QStringLiteral("--print-format"),
+                        QStringLiteral("%n")});
+        p.start();
+        p.closeWriteChannel();
+        QVERIFY(p.waitForFinished(60000));
+        QVERIFY2(p.exitCode() == 0, "pacman -Sup failed here");
+        QSet<QString> expected;
+        for (const QByteArray &l : p.readAllStandardOutput().split('\n')) {
+            if (!l.trimmed().isEmpty()) {
+                expected.insert(QString::fromUtf8(l.trimmed()));
+            }
+        }
+        const Plan plan = planUpgrade(live);
+        QVERIFY2(plan.ok, qPrintable(plan.error));
+        QVERIFY2(set(plan.names()) == expected,
+                 qPrintable(QStringLiteral("ours=%1 pacman=%2").arg(plan.names().size()).arg(expected.size())));
+        qInfo("update list agrees with pacman -Su: %d packages, %lld bytes to download, %d held back",
+              int(expected.size()), plan.downloadBytes, int(plan.heldBack.size()));
+    }
+
+    void upgradePlanListsExactlyWhatIsOutOfDate()
+    {
+        ScratchRoot s;
+        QVERIFY(s.install({{QStringLiteral("alpha"), QStringLiteral("1.0-1")},
+                           {QStringLiteral("beta"), QStringLiteral("1.0-1")},
+                           {QStringLiteral("current"), QStringLiteral("3.0-1")}}));
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("alpha"), QStringLiteral("1.1-1")},
+                                                        {QStringLiteral("beta"), QStringLiteral("2.0-1")},
+                                                        {QStringLiteral("current"), QStringLiteral("3.0-1")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        const Plan p = planUpgrade(s.ctx);
+        QVERIFY2(p.ok, qPrintable(p.error));
+        QVERIFY(p.systemUpgrade);
+        QVERIFY(p.install.isEmpty());
+        QCOMPARE(set(p.names()), (QSet<QString>{QStringLiteral("alpha"), QStringLiteral("beta")}));
+        for (const PackageChange &c : p.upgrade) {
+            QCOMPARE(c.oldVersion, QStringLiteral("1.0-1"));
+        }
+        QVERIFY(!p.rebootAdvised);
+        QVERIFY(!s.version(QStringLiteral("alpha")).startsWith(QStringLiteral("1.1"))); // planning changed nothing
+
+        // Nothing confirmed, nothing done.
+        QVERIFY(!upgradeSystem(s.ctx, {}).ok);
+        // A list that no longer matches reality stops the upgrade.
+        const Result stale = upgradeSystem(s.ctx, {QStringLiteral("alpha")});
+        QVERIFY(!stale.ok);
+        QVERIFY2(stale.error.contains(QStringLiteral("plan changed")) && stale.error.contains(QStringLiteral("beta")),
+                 qPrintable(stale.error));
+        QCOMPARE(s.version(QStringLiteral("beta")), QStringLiteral("1.0-1"));
+
+        const Result r = upgradeSystem(s.ctx, p.names());
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(s.version(QStringLiteral("alpha")), QStringLiteral("1.1-1"));
+        QCOMPARE(s.version(QStringLiteral("beta")), QStringLiteral("2.0-1"));
+        QVERIFY(planUpgrade(s.ctx).names().isEmpty()); // in sync again
+    }
+
+    void ignoredPackagesAreReportedAsHeldBack()
+    {
+        ScratchRoot s;
+        QVERIFY(s.install(
+            {{QStringLiteral("pinned"), QStringLiteral("1.0-1")}, {QStringLiteral("linux"), QStringLiteral("6.1-1")}}));
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("pinned"), QStringLiteral("2.0-1")},
+                                                        {QStringLiteral("linux"), QStringLiteral("6.2-1")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        s.ctx.ignorePkgs = {QStringLiteral("pinned")};
+        const Plan p = planUpgrade(s.ctx);
+        QVERIFY2(p.ok, qPrintable(p.error));
+        QCOMPARE(p.heldBack, QStringList{QStringLiteral("pinned")});
+        QCOMPARE(p.names(), QStringList{QStringLiteral("linux")});
+        QVERIFY(p.rebootAdvised); // a kernel is part of it
+    }
+
+    void signatureLevelsParseLikePacmanConf()
+    {
+        // A scratch repo marked SigLevel=Required with no signatures must be refused, not silently trusted.
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}}));
+        s.ctx.repos[0].sigLevel = ALPM_SIG_PACKAGE; // package signatures required
+        s.ctx.remoteFileSigLevel = ALPM_SIG_PACKAGE;
+        s.ctx.localFileSigLevel = ALPM_SIG_PACKAGE;
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, {});
+        QVERIFY2(!r.ok, "an unsigned package must not install when signatures are required");
+        QVERIFY(!s.installed(QStringLiteral("app")));
+    }
+};
+
+QTEST_GUILESS_MAIN(AlpmInstallTest)
+#include "tst_alpminstall.moc"

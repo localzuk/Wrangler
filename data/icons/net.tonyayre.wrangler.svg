@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Wrangler</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3daee9"/>
+      <stop offset="1" stop-color="#1c6ea4"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="url(#bg)"/>
+  <!-- A lasso looped round four packages: the sources, brought under one rope. -->
+  <rect x="17" y="30" width="12" height="12" rx="2" fill="#fff"/>
+  <rect x="33" y="30" width="12" height="12" rx="2" fill="#fff" fill-opacity=".85"/>
+  <rect x="17" y="45" width="12" height="9" rx="2" fill="#fff" fill-opacity=".7"/>
+  <rect x="33" y="45" width="12" height="9" rx="2" fill="#fff" fill-opacity=".55"/>
+  <ellipse cx="32" cy="24" rx="17" ry="11" fill="none" stroke="#fdbc4b" stroke-width="4"/>
+  <path d="M46 31 C 52 36, 54 44, 50 54" fill="none" stroke="#fdbc4b" stroke-width="4" stroke-linecap="round"/>
+</svg>

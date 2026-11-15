@@ -1,0 +1,2825 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the wrangler package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: wrangler\n"
+"Report-Msgid-Bugs-To: https://github.com/localzuk/Wrangler/issues\n"
+"POT-Creation-Date: 2026-11-15 18:49+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: src/app/main.cpp:56 src/app/qml/Main.qml:20 src/app/qml/Main.qml:229
+#: src/app/UpdateTray.cpp:24 src/app/UpdateTray.cpp:27
+#: src/app/UpdateTray.cpp:61
+msgid "Wrangler"
+msgstr ""
+
+#: src/app/main.cpp:57
+msgid "See, understand and control all software on your system."
+msgstr ""
+
+#: src/app/main.cpp:58
+msgid "© The Wrangler authors"
+msgstr ""
+
+#: src/app/main.cpp:69
+msgid "Use fixture data instead of the real package managers."
+msgstr ""
+
+#: src/app/main.cpp:70
+msgid "Print an inventory summary and exit."
+msgstr ""
+
+#: src/app/main.cpp:73
+msgid "Save a screenshot of the window after loading, then exit."
+msgstr ""
+
+#: src/app/main.cpp:77
+msgid ""
+"Start on a page: overview, installed, map, category:<key>, or detail:/deps:/"
+"why: followed by an item name."
+msgstr ""
+
+#: src/app/main.cpp:81
+msgid ""
+"Keep everything Wrangler writes (library, launchers, icons, settings) under "
+"this folder instead of your home. For testing."
+msgstr ""
+
+#: src/app/main.cpp:86
+msgid ""
+"Never change the system: removals and cleanups only log the commands they "
+"would run."
+msgstr ""
+
+#: src/app/main.cpp:88
+msgid "Search the catalogue, print the matching apps and exit."
+msgstr ""
+
+#: src/app/main.cpp:91
+msgid "Do not ask the Snap store about search terms."
+msgstr ""
+
+#: src/app/main.cpp:94
+msgid ""
+"Run with an update counter in the system tray and no window until you open "
+"it."
+msgstr ""
+
+#: src/app/main.cpp:96
+msgid "Offer to run or import this AppImage."
+msgstr ""
+
+#: src/app/main.cpp:99
+msgid "Where manual categories are stored (default: ~/.config/wranglerrc)."
+msgstr ""
+
+#: src/app/MapView.cpp:237 src/app/qml/GraphView.qml:139
+msgid "Zoom out"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:12 src/app/qml/Main.qml:308
+msgid "Activity"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:17
+msgid "Clear finished"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:23
+msgid "Reload history"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:33
+msgid "Wrangler tasks"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:34
+msgid "System history"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:89 src/app/qml/AppImagesPage.qml:109
+#: src/app/qml/AppImagesPage.qml:313 src/app/qml/Main.qml:132
+#: src/app/qml/RemovalDialog.qml:63
+msgid "Cancel"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:90
+msgid "Hide the output"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:90
+msgid "Show the output"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:110
+msgid "Nothing has run yet"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:111
+msgid ""
+"Removals, cleanups, installs and updates appear here with their output, and "
+"are kept between sessions."
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:122
+msgid "Kind of change"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:123
+msgid "All changes"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:123 src/app/qml/BrowsePage.qml:252
+#: src/app/qml/InstalledPage.qml:14 src/app/qml/Main.qml:278
+#: src/app/qml/SourceChooserDialog.qml:178
+msgid "Installed"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:123
+msgid "Upgraded"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:123
+msgid "Removed"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:123
+msgid "Downgraded"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:128
+msgid "pacman"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:128 src/app/qml/UpdatesPage.qml:194
+msgid "Flatpak"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:128 src/app/qml/UpdatesPage.qml:194
+msgid "Snap"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:144
+msgid ""
+"%1 change shown. Merged from pacman.log, Flatpak and snapd, including things "
+"done outside Wrangler."
+msgid_plural ""
+"%1 changes shown. Merged from pacman.log, Flatpak and snapd, including "
+"things done outside Wrangler."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/ActivityPage.qml:179 src/app/qml/HistoryTab.qml:34
+msgid "Reading the logs…"
+msgstr ""
+
+#: src/app/qml/ActivityPage.qml:179
+msgid "No changes match"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:54
+msgid "Menu"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:55
+msgid "Shortcut"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:56
+msgid "Autostart"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:62
+msgid "Not executable, so it will not start"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:69
+msgid "Hide the options"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:69
+msgid "Show the options"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:91
+msgid "Application menu:"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:92
+msgid "Show in the menu"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:97
+msgid "Desktop:"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:98
+msgid "Desktop shortcut"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:103
+msgid "Login:"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:104
+msgid "Start when I log in"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:110
+msgid "Launch arguments:"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:113
+msgid "e.g. --no-sandbox"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:117
+msgid "Environment:"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:121
+msgid "One KEY=VALUE per line"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:125
+msgid "Run in Firejail (if installed)"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:130
+msgid "Save launch options"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:135
+msgid "Run"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:149
+msgid "Check for updates"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:153 src/core/appimage/AppImageUpdater.cpp:73
+msgid "This AppImage does not say where its updates come from."
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:159
+msgid "Update to %1"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:165
+msgid "Roll back"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:175
+msgid "Downloading… %1 of %2"
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:178
+msgid "%1 is available. %2."
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:178
+msgid "Up to date. %1."
+msgstr ""
+
+#: src/app/qml/AppImageCard.qml:194 src/app/qml/DetailInfoTab.qml:140
+msgid "Remove…"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:12 src/app/qml/Main.qml:290
+msgid "AppImages"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:32
+msgid "Import…"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:37
+msgid "Keep originals"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:44
+msgid "Check health"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:49 src/app/qml/CleanupPage.qml:37
+msgid "Rescan"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:59
+msgid "Import AppImages"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:61
+msgid "AppImages (*.AppImage *.appimage)"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:61
+msgid "All files (*)"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:67
+msgid "Choose where your AppImages live"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:83
+msgid "Moving %1 of %2: %3"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:93
+msgid "Move your existing AppImages?"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:99
+msgid "Move them"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:104
+msgid "Leave them where they are"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:119
+msgid ""
+"Your new AppImage folder will be %2.\n"
+"\n"
+"There is %1 AppImage (%3) in %4. Move it to the new folder?"
+msgid_plural ""
+"Your new AppImage folder will be %2.\n"
+"\n"
+"There are %1 AppImages (%3) in %4. Move them to the new folder?"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/AppImagesPage.qml:128
+msgid ""
+"Menu entries, shortcuts, autostart and kept previous versions are updated to "
+"follow them. If you leave them, they keep working where they are, and show "
+"up here as AppImages outside your library so you can move them later."
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:134
+msgid ""
+"The new folder is on a different drive, so each file is copied first and the "
+"original is only removed once the copy is complete. This can take a while."
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:140
+msgid ""
+"These names already exist in the new folder and will not be overwritten; the "
+"moved copies get a new name: %1"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:168
+msgid ""
+"Library: %1. Drop AppImage files anywhere on this page to import them. "
+"Importing moves the file into the library and makes it executable; nothing "
+"is ever run to read it."
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:171
+msgid "Change folder…"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:198
+msgid "%1 problem found"
+msgid_plural "%1 problems found"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/AppImagesPage.qml:199
+msgid "Fix all"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:208
+msgid "(not created by Wrangler)"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:210
+msgid "Remove launcher"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:210
+msgid "Make executable"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:223
+msgid "%1 AppImage found outside your library"
+msgid_plural "%1 AppImages found outside your library"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/AppImagesPage.qml:238
+msgid "%1 — identical to %2"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:247
+msgid "Move to library"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:253 src/app/qml/Main.qml:127
+msgid "Import and add to menu"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:259
+msgid "Delete this copy"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:269
+msgid "In your library (%1)"
+msgid_plural "In your library (%1)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/AppImagesPage.qml:274
+msgid "No AppImages in your library yet"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:275
+msgid "Import one with the button above, or drop files on this page."
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:296
+msgid "Remove this AppImage?"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:305 src/app/qml/RemovalDialog.qml:52
+#: src/core/model/RemovalController.cpp:233
+msgid "Remove"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:324
+msgid "These go to the trash, so you can restore them:"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:324
+msgid "These are deleted:"
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:340
+msgid ""
+"These folders look like this app's settings. They are kept unless you tick "
+"them:"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:13 src/app/qml/Main.qml:266
+msgid "Browse"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:84
+msgid "Filter %1"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:85
+msgid "Search apps and packages across pacman, Flatpak, Snap and AppImage"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:91 src/app/qml/Main.qml:302
+#: src/app/qml/SettingsPage.qml:12
+msgid "Settings"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:94
+msgid "Source preferences and privacy"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:104
+msgid "All categories"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:118
+msgid "Showing the first %1 of %2. Type above to narrow it down."
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:119 src/app/qml/BrowsePage.qml:193
+#: src/app/qml/UpdatesPage.qml:145
+msgid "%1 package"
+msgid_plural "%1 packages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/BrowsePage.qml:120 src/app/qml/BrowsePage.qml:193
+msgid "%1 app"
+msgid_plural "%1 apps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/BrowsePage.qml:134
+msgid ""
+"Dry-run mode: installs are only recorded, nothing on this system is changed."
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:158
+msgid "Explore by category"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:163
+msgid ""
+"One card per app, with every way to get it. You always see what an install "
+"will add before anything happens. Or search above."
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:180
+msgid "%2, %1 package"
+msgid_plural "%2, %1 packages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/BrowsePage.qml:180
+msgid "%2, %1 app"
+msgid_plural "%2, %1 apps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/BrowsePage.qml:205
+msgid ""
+"The catalogue lists %1 entries. The same app offered by pacman, Flatpak and "
+"AppImage is one app here, an app can sit in several categories, and plain "
+"packages with no category (libraries, tools, drivers) are under “Packages & "
+"libraries”. Snap and AUR results are only searched, not listed."
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:211
+msgid ""
+"The catalogue has no category information yet. Build it from the Settings "
+"page."
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:219
+msgid "No apps match here"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:219
+msgid "Nothing found for “%1”"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:221
+msgid "Clear the filter, or pick another category."
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:222
+msgid "Try fewer words, or check which sources are enabled in Settings."
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:300
+msgid "%1 is not the same app"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:306
+msgid "This is the same app as another result…"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:320
+msgid "Same app as…"
+msgstr ""
+
+#: src/app/qml/BrowsePage.qml:327
+msgid "Put “%1” and the app you pick on one card."
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:12 src/app/qml/Main.qml:296
+msgid "Cleanup"
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:65
+msgid ""
+"Dry-run mode: confirming a cleanup records what would be done. Nothing on "
+"this system is changed."
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:71
+msgid ""
+"Nothing here is removed until you review it and confirm. Each list is built "
+"from what is installed right now."
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:92
+msgid "%1 selected · %2"
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:124 src/app/qml/DetailInfoTab.qml:258
+#: src/app/qml/RemovalDialog.qml:197 src/app/qml/UpdatesPage.qml:188
+msgid "… and %1 more"
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:129
+msgid "Select all"
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:134
+msgid "Select none"
+msgstr ""
+
+#: src/app/qml/CleanupPage.qml:140
+msgid "Review and remove…"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:35
+msgid "Which dependencies to show"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:36
+msgid "What it needs"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:36
+msgid "What needs it"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:36
+msgid "Both"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:41
+msgid "Depth"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:43
+msgid "How many levels to show"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:50
+msgid "Optional dependencies"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:57
+msgid "Open %1"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:63
+msgid "Back"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:69 src/app/qml/SourceChooserDialog.qml:308
+msgid "Graph"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:69 src/app/qml/SourceChooserDialog.qml:308
+msgid "List"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:83
+msgid ""
+"Solid arrows: required. Dashed: optional. ★ chosen by you, ⚠ orphan. Click a "
+"node to centre on it, double-click to open it."
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:111 src/app/qml/SourceChooserDialog.qml:256
+msgid "Needs"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:114
+msgid "Needed by"
+msgstr ""
+
+#: src/app/qml/DependenciesTab.qml:131 src/app/qml/WhyTab.qml:94
+msgid "optional"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:66
+msgid "Kind:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:68
+msgid "Category:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:71
+msgid "Installed size:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:73
+msgid "Installed as:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:74
+msgid "Chosen by you"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:74
+msgid "Pulled in as a dependency"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:76
+msgid "Origin:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:77
+msgid "Groups:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:78
+msgid "Sandbox:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:79
+msgid "AppStream ID:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:81
+msgid "Location:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:88
+msgid "SHA-256:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:97
+msgid "Footprint"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:103
+msgid ""
+"Nothing you chose needs this. It is only kept as an optional dependency of "
+"something else."
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:104
+msgid ""
+"Nothing you chose needs this any more. It is an orphan and a candidate for "
+"cleanup."
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:111 src/app/qml/OverviewPage.qml:91
+#: src/app/qml/RemovalDialog.qml:131
+msgid "%1 item"
+msgid_plural "%1 items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/DetailInfoTab.qml:109
+msgid "Removing this frees %1 across %2."
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:118
+msgid ""
+"It needs %1 items in total; %2 of them (%3) are also needed by other things, "
+"so they would stay."
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:125
+msgid "Also installed as:"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:148
+msgid "AppImages are removed from the AppImages page."
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:153
+msgid "Permissions…"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:158
+msgid "Open this app's permissions in System Settings"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:159
+msgid ""
+"Install flatpak-kcm to change this app's permissions from System Settings"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:169 src/app/qml/DetailInfoTab.qml:192
+msgid "Category"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:174
+msgid ""
+"No rule matched this item. Pick what it is and Wrangler will remember your "
+"choice."
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:182
+msgid "Kind of item"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:206
+msgid "Apply"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:212
+msgid "Reset"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:220
+msgid "Next uncategorised (%1 left)"
+msgid_plural "Next uncategorised (%1 left)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/DetailInfoTab.qml:230
+msgid "Files"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:233
+msgid "Show files"
+msgstr ""
+
+#: src/app/qml/DetailInfoTab.qml:242
+msgid "%1 file"
+msgid_plural "%1 files"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/DetailPage.qml:19
+msgid "Details"
+msgstr ""
+
+#: src/app/qml/DetailPage.qml:25
+msgid "Info"
+msgstr ""
+
+#: src/app/qml/DetailPage.qml:26
+msgid "Dependencies"
+msgstr ""
+
+#: src/app/qml/DetailPage.qml:27
+msgid "Why installed?"
+msgstr ""
+
+#: src/app/qml/DetailPage.qml:28
+msgid "History"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:76 src/app/qml/SettingsPage.qml:92
+msgid "Show %1"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:76
+msgid ", will be removed"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:76
+msgid ", new"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:76
+msgid ", upgraded"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:77
+msgid "Press Enter to centre the graph on this item, Shift+Enter to open it"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:120
+msgid ""
+"%1 · %2\n"
+"Click to centre, double-click to open"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:140
+msgid "Fit the graph to the window"
+msgstr ""
+
+#: src/app/qml/GraphView.qml:141
+msgid "Zoom in"
+msgstr ""
+
+#: src/app/qml/HistoryTab.qml:28
+msgid "History of %1"
+msgstr ""
+
+#: src/app/qml/HistoryTab.qml:34
+msgid ""
+"Nothing recorded for this item. AppImages and anything changed before the "
+"logs began are not listed."
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:40
+msgid "Which items to list"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:41 src/app/qml/MapPage.qml:47
+msgid "Apps"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:41 src/app/qml/MapPage.qml:47
+msgid "Everything"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:46
+msgid "Sort order"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:47
+msgid "Sort: name"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:47
+msgid "Sort: size"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:47
+msgid "Sort: footprint"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:50
+msgid ""
+"Footprint is what removing the item would really free, including "
+"dependencies only it needs."
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:56
+msgid "Show as table"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:56
+msgid "Show as grid"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:83
+msgid "Showing orphans: items nothing you chose needs."
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:85
+msgid "Show all"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:94
+msgid ""
+"These items didn't match any rule. Open one and choose a category; your "
+"choice is saved and applied immediately."
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:96
+msgid "Start sorting"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:124
+msgid "All"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:200
+msgid "Orphan: nothing you chose needs this"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:206
+msgid "frees %1"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:279
+msgid "Loading…"
+msgstr ""
+
+#: src/app/qml/InstalledPage.qml:279
+msgid "Nothing matches"
+msgstr ""
+
+#: src/app/qml/Main.qml:117 src/app/qml/UpdatesPage.qml:260
+msgid "AppImage"
+msgstr ""
+
+#: src/app/qml/Main.qml:118
+msgid ""
+"%1 is an AppImage. Run it once, or import it into your library and add it to "
+"the application menu?"
+msgstr ""
+
+#: src/app/qml/Main.qml:122
+msgid "Run once"
+msgstr ""
+
+#: src/app/qml/Main.qml:254
+msgid ""
+"Dry-run mode: removals and cleanups are only recorded, nothing on this "
+"system is changed."
+msgstr ""
+
+#: src/app/qml/Main.qml:260 src/app/qml/OverviewPage.qml:13
+msgid "Overview"
+msgstr ""
+
+#: src/app/qml/Main.qml:272
+msgid "Updates (%1)"
+msgstr ""
+
+#: src/app/qml/Main.qml:272 src/app/qml/SettingsPage.qml:145
+#: src/app/qml/UpdatesPage.qml:16
+msgid "Updates"
+msgstr ""
+
+#: src/app/qml/Main.qml:284 src/app/qml/MapPage.qml:22
+msgid "Map"
+msgstr ""
+
+#: src/app/qml/Main.qml:308
+msgid "Activity (%1)"
+msgstr ""
+
+#: src/app/qml/MapPage.qml:40
+msgid "Kind of map"
+msgstr ""
+
+#: src/app/qml/MapPage.qml:41
+msgid "Treemap"
+msgstr ""
+
+#: src/app/qml/MapPage.qml:41
+msgid "Sunburst"
+msgstr ""
+
+#: src/app/qml/MapPage.qml:46
+msgid "Which items to include"
+msgstr ""
+
+#: src/app/qml/MapPage.qml:61
+msgid "Map of everything installed, by source and category"
+msgstr ""
+
+#: src/app/qml/MapPage.qml:62
+msgid ""
+"A picture only: the Installed page lists the same items with their sizes"
+msgstr ""
+
+#: src/app/qml/OverviewPage.qml:44
+msgid "items installed"
+msgstr ""
+
+#: src/app/qml/OverviewPage.qml:48
+msgid "disk space used"
+msgstr ""
+
+#: src/app/qml/OverviewPage.qml:52
+msgid "flagged duplicates"
+msgstr ""
+
+#: src/app/qml/OverviewPage.qml:63
+msgid "%1 item is"
+msgid_plural "%1 items are"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/OverviewPage.qml:62
+msgid ""
+"%1 not needed by anything you chose (%2): orphaned packages, runtimes and "
+"bases."
+msgstr ""
+
+#: src/app/qml/OverviewPage.qml:65
+msgid "Review"
+msgstr ""
+
+#: src/app/qml/OverviewPage.qml:72
+msgid "By source"
+msgstr ""
+
+#: src/app/qml/OverviewPage.qml:108
+msgid "%1 on disk · %2 chosen by you · %3 flagged as duplicates"
+msgstr ""
+
+#: src/app/qml/PlaceholderPage.qml:13
+msgid "Nothing here yet"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:52 src/app/qml/SourceChooserDialog.qml:179
+#: src/app/qml/UpdatesPage.qml:285
+msgid "Dry run"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:76
+msgid ""
+"Dry-run mode: confirming only records what would be done. Nothing on this "
+"system is changed."
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:82
+msgid ""
+"The Wrangler helper is not installed on this system, so package changes "
+"cannot be made from here."
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:100
+msgid "Remove only the selected item"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:105
+msgid "Remove it and the dependencies only it needed"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:110
+msgid "Also delete its modified configuration files (pacman -n)"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:122
+msgid "%1 needs %2"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:123
+msgid " and more"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:123
+msgid "Cannot remove this: %1%2"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:131
+msgid "Removes %1 (%2) and frees %3."
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:140
+msgid "Stays installed because something else needs it: %2"
+msgid_plural ""
+"%1 items stay installed because something else needs them, including %2"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/RemovalDialog.qml:155
+msgid "Show list"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:155
+msgid "Show graph"
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:169
+msgid "Red: will be removed. Others stay installed."
+msgstr ""
+
+#: src/app/qml/RemovalDialog.qml:201
+msgid "Equivalent commands"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:35
+msgid "Where apps come from"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:38
+msgid ""
+"When an app is available from several sources, the first one here is marked "
+"as your preference. You always choose before anything is installed."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:48 src/app/qml/SettingsPage.qml:66
+msgid "Move %1 up"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:49 src/app/qml/SettingsPage.qml:67
+msgid "Move %1 down"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:53
+msgid "Different order for a kind of app"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:55
+msgid "Kind of app"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:71
+msgid "Use this order for %1"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:73
+msgid "Remove the override"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:81
+msgid "Overrides: %1"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:87
+msgid "Sources"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:103
+msgid "Privacy"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:105
+msgid "Ask the Snap store about what I search for"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:111
+msgid ""
+"Snap results come from the store, so your search words are sent to it "
+"(through snapd). Without this, only snaps you searched for before are shown."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:114
+msgid "Include the AUR (Arch User Repository)"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:121
+msgid ""
+"Searching sends your search words to aur.archlinux.org. AUR packages are "
+"built from recipes anyone can submit, so Wrangler shows you the recipe first "
+"and builds with %1 in a terminal you can see."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:122
+msgid ""
+"Searching sends your search words to aur.archlinux.org. Building needs an "
+"AUR helper (paru or yay), and neither is installed."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:125
+msgid "Include the AppImageHub community catalogue"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:133
+msgid ""
+"Community catalogue, unverified: nobody checks these apps. They are "
+"downloaded from the project's GitHub releases, shown with a checksum, and "
+"never run by Wrangler. Their icons are loaded from appimage.github.io, one "
+"at a time, as cards appear on screen."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:137
+msgid "Update the community catalogue"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:147
+msgid "Read the Arch Linux and CachyOS news when I check for updates"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:153
+msgid ""
+"This contacts archlinux.org and cachyos.org, only when you open or refresh "
+"the Updates page, so a post that needs manual intervention is not missed."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:156
+msgid "Show an update counter in the system tray"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:162
+msgid "Look for updates every"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:163
+msgid "Hours between update checks"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:164
+msgid "hours"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:168
+msgid ""
+"The tray icon appears the next time Wrangler starts. Start it at login with "
+"“wrangler --tray” to keep just the icon running. It only counts and tells "
+"you; it never installs anything."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:174
+msgid "Catalogue"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:177
+msgid "Rebuild the catalogue"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:179
+msgid "When to rebuild the catalogue"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:180
+msgid "on launch"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:180
+msgid "daily"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:180
+msgid "only when I ask"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:185
+msgid "Rebuild now"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:186 src/app/qml/UpdatesPage.qml:41
+msgid "Refresh package lists"
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:187
+msgid ""
+"Downloads fresh pacman databases. Installs always update the system "
+"together, so this never leaves it half-upgraded."
+msgstr ""
+
+#: src/app/qml/SettingsPage.qml:191
+msgid "Forget my matching corrections"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:65
+msgid "Dry-run mode: installing only records what would be done."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:71
+msgid ""
+"Some of these were matched by name only (marked ?). If one is a different "
+"app, use “not the same app” from the card's menu."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:77
+msgid ""
+"Already installed from %1. Installing from another source offers to switch: "
+"the new one goes in first, the old one is removed only after it works."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:103
+msgid "★ your preference"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:105
+msgid "Installed ✓"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:107
+msgid "Version %1"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:108
+msgid "From %1"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:126
+msgid "Adds %1 item"
+msgid_plural "Adds %1 items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/SourceChooserDialog.qml:126
+msgid ", upgrades %1"
+msgid_plural ", upgrades %1"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/SourceChooserDialog.qml:128
+msgid "Download and size: known only after the build"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:128
+msgid "Download: %1"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:129
+msgid "Disk space: %1%2"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:155
+msgid "I have read the recipe below"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:161
+msgid "I understand it is not sandboxed"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:166
+msgid "Hide details"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:166
+msgid "Show what gets added"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:178
+msgid "Dry run: build in a terminal"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:178
+msgid "Build in a terminal"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:179
+msgid "Switch to %1"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:179
+msgid "Install"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:198
+msgid ""
+"The Wrangler helper is not installed, so pacman changes cannot be made from "
+"here."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:213
+msgid "Read the recipe before building"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:216
+msgid "nobody (orphaned)"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:216
+msgid "You approved an earlier version of it."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:216
+msgid "You have not seen this recipe before."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:216
+msgid "From %1 · %2. %3"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:223
+msgid "This recipe changed since you last approved it. These are the changes:"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:234
+msgid "Changes to the recipe since you last approved it"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:246
+msgid "Serious"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:246
+msgid "Warning"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:246
+msgid "Note"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:251
+msgid "Line %1: "
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:264
+msgid "installed"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:264
+msgid "from the repositories"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:264
+msgid "from the AUR too"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:264
+msgid "not found"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:273
+msgid ""
+"The helper (%1) builds this as you, in a terminal you can see, and asks for "
+"your password there. Its own review prompt stays on."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:275
+msgid "PKGBUILD"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:284
+msgid "The PKGBUILD recipe"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:286
+msgid "Install script (%1): runs as root"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:296
+msgid "The install script"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:307
+msgid "What gets added"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:320
+msgid "Green: new. Blue: upgraded. Grey: already installed and needed."
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:332
+msgid "Equivalent command"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:35
+msgid "Check now"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:46
+msgid "Check the news"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:71
+msgid ""
+"Dry-run mode: updating only records what would be done. Nothing on this "
+"system is changed."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:83
+msgid "Checking…"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:84
+msgid "%1 update available"
+msgid_plural "%1 updates available"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/UpdatesPage.qml:84
+msgid "Everything is up to date"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:89
+msgid "%1 to download"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:95
+msgid ""
+"Checked %1 against the package lists you have now. “Refresh package lists” "
+"downloads newer ones."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:100
+msgid "Dry run: update everything selected"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:100
+msgid "Update everything selected"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:118
+msgid ""
+"This post says an update needs something done by hand. Read it before "
+"updating."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:121
+msgid "Read the post"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:131
+msgid "Some news feeds could not be read: %1"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:141
+msgid "System (pacman)"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:153
+msgid ""
+"pacman updates the whole system together. Updating only some packages can "
+"leave it broken, so this is all or nothing."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:160
+msgid ""
+"Held back by IgnorePkg in pacman.conf: %1. Updating everything else while "
+"these stay old can break things."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:166
+msgid ""
+"This includes the kernel or core system libraries. Restart when convenient "
+"afterwards."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:176
+msgid ""
+"The Wrangler helper is not installed, so pacman updates cannot be made from "
+"here."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:184
+msgid "new: %1"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:240
+msgid "AUR"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:241
+msgid ""
+"Each AUR update needs its recipe read again, so these are never part of "
+"“update everything”."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:250 src/core/catalog/CatalogService.cpp:97
+#: src/core/model/InstallController.cpp:646
+msgid "flagged out of date"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:251
+msgid "Review and update…"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:261
+msgid ""
+"AppImages update one by one, and only when you ask, from the AppImages page."
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:262
+msgid "Open AppImages"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:267
+msgid "Recent news"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:285
+msgid "Update now?"
+msgstr ""
+
+#: src/app/qml/UpdatesPage.qml:287
+msgid ", %1 Flatpak item"
+msgid_plural ", %1 Flatpak items"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/UpdatesPage.qml:288
+msgid ", %1 snap"
+msgid_plural ", %1 snaps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/qml/UpdatesPage.qml:286
+msgid "This updates the whole system%1%2."
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:28
+msgid "You installed this"
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:28
+msgid "Nothing needs this"
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:28
+msgid "Why is this installed?"
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:35
+msgid ""
+"Nothing you chose depends on it. It stays only because something lists it as "
+"optional."
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:36
+msgid ""
+"It was installed as a dependency, but nothing that needs it is installed any "
+"more."
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:42
+msgid ""
+"This is one of the things you chose to install, so it is a starting point "
+"rather than a dependency."
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:56
+msgid "Shortest ways it got here:"
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:81
+msgid "Needed by (%1)"
+msgstr ""
+
+#: src/app/qml/WhyTab.qml:100
+msgid "Needs (%1)"
+msgstr ""
+
+#: src/app/UpdateTray.cpp:27 src/app/UpdateTray.cpp:63
+msgid "No updates waiting"
+msgstr ""
+
+#: src/app/UpdateTray.cpp:31
+msgid "Open Wrangler"
+msgstr ""
+
+#: src/app/UpdateTray.cpp:36
+msgid "Check for updates now"
+msgstr ""
+
+#: src/app/UpdateTray.cpp:39
+msgid "Quit"
+msgstr ""
+
+#: src/app/UpdateTray.cpp:62
+msgid "%1 update waiting"
+msgid_plural "%1 updates waiting"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/app/UpdateTray.cpp:67
+msgid "Updates available"
+msgstr ""
+
+#: src/app/UpdateTray.cpp:68
+msgid "%1 update is waiting."
+msgid_plural "%1 updates are waiting."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/core/appimage/AppImageController.cpp:193
+msgid "Imported into %1"
+msgstr ""
+
+#: src/core/appimage/AppImageController.cpp:197
+msgid "An identical copy is already in your library"
+msgstr ""
+
+#: src/core/appimage/AppImageController.cpp:219
+msgid "Imported and added to the application menu"
+msgstr ""
+
+#: src/core/appimage/AppImageController.cpp:351
+msgid "Fixed %1 problems"
+msgstr ""
+
+#: src/core/appimage/AppImageController.cpp:351
+msgid "Some problems could not be fixed"
+msgstr ""
+
+#: src/core/appimage/AppImageController.cpp:373
+msgid "Check for updates first"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:74
+msgid "Unsupported update information: %1"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:83
+#: src/core/appimage/AppImageUpdater.cpp:97
+#: src/core/appimage/HubInstallJob.cpp:82 src/core/aur/AurRpc.cpp:44
+msgid "Refusing to contact %1"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:109
+#: src/core/appimage/HubInstallJob.cpp:96
+msgid "Could not reach the release server: %1"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:134
+msgid "The latest release has no file matching %1"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:145
+msgid "Compared with the version Wrangler installed last time"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:151
+msgid "Compared with the file on disk (name and size)"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:160
+msgid "Could not reach the update server: %1"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:172
+msgid "Compared by file size"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:184
+msgid "An update for this app is already running"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:191
+#: src/core/appimage/HubInstallJob.cpp:121
+msgid "Refusing to download from this address"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:200
+#: src/core/appimage/HubInstallJob.cpp:127
+msgid "Could not write to %1"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:221
+#: src/core/appimage/HubInstallJob.cpp:149
+msgid "The download failed: %1"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:75
+msgid "%1 does not list a GitHub project Wrangler can download from"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:78
+msgid ""
+"Community catalogue entry (unverified): nobody has checked %1. Wrangler will "
+"download it but never run it."
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:85
+msgid "looking up the latest release of %1"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:92
+#: src/core/appimage/HubInstallJob.cpp:149 src/core/jobs/JobQueue.cpp:30
+#: src/core/jobs/JobQueue.cpp:211 src/core/jobs/KAuthJob.cpp:63
+msgid "Cancelled"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:110
+msgid "The latest release has no x86_64 AppImage"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:130
+msgid "downloading %1"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:158
+msgid ""
+"What was downloaded is not an AppImage; nothing was added to your library"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:166
+msgid ""
+"SHA-256 %1. Compare it with what the publisher lists before trusting this "
+"file."
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:175
+msgid "An identical copy was already in your library"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:176
+msgid "Added %1 to your AppImage library"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:183
+msgid " and the application menu"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:183
+msgid " (could not add it to the menu: %1)"
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:43
+msgid ""
+"Wrangler is running as root. AUR packages must never be built as root, so "
+"nothing was started."
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:44
+msgid "AUR builds must not run as root"
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:48
+msgid "No AUR helper (paru or yay) is installed"
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:51
+msgid "Opening a terminal for: %1"
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:52
+msgid ""
+"The build and any password prompt happen in that terminal, not in Wrangler."
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:57
+msgid "The package is installed."
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:58
+msgid "The package is not installed (the build was cancelled or failed)."
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:59
+msgid "Installed from the AUR"
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:60
+msgid "Not installed: the terminal was closed before the build finished"
+msgstr ""
+
+#: src/core/aur/AurRpc.cpp:62
+msgid "The AUR did not answer in time"
+msgstr ""
+
+#: src/core/aur/AurRpc.cpp:66
+msgid "Could not reach the AUR: %1"
+msgstr ""
+
+#: src/core/aur/PkgbuildReview.cpp:141
+msgid "Downloads something while building, beyond the sources it declared"
+msgstr ""
+
+#: src/core/aur/PkgbuildReview.cpp:157
+msgid ""
+"A source is fetched without encryption, so it could be swapped on the way"
+msgstr ""
+
+#: src/core/aur/PkgbuildReview.cpp:167
+msgid "None of the downloaded sources is checked against a checksum"
+msgstr ""
+
+#: src/core/aur/PkgbuildReview.cpp:171
+msgid "Some sources are not checked against a checksum (fine for git sources)"
+msgstr ""
+
+#: src/core/aur/PkgbuildReview.cpp:178
+msgid ""
+"It ships an install script (%1) that runs as root when the package is "
+"installed: read it too"
+msgstr ""
+
+#: src/core/aur/PkgbuildReview.cpp:196
+msgid "An install script runs this as root"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:186
+msgid "Network access"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:189
+msgid "All devices"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:191
+msgid "Graphics acceleration"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:194
+msgid "Display via X11 (weaker isolation than Wayland)"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:197
+msgid "Audio"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:200
+msgid "Full D-Bus access"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:204
+msgid "The whole file system (%1)"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:206
+msgid "Your whole home folder"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:209
+msgid "Folder: %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:213
+msgid "No special permissions"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:270
+msgid "Could not check %1 for updates: %2"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:287
+msgid "Nothing to update"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:294
+msgid "Updated %1 Flatpak items"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:303
+#: src/core/backends/flatpak/FlatpakOps.cpp:364
+#: src/core/backends/flatpak/FlatpakOps.cpp:412
+#: src/core/backends/flatpak/FlatpakOps.cpp:456
+msgid "The Flatpak installation \"%1\" was not found"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:310
+#: src/core/backends/flatpak/FlatpakOps.cpp:370
+#: src/core/backends/flatpak/FlatpakOps.cpp:418
+#: src/core/backends/flatpak/FlatpakOps.cpp:463
+msgid "Could not start a Flatpak transaction: %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:315
+msgid "updating %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:320
+msgid "The update failed: %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:377
+msgid "Could not look up %1: %2"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:386
+msgid "Flatpak could not work out the install: %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:410
+#: src/core/backends/snap/SnapOps.cpp:167 src/core/jobs/Executors.cpp:37
+msgid "Installed %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:420
+msgid "installing %1 from %2"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:424
+msgid "The install failed: %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:439
+msgid "Nothing to uninstall"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:451
+msgid "Uninstalled %1 Flatpak items"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:469
+msgid "Could not queue %1: %2"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:473
+msgid "uninstalling %1"
+msgstr ""
+
+#: src/core/backends/flatpak/FlatpakOps.cpp:476
+msgid "The uninstall failed: %1"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:71
+msgid "Could not reach snapd at %1"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:77
+msgid "snapd refused: %1"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:81
+msgid "snapd did not return a change to follow"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:90
+msgid "Lost contact with snapd while %1 %2"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:115
+msgid "snapd could not finish %1 %2: %3"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:120
+msgid "Timed out waiting for snapd"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:127
+msgid "\"%1\" is not a valid snap name or revision"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:136
+msgid "asking snapd to remove %1%2"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:138
+msgid "Removed %1"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:138
+msgid "removing"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:157
+msgid "\"%1\" is not a valid snap name or channel"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:166
+msgid "asking snapd to install %1"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:167
+msgid "installing"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:216
+#: src/core/backends/snap/SnapOps.cpp:233
+msgid "\"%1\" is not a valid snap name"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:223
+msgid "asking snapd to refresh every snap"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:224
+msgid "asking snapd to refresh %1"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:225
+msgid "Snaps refreshed"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:226
+msgid "refreshing"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:248
+msgid "The Snap store did not return \"%1\" (offline, or it does not exist)"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:260
+msgid "%1 is already installed"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:275
+msgid ""
+"This snap uses classic confinement: it is not sandboxed and has full access "
+"to your files."
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:278
+msgid ""
+"This snap runs in developer mode: its sandbox only logs violations instead "
+"of blocking them."
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:281
+msgid ""
+"snapd may also install default content snaps (themes, GNOME runtimes) the "
+"store does not list in advance."
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:10
+msgid "Internet"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:15
+msgid "Office"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:20
+msgid "Audio & Video"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:24
+msgid "Graphics"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:28
+msgid "Games"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:34
+msgid "Development"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:38
+msgid "Education"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:41
+msgid "Science"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:46
+msgid "System"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:50
+msgid "Utilities"
+msgstr ""
+
+#: src/core/catalog/CatalogCategories.cpp:56
+msgid "Packages & libraries"
+msgstr ""
+
+#: src/core/catalog/CatalogService.cpp:88
+#: src/core/model/InstallController.cpp:643
+msgid "orphaned"
+msgstr ""
+
+#: src/core/catalog/CatalogService.cpp:91
+#, c-format
+msgid "%n vote(s)"
+msgstr ""
+
+#: src/core/catalog/CatalogService.cpp:92
+msgid "popularity %1"
+msgstr ""
+
+#: src/core/catalog/CatalogService.cpp:94
+msgid "orphaned: nobody maintains it"
+msgstr ""
+
+#: src/core/history/HistoryEntry.cpp:171
+msgid "did not finish (%1)"
+msgstr ""
+
+#: src/core/jobs/Executors.cpp:54
+msgid "The system was updated"
+msgstr ""
+
+#: src/core/jobs/Executors.cpp:86
+msgid "Package databases refreshed"
+msgstr ""
+
+#: src/core/jobs/Executors.cpp:119
+msgid "Removed %1 packages"
+msgstr ""
+
+#: src/core/jobs/Executors.cpp:138
+msgid "Updated %1 packages"
+msgstr ""
+
+#: src/core/jobs/Executors.cpp:163
+msgid "Deleted %1 cached packages"
+msgstr ""
+
+#: src/core/jobs/Executors.cpp:189
+msgid "Removed %1 snaps"
+msgstr ""
+
+#: src/core/jobs/Job.cpp:51
+msgid "Dry run: nothing will be changed. The equivalent commands would be:"
+msgstr ""
+
+#: src/core/jobs/Job.cpp:56
+msgid "Dry run: nothing was changed"
+msgstr ""
+
+#: src/core/jobs/Job.h:23
+msgid "Nothing to do"
+msgstr ""
+
+#: src/core/jobs/JobQueue.cpp:22
+msgid "Waiting"
+msgstr ""
+
+#: src/core/jobs/JobQueue.cpp:24
+msgid "Running"
+msgstr ""
+
+#: src/core/jobs/JobQueue.cpp:26 src/core/jobs/KAuthJob.cpp:103
+msgid "Done"
+msgstr ""
+
+#: src/core/jobs/JobQueue.cpp:28
+msgid "Failed"
+msgstr ""
+
+#: src/core/jobs/JobQueue.cpp:165
+msgid "Could not create the job"
+msgstr ""
+
+#: src/core/jobs/JobQueue.cpp:251
+msgid "Cancelled before it started"
+msgstr ""
+
+#: src/core/jobs/JobQueue.cpp:303
+msgid "Equivalent command:"
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:49
+msgid ""
+"The Wrangler helper is not installed on this system, so package changes are "
+"unavailable."
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:50
+msgid ""
+"It is installed together with Wrangler (cmake --install, as root). Nothing "
+"was changed."
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:51
+msgid "The Wrangler helper is not installed"
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:71
+msgid "Waiting for %1 to finish…"
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:72
+msgid "another package manager"
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:77
+msgid "Another package manager was still running after %1 seconds"
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:109
+msgid "Permission was not granted, so nothing was changed"
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:111
+msgid "The helper reported an error"
+msgstr ""
+
+#: src/core/model/DependencyGraphModel.cpp:184
+msgid ""
+"This item is connected to too many others to draw. Showing the list instead."
+msgstr ""
+
+#: src/core/model/DependencyGraphModel.cpp:186
+msgid "The graph layout failed (%1). Showing the list instead."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:79
+msgid "Could not build the catalogue: %1"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:109
+msgid "Building the catalogue…"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:113
+msgid "The catalogue has not been built yet"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:115
+msgid "%1 listings, updated %2"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:184
+msgid "The community catalogue is switched off in Settings."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:196
+msgid "Could not fetch the community catalogue: %1"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:201
+msgid "The community catalogue answer could not be used."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:204
+msgid "Fetched %1 community AppImages (unverified)."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:425
+msgid ""
+"Your system is behind the package lists, so Arch requires updating it "
+"together with this install (%1 packages are upgraded)."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:430
+#: src/core/model/InstallController.cpp:675
+msgid "Not sandboxed: it runs with the same access as you."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:472
+msgid "Sandboxed, but with broad access."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:472
+msgid "Sandboxed: it only gets what is listed."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:506
+msgid "Not sandboxed (classic confinement)."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:508
+msgid "Developer mode: the sandbox only logs violations."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:509
+msgid "Sandboxed by snap confinement."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:521
+msgid "The AUR has no recipe for %1."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:638
+msgid "Not sandboxed: the build and the program both run as you."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:640
+#, c-format
+msgid ""
+"%n serious finding(s) in the recipe. Read the highlighted lines before going "
+"on."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:644
+msgid "Nobody maintains this package (orphaned)."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:647
+msgid "It is flagged out of date: the recipe may build an old version or fail."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:650
+msgid ""
+"The recipe changed since you last approved it. The changes are shown first."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:652
+msgid ""
+"AUR packages are built from a recipe anyone can submit and nobody has "
+"checked. The build compiles and runs code on your machine."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:659
+msgid ""
+"Neither paru nor yay is installed, so Wrangler has no AUR helper to build "
+"with."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:667
+msgid "This catalogue entry has no GitHub project to download from."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:676
+msgid ""
+"Community catalogue entry: nobody has verified this app. Wrangler downloads "
+"the latest release from %1, shows its checksum, and never runs it."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:727
+msgid "Review the plan first; there is nothing valid to install yet."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:732
+msgid "Install %1 (%2)"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:735
+msgid "AUR packages are installed from their review screen."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:751
+msgid "This snap is not sandboxed. Confirm that you want to install it anyway."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:793
+msgid "Review the recipe first; there is nothing valid to build yet."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:797
+msgid "Confirm that you have read the recipe before building."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:802
+msgid "No AUR helper (paru or yay) is installed."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:808
+msgid "Install %1 (AUR, built in a terminal)"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:830
+#: src/core/model/UpdateController.cpp:248
+msgid "Refresh package databases"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:856
+msgid "The new version did not install, so the old one was left in place."
+msgstr ""
+
+#: src/core/model/PlanGraphModel.cpp:29
+msgid "This install adds too many items to draw. Showing the list instead."
+msgstr ""
+
+#: src/core/model/PlanGraphModel.cpp:52
+msgid "The graph layout failed. Showing the list instead."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:71
+msgid "Nothing selected"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:78
+msgid "%1 is an AppImage; remove it from the AppImages page."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:131
+#: src/core/model/RemovalController.cpp:492
+msgid ""
+"The Wrangler helper is not installed, so package changes cannot be made from "
+"here."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:204
+#: src/core/model/RemovalController.cpp:222
+msgid "%1: remove %2"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:204
+#, c-format
+msgid "%n package(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:211
+msgid "%1: uninstall %2"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:211
+#, c-format
+msgid "%n Flatpak item(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:222
+#, c-format
+msgid "%n snap(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:302
+msgid "Nothing needs it"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:303
+msgid "Also an optional dependency of %1"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:312
+msgid "Orphaned packages"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:313
+msgid ""
+"Installed only as dependencies, and nothing you chose needs them any more. "
+"Removing one also removes whatever only it kept alive. Ones still listed as "
+"optional by another package are unticked."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:316
+msgid "No orphaned packages."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:329
+msgid "Application"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:329
+msgid "Runtime or extension"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:336
+msgid "Unused Flatpak runtimes"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:337
+msgid ""
+"Runtimes and extensions that no installed Flatpak app needs, exactly what "
+"“flatpak uninstall --unused” would remove."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:339
+msgid "No unused Flatpak runtimes."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:354
+msgid "Base or content snap no installed snap uses"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:359
+msgid "Unused snap bases"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:360
+msgid ""
+"Bases and content snaps that no installed snap needs. snapd installs them "
+"again if an app asks for one."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:362
+msgid "No unused snap bases."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:376
+msgid "Old revision %1"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:384
+msgid "Old snap revisions"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:385
+msgid ""
+"snapd keeps the previous revision of each snap so it can roll back. Removing "
+"them frees space; the current revision is untouched."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:387
+msgid "No old snap revisions."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:405
+msgid "Old package versions in the pacman cache"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:409
+#, c-format
+msgid ""
+"%n file(s); the three newest versions of each package and the installed "
+"version are kept"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:417
+msgid "Package cache"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:418
+msgid ""
+"Packages pacman downloaded earlier and no longer needs. Deleting them cannot "
+"break the system; reinstalling an old version would download it again."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:420
+msgid "The package cache is already tidy."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:444
+msgid "Broken launchers"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:445
+msgid ""
+"Menu, desktop and autostart entries that point at an AppImage which is gone."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:446
+msgid "No broken launchers."
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:489
+#, c-format
+msgid "delete %n old package file(s) from /var/cache/pacman/pkg"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:533
+#, c-format
+msgid "Remove %n unused Flatpak runtime(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:552
+#, c-format
+msgid "Remove %n unused snap base(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:553
+#, c-format
+msgid "Remove %n old snap revision(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:559
+#, c-format
+msgid "Clean the package cache (%n file(s))"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:561
+#, c-format
+msgid "delete %n old package file(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:572
+#, c-format
+msgid "Remove %n broken launcher(s)"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:585
+msgid "removed %1"
+msgstr ""
+
+#: src/core/model/RemovalController.cpp:589
+#, c-format
+msgid "Removed %n launcher(s)"
+msgstr ""
+
+#: src/core/model/Types.cpp:11
+msgctxt "package source"
+msgid "Native"
+msgstr ""
+
+#: src/core/model/Types.cpp:13
+msgctxt "package source"
+msgid "AUR"
+msgstr ""
+
+#: src/core/model/Types.cpp:15
+msgctxt "package source"
+msgid "Flatpak"
+msgstr ""
+
+#: src/core/model/Types.cpp:17
+msgctxt "package source"
+msgid "Snap"
+msgstr ""
+
+#: src/core/model/Types.cpp:19
+msgctxt "package source"
+msgid "AppImage"
+msgstr ""
+
+#: src/core/model/Types.cpp:28
+msgctxt "item kind"
+msgid "Application"
+msgstr ""
+
+#: src/core/model/Types.cpp:30
+msgctxt "item kind"
+msgid "CLI tool"
+msgstr ""
+
+#: src/core/model/Types.cpp:32
+msgctxt "item kind"
+msgid "Runtime"
+msgstr ""
+
+#: src/core/model/Types.cpp:34
+msgctxt "item kind"
+msgid "Library"
+msgstr ""
+
+#: src/core/model/Types.cpp:36
+msgctxt "item kind"
+msgid "Font"
+msgstr ""
+
+#: src/core/model/Types.cpp:38
+msgctxt "item kind"
+msgid "Driver/Firmware"
+msgstr ""
+
+#: src/core/model/Types.cpp:40
+msgctxt "item kind"
+msgid "Kernel/Boot"
+msgstr ""
+
+#: src/core/model/Types.cpp:42
+msgctxt "item kind"
+msgid "Desktop component"
+msgstr ""
+
+#: src/core/model/Types.cpp:44
+msgctxt "item kind"
+msgid "Dev tool"
+msgstr ""
+
+#: src/core/model/Types.cpp:46
+msgctxt "item kind"
+msgid "Language module"
+msgstr ""
+
+#: src/core/model/Types.cpp:48
+msgctxt "item kind"
+msgid "Theme/Icons"
+msgstr ""
+
+#: src/core/model/Types.cpp:50
+msgctxt "item kind"
+msgid "Meta/Group"
+msgstr ""
+
+#: src/core/model/Types.cpp:52
+msgctxt "item kind"
+msgid "Data"
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:146
+msgid "new dependency"
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:147
+msgid "application"
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:147
+msgid "runtime"
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:260
+#, c-format
+msgid "Update the system (%n package(s))"
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:270
+msgid ""
+"The update included the kernel or core system libraries. Restart when "
+"convenient so they take effect."
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:285
+#, c-format
+msgid "Update %n Flatpak item(s)"
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:298
+#, c-format
+msgid "Refresh %n snap(s)"
+msgstr ""
+
+#: src/core/model/UpdateController.cpp:308
+msgid "Reading the distribution news is switched off in Settings."
+msgstr ""
+
+#: src/core/updates/NewsFeed.cpp:130
+msgid "%1: refusing to contact %2"
+msgstr ""
+
+#: src/core/updates/NewsFeed.cpp:142
+msgid "%1: %2"
+msgstr ""
+
+#: src/core/updates/NewsFeed.cpp:146
+msgid "%1: the feed could not be read"
+msgstr ""
+
+#: src/krunner/wranglerrunner.cpp:20
+msgid "Find software to install or manage in Wrangler"
+msgstr ""
+
+#: src/krunner/wranglerrunner.cpp:30
+msgid "Install or manage %1"
+msgstr ""

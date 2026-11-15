@@ -1,0 +1,879 @@
+#include "model/InstallController.h"
+
+#include <QCoreApplication>
+
+#include "appimage/HubInstallJob.h"
+#include "aur/AurRpc.h"
+#include "backends/flatpak/FlatpakOps.h"
+#include "backends/snap/SnapOps.h"
+#include "catalog/HubFeed.h"
+#include "jobs/KAuthJob.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QMutex>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QtConcurrent>
+#include <unistd.h>
+
+namespace Wrangler
+{
+namespace
+{
+QVariantMap sandboxFor(const QString &level, const QString &text, const QStringList &permissions = {})
+{
+    return {
+        {QStringLiteral("level"), level}, {QStringLiteral("text"), text}, {QStringLiteral("permissions"), permissions}};
+}
+
+QVariantMap node(const QString &id, const QString &label, const QString &sub, const QString &state, int source)
+{
+    return {{QStringLiteral("id"), id},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("sub"), sub},
+            {QStringLiteral("state"), state},
+            {QStringLiteral("source"), source}};
+}
+
+QVariantMap edge(const QString &from, const QString &to)
+{
+    return {{QStringLiteral("from"), from}, {QStringLiteral("to"), to}};
+}
+
+QVariantMap item(const QString &name, const QString &version, const QString &kind, qint64 size, qint64 download,
+                 const QString &state, const QString &old = {})
+{
+    return {{QStringLiteral("name"), name},         {QStringLiteral("version"), version},
+            {QStringLiteral("kind"), kind},         {QStringLiteral("size"), size},
+            {QStringLiteral("download"), download}, {QStringLiteral("state"), state},
+            {QStringLiteral("oldVersion"), old}};
+}
+
+QString friendlyFlatpakName(const QString &ref)
+{
+    return ref.section(QLatin1Char('/'), 1, 1);
+}
+} // namespace
+
+InstallController::InstallController(CatalogService *catalog, ItemListModel *inventory, JobQueue *queue,
+                                     const Executors &executors, RemovalController *removal, Preferences *prefs,
+                                     const AppImagePaths &appImagePaths, QObject *parent)
+    : QObject(parent), m_catalog(catalog), m_inventory(inventory), m_queue(queue), m_exec(executors),
+      m_removal(removal), m_prefs(prefs), m_graph(new PlanGraphModel(this)), m_appImagePaths(appImagePaths)
+{
+    m_hubCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/hub.json");
+    m_reviewDir = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/aur-reviewed");
+    connect(m_catalog, &CatalogService::searchFinished, this,
+            [this](const QString &text, const QList<CatalogApp> &apps) { applySearch(text, apps); });
+    connect(m_catalog, &CatalogService::categoryFinished, this,
+            [this](const QString &key, const QString &filter, const QList<CatalogApp> &apps) {
+                applyCategory(key, filter, apps);
+            });
+    connect(m_catalog, &CatalogService::rebuilt, this, [this](bool ok, const QString &msg) {
+        m_building = false;
+        Q_EMIT indexChanged();
+        if (!ok) {
+            Q_EMIT notice(tr("Could not build the catalogue: %1").arg(msg));
+        } else if (!m_query.isEmpty()) {
+            search(m_query);
+        }
+    });
+    // Preferences change what is searched and how matches are drawn.
+    connect(m_prefs, &Preferences::changed, this, [this] {
+        CatalogService::Settings st = m_catalog->settings();
+        st.allowSnapStore = m_prefs->allowSnapStore();
+        st.allowAur = m_prefs->includeAur();
+        st.sourceMask = m_prefs->sourceMask();
+        m_catalog->setSettings(st);
+        m_catalog->setOverrides(m_prefs->matchOverrides());
+    });
+    Q_EMIT m_prefs->changed();
+}
+
+bool InstallController::helperInstalled() const
+{
+    return m_exec.mode() != Executors::Real || KAuthJob::helperInstalled();
+}
+
+bool InstallController::indexReady() const
+{
+    return !m_catalog->needsBuild();
+}
+
+QString InstallController::indexInfo() const
+{
+    if (m_building) {
+        return tr("Building the catalogue…");
+    }
+    const QDateTime t = m_catalog->index().builtAt();
+    if (!t.isValid()) {
+        return tr("The catalogue has not been built yet");
+    }
+    return tr("%1 listings, updated %2")
+        .arg(m_catalog->index().count())
+        .arg(QLocale().toString(t, QLocale::ShortFormat));
+}
+
+void InstallController::setNativeContext(const Alpm::Context &ctx)
+{
+    m_hasNativeOverride = true;
+    m_nativeOverride = ctx;
+}
+
+Alpm::Context InstallController::nativeContext() const
+{
+    if (m_hasNativeOverride) {
+        return m_nativeOverride;
+    }
+    static QMutex mutex;
+    static Alpm::Context cached;
+    static bool loaded = false;
+    QMutexLocker lock(&mutex);
+    if (!loaded) {
+        loaded = Alpm::loadFromPacmanConf(cached);
+    }
+    return cached;
+}
+
+// ---------------------------------------------------------------- index
+
+void InstallController::ensureIndex()
+{
+    const QDateTime built = m_catalog->index().builtAt();
+    bool stale = m_catalog->needsBuild() || !built.isValid();
+    if (!stale && m_prefs->refreshPolicy() == QLatin1String("launch")) {
+        stale = true;
+    } else if (!stale && m_prefs->refreshPolicy() == QLatin1String("daily")) {
+        stale = built.secsTo(QDateTime::currentDateTime()) > 24 * 3600;
+    }
+    // A package database refreshed since the index was built makes the index wrong, whatever the policy says.
+    if (!stale && m_prefs->refreshPolicy() != QLatin1String("manual")) {
+        const QFileInfoList dbs =
+            QDir(QStringLiteral("/var/lib/pacman/sync")).entryInfoList({QStringLiteral("*.db")}, QDir::Files);
+        for (const QFileInfo &fi : dbs) {
+            stale = stale || fi.lastModified() > built;
+        }
+    }
+    if (stale) {
+        rebuildIndex();
+    }
+}
+
+void InstallController::rebuildIndex()
+{
+    if (m_building) {
+        return;
+    }
+    m_building = true;
+    CatalogIndex::BuildOptions opts = m_catalog->buildOptions();
+    opts.extra.clear();
+    if (m_prefs->appImageHub()) {
+        opts.extra = loadHubCache(m_hubCache);
+    }
+    m_catalog->setBuildOptions(opts);
+    Q_EMIT indexChanged();
+    m_catalog->rebuild();
+}
+
+void InstallController::updateCommunityCatalogue()
+{
+    if (!m_prefs->appImageHub()) {
+        Q_EMIT notice(tr("The community catalogue is switched off in Settings."));
+        return;
+    }
+    auto *net = new QNetworkAccessManager(this);
+    QNetworkRequest req(QUrl(QStringLiteral("https://appimage.github.io/feed.json")));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Wrangler"));
+    req.setTransferTimeout(30000);
+    QNetworkReply *r = net->get(req);
+    connect(r, &QNetworkReply::finished, this, [this, r, net] {
+        r->deleteLater();
+        net->deleteLater();
+        if (r->error() != QNetworkReply::NoError) {
+            Q_EMIT notice(tr("Could not fetch the community catalogue: %1").arg(r->errorString()));
+            return;
+        }
+        const QList<CatalogEntry> entries = parseHubFeed(r->readAll());
+        if (entries.isEmpty() || !saveHubCache(m_hubCache, entries)) {
+            Q_EMIT notice(tr("The community catalogue answer could not be used."));
+            return;
+        }
+        Q_EMIT notice(tr("Fetched %1 community AppImages (unverified).").arg(entries.size()));
+        rebuildIndex();
+    });
+}
+
+// ---------------------------------------------------------------- search
+
+QVariantList InstallController::categories() const
+{
+    QVariantList out;
+    for (const CatalogService::CategoryInfo &c : m_catalog->categoryInfos()) {
+        out.append(QVariantMap{{QStringLiteral("key"), c.key},
+                               {QStringLiteral("name"), QCoreApplication::translate("BrowseCategory", c.name.toUtf8().constData())},
+                               {QStringLiteral("icon"), c.icon},
+                               {QStringLiteral("count"), c.count}});
+    }
+    return out;
+}
+
+void InstallController::browseCategory(const QString &key, const QString &filter)
+{
+    m_searching = true;
+    Q_EMIT searchingChanged();
+    m_catalog->browseCategory(key, filter);
+}
+
+void InstallController::search(const QString &text)
+{
+    m_category.clear();
+    m_query = text.trimmed();
+    if (m_query.size() < 2) {
+        m_results.clear();
+        m_members.clear();
+        m_apps.clear();
+        m_searching = false;
+        Q_EMIT searchingChanged();
+        Q_EMIT resultsChanged();
+        return;
+    }
+    m_searching = true;
+    Q_EMIT searchingChanged();
+    m_catalog->search(m_query);
+}
+
+QString InstallController::installedKeyFor(const CatalogEntry &e) const
+{
+    const auto graph = m_inventory->graph();
+    if (!graph) {
+        return {};
+    }
+    for (int i = 0; i < graph->nodeCount(); ++i) {
+        const Item &it = graph->item(i);
+        switch (e.ref.source) {
+        case Source::Native:
+        case Source::Aur:
+            if ((it.ref.source == Source::Native || it.ref.source == Source::Aur) && it.ref.id == e.ref.id) {
+                return ItemListModel::refKey(it.ref);
+            }
+            break;
+        case Source::Flatpak:
+            if (it.ref.source == Source::Flatpak && it.ref.id.section(QLatin1Char('@'), 0, -2) == e.ref.id) {
+                return ItemListModel::refKey(it.ref);
+            }
+            break;
+        case Source::Snap:
+            if (it.ref.source == Source::Snap && it.ref.id == e.ref.id) {
+                return ItemListModel::refKey(it.ref);
+            }
+            break;
+        case Source::AppImage:
+            if (it.ref.source == Source::AppImage &&
+                CatalogIndex::normalise(it.name) == CatalogIndex::normalise(e.name)) {
+                return ItemListModel::refKey(it.ref);
+            }
+            break;
+        }
+    }
+    return {};
+}
+
+QVariantMap InstallController::appMap(const CatalogApp &app) const
+{
+    const QList<Source> order = m_prefs->orderFor(app.categories);
+    QVariantList members;
+    QString recommended;
+    bool anyInstalled = false;
+    for (Source s : order) {
+        if (!recommended.isEmpty()) {
+            break;
+        }
+        for (const CatalogEntry &e : app.members) {
+            const Source src = e.ref.source == Source::Aur ? Source::Native : e.ref.source;
+            if (src == s && installedKeyFor(e).isEmpty()) {
+                recommended = e.key();
+                break;
+            }
+        }
+    }
+    for (const CatalogEntry &e : app.members) {
+        const QString installedKey = installedKeyFor(e);
+        anyInstalled = anyInstalled || !installedKey.isEmpty();
+        members.append(
+            QVariantMap{{QStringLiteral("key"), e.key()},
+                        {QStringLiteral("source"), int(e.ref.source)},
+                        {QStringLiteral("sourceName"), sourceName(e.ref.source)},
+                        {QStringLiteral("ref"), e.ref.id},
+                        {QStringLiteral("name"), e.name},
+                        {QStringLiteral("version"), e.version},
+                        {QStringLiteral("origin"), e.origin},
+                        {QStringLiteral("downloadSize"), e.downloadSize},
+                        {QStringLiteral("installed"), !installedKey.isEmpty()},
+                        {QStringLiteral("installedKey"), installedKey},
+                        {QStringLiteral("confidence"), app.confidence.value(e.key(), 1.0)},
+                        {QStringLiteral("recommended"), e.key() == recommended},
+                        {QStringLiteral("unverified"), e.ref.source == Source::AppImage || e.ref.source == Source::Aur},
+                        {QStringLiteral("needsReview"), e.ref.source == Source::Aur},
+                        {QStringLiteral("details"), e.details}});
+    }
+    return {{QStringLiteral("key"), app.key},
+            {QStringLiteral("name"), app.name},
+            {QStringLiteral("summary"), app.summary},
+            {QStringLiteral("icon"), app.icon},
+            {QStringLiteral("publisher"), app.publisher},
+            {QStringLiteral("categories"), app.categories},
+            {QStringLiteral("uncertain"), app.uncertain()},
+            {QStringLiteral("installed"), anyInstalled},
+            {QStringLiteral("members"), members}};
+}
+
+void InstallController::applyCategory(const QString &key, const QString &filter, const QList<CatalogApp> &apps)
+{
+    applySearch(filter, apps);
+    m_category = key; // applySearch clears it; a category view is "this category, narrowed by the filter"
+    Q_EMIT resultsChanged();
+}
+
+void InstallController::applySearch(const QString &text, const QList<CatalogApp> &apps)
+{
+    m_searching = false;
+    m_category.clear();
+    m_query = text;
+    m_results.clear();
+    m_members.clear();
+    m_apps.clear();
+    m_memberApp.clear();
+    for (const CatalogApp &a : apps) {
+        m_apps.insert(a.key, a);
+        for (const CatalogEntry &e : a.members) {
+            m_members.insert(e.key(), e);
+            m_memberApp.insert(e.key(), a.key);
+        }
+        m_results.append(appMap(a));
+    }
+    Q_EMIT searchingChanged();
+    Q_EMIT resultsChanged();
+}
+
+QString InstallController::appKeyOf(const QString &memberKey) const
+{
+    return m_memberApp.value(memberKey);
+}
+
+// ---------------------------------------------------------------- plans
+
+InstallController::PlanBundle InstallController::computePlan(const CatalogEntry &e) const
+{
+    PlanBundle b;
+    QVariantMap &m = b.map;
+    m[QStringLiteral("source")] = int(e.ref.source);
+    m[QStringLiteral("sourceName")] = sourceName(e.ref.source);
+    m[QStringLiteral("key")] = e.key();
+    m[QStringLiteral("name")] = e.name;
+    QVariantList items;
+    QVariantList nodes, edges;
+    QStringList warnings;
+
+    switch (e.ref.source) {
+    case Source::Native: {
+        const Alpm::Context ctx = nativeContext();
+        // Always with the system upgrade: that is what installing means on Arch, and what the install will do.
+        const Alpm::Plan p = Alpm::planInstall(ctx, {e.ref.id}, Alpm::SystemUpgrade::Yes);
+        m[QStringLiteral("ok")] = p.ok;
+        m[QStringLiteral("error")] = p.error;
+        if (!p.ok) {
+            break;
+        }
+        for (const auto &c : p.install) {
+            items.append(item(c.name, c.version, QStringLiteral("package"), c.installedSize, c.downloadSize,
+                              QStringLiteral("new")));
+            nodes.append(node(c.name, c.name, c.version,
+                              c.name == e.ref.id ? QStringLiteral("target") : QStringLiteral("new"),
+                              int(Source::Native)));
+        }
+        for (const auto &c : p.upgrade) {
+            items.append(item(c.name, c.version, QStringLiteral("package"), c.installedSize, c.downloadSize,
+                              QStringLiteral("upgrade"), c.oldVersion));
+            nodes.append(node(c.name, c.name, c.oldVersion + QStringLiteral(" → ") + c.version,
+                              QStringLiteral("upgrade"), int(Source::Native)));
+        }
+        QSet<QString> shownInstalled;
+        for (const auto &c : p.install + p.upgrade) {
+            for (const QString &n : c.needs) {
+                edges.append(edge(c.name, n));
+            }
+            for (const QString &n : c.needsInstalled) {
+                if (!shownInstalled.contains(n) && shownInstalled.size() < 12) {
+                    shownInstalled.insert(n);
+                    nodes.append(node(n, n, QString(), QStringLiteral("installed"), int(Source::Native)));
+                }
+                if (shownInstalled.contains(n)) {
+                    edges.append(edge(c.name, n));
+                }
+            }
+        }
+        m[QStringLiteral("newCount")] = int(p.install.size());
+        m[QStringLiteral("upgradeCount")] = int(p.upgrade.size());
+        m[QStringLiteral("downloadBytes")] = p.downloadBytes;
+        m[QStringLiteral("deltaBytes")] = p.installDeltaBytes;
+        m[QStringLiteral("systemUpgrade")] = p.systemUpgrade;
+        warnings = p.warnings;
+        if (p.systemUpgrade) {
+            warnings.prepend(tr("Your system is behind the package lists, so Arch requires updating it together with "
+                                "this install (%1 packages are upgraded).")
+                                 .arg(p.upgrade.size()));
+        }
+        m[QStringLiteral("sandbox")] =
+            sandboxFor(QStringLiteral("none"), tr("Not sandboxed: it runs with the same access as you."));
+        m[QStringLiteral("commands")] = QStringList{QStringLiteral("pacman -Syu --needed -- %1").arg(e.ref.id)};
+        m[QStringLiteral("needsHelper")] = !helperInstalled();
+        b.expected = p.names();
+        break;
+    }
+    case Source::Flatpak: {
+        b.remote = e.origin.isEmpty() ? QStringLiteral("flathub") : e.origin;
+        b.installation = FlatpakOps::installationForRemote(b.remote);
+        b.ref = e.ref.id;
+        const FlatpakOps::FlatpakPlan p = FlatpakOps::planInstall(b.installation, b.remote, b.ref);
+        m[QStringLiteral("ok")] = p.ok;
+        m[QStringLiteral("error")] = p.error;
+        if (!p.ok) {
+            break;
+        }
+        int newCount = 0, upgradeCount = 0;
+        for (const auto &o : p.operations) {
+            const bool target = o.ref == e.ref.id;
+            const QString state = o.type == QLatin1String("update") ? QStringLiteral("upgrade") : QStringLiteral("new");
+            newCount += o.type == QLatin1String("install");
+            upgradeCount += o.type == QLatin1String("update");
+            items.append(item(friendlyFlatpakName(o.ref), o.ref.section(QLatin1Char('/'), 3, 3),
+                              o.kind == QLatin1String("app") ? QStringLiteral("app") : QStringLiteral("runtime"),
+                              o.installedSize, o.downloadSize, state));
+            nodes.append(node(o.ref, friendlyFlatpakName(o.ref), o.ref.section(QLatin1Char('/'), 3, 3),
+                              target ? QStringLiteral("target") : state, int(Source::Flatpak)));
+        }
+        for (const auto &o : p.operations) {
+            if (o.ref != e.ref.id) {
+                edges.append(edge(e.ref.id, o.ref)); // the app needs every runtime and extension in the transaction
+            }
+        }
+        m[QStringLiteral("newCount")] = newCount;
+        m[QStringLiteral("upgradeCount")] = upgradeCount;
+        m[QStringLiteral("downloadBytes")] = p.downloadBytes;
+        m[QStringLiteral("deltaBytes")] = p.installDeltaBytes;
+        const QStringList &perms = p.permissions;
+        const bool broad = perms.join(QLatin1Char(' ')).contains(QStringLiteral("whole")) ||
+                           perms.join(QLatin1Char(' ')).contains(QStringLiteral("All devices"));
+        m[QStringLiteral("sandbox")] = sandboxFor(
+            broad ? QStringLiteral("partial") : QStringLiteral("sandboxed"),
+            broad ? tr("Sandboxed, but with broad access.") : tr("Sandboxed: it only gets what is listed."), perms);
+        warnings = p.warnings;
+        m[QStringLiteral("commands")] = QStringList{FlatpakOps::installCommandLine(b.installation, b.remote, b.ref)};
+        break;
+    }
+    case Source::Snap: {
+        const SnapOps::SnapPlan p = SnapOps::planInstall(m_snapSocket, e.ref.id);
+        m[QStringLiteral("ok")] = p.ok;
+        m[QStringLiteral("error")] = p.error;
+        if (!p.ok) {
+            break;
+        }
+        for (const auto &part : p.parts) {
+            const bool target = part.name == e.ref.id;
+            items.append(item(part.name, part.version, part.kind, 0, part.downloadSize, QStringLiteral("new")));
+            nodes.append(node(part.name, part.name, part.version,
+                              target ? QStringLiteral("target") : QStringLiteral("new"), int(Source::Snap)));
+            if (!target) {
+                edges.append(edge(e.ref.id, part.name));
+            }
+        }
+        m[QStringLiteral("newCount")] = int(p.parts.size());
+        m[QStringLiteral("upgradeCount")] = 0;
+        m[QStringLiteral("downloadBytes")] = p.downloadBytes;
+        m[QStringLiteral("deltaBytes")] =
+            p.downloadBytes; // the store gives download sizes only; installed size is close to it (squashfs)
+        b.channel = p.parts.isEmpty() || p.parts.first().channel.isEmpty() ? QStringLiteral("latest/stable")
+                                                                           : p.parts.first().channel;
+        if (!b.channel.contains(QLatin1Char('/'))) {
+            b.channel = QStringLiteral("latest/") + b.channel;
+        }
+        b.classic = p.confinement == QLatin1String("classic");
+        m[QStringLiteral("sandbox")] =
+            b.classic
+                ? sandboxFor(QStringLiteral("none"), tr("Not sandboxed (classic confinement)."))
+                : (p.confinement == QLatin1String("devmode")
+                       ? sandboxFor(QStringLiteral("partial"), tr("Developer mode: the sandbox only logs violations."))
+                       : sandboxFor(QStringLiteral("sandboxed"), tr("Sandboxed by snap confinement.")));
+        m[QStringLiteral("classic")] = b.classic;
+        warnings = p.warnings;
+        m[QStringLiteral("commands")] = SnapOps::installCommandLines(e.ref.id, b.channel, b.classic);
+        break;
+    }
+    case Source::Aur: {
+        const QString base = e.base.isEmpty() ? e.ref.id : e.base;
+        QString err;
+        const QByteArray pkgbuild = aurFetchFileBlocking(base, QStringLiteral("PKGBUILD"), &err, m_aurBase);
+        m[QStringLiteral("ok")] = !pkgbuild.isEmpty();
+        m[QStringLiteral("error")] =
+            pkgbuild.isEmpty() ? (err.isEmpty() ? tr("The AUR has no recipe for %1.").arg(e.ref.id) : err) : QString();
+        if (pkgbuild.isEmpty()) {
+            break;
+        }
+        const QString pkgText = QString::fromUtf8(pkgbuild);
+        const QString srcText =
+            QString::fromUtf8(aurFetchFileBlocking(base, QStringLiteral(".SRCINFO"), nullptr, m_aurBase));
+        const SrcInfo info = parseSrcInfo(srcText);
+        QString installText;
+        if (!info.installFile.isEmpty()) {
+            installText = QString::fromUtf8(aurFetchFileBlocking(base, info.installFile, nullptr, m_aurBase));
+        }
+        QList<Finding> findings = scanPkgbuild(pkgText, info);
+        findings += scanInstallScript(installText);
+        std::stable_sort(findings.begin(), findings.end(),
+                         [](const Finding &a, const Finding &b) { return a.severity > b.severity; });
+        QVariantList fl;
+        int danger = 0, warn = 0;
+        for (const Finding &f : std::as_const(findings)) {
+            danger += f.severity == Finding::Danger;
+            warn += f.severity == Finding::Warning;
+            fl.append(QVariantMap{{QStringLiteral("severity"), int(f.severity)},
+                                  {QStringLiteral("line"), f.line},
+                                  {QStringLiteral("message"), f.message},
+                                  {QStringLiteral("excerpt"), f.excerpt}});
+        }
+        // What changed since the last recipe the user approved for this package, if there was one.
+        const QMap<QString, QString> before = ReviewStore(m_reviewDir).load(e.ref.id);
+        QString diff = diffText(before.value(QStringLiteral("PKGBUILD")), pkgText);
+        if (!info.installFile.isEmpty()) {
+            const QString d2 = diffText(before.value(info.installFile), installText);
+            diff += d2.isEmpty() ? QString() : QStringLiteral("\n--- %1 ---\n%2").arg(info.installFile, d2);
+        }
+        b.reviewFiles = {{QStringLiteral("PKGBUILD"), pkgText}, {QStringLiteral(".SRCINFO"), srcText}};
+        if (!info.installFile.isEmpty()) {
+            b.reviewFiles.insert(info.installFile, installText);
+        }
+        m[QStringLiteral("review")] =
+            QVariantMap{{QStringLiteral("pkgbuild"), pkgText},
+                        {QStringLiteral("installScript"), installText},
+                        {QStringLiteral("installFile"), info.installFile},
+                        {QStringLiteral("findings"), fl},
+                        {QStringLiteral("diff"), diff},
+                        {QStringLiteral("previouslyReviewed"), !before.isEmpty()},
+                        {QStringLiteral("changedSinceReview"), !before.isEmpty() && !diff.isEmpty()},
+                        {QStringLiteral("maintainer"), e.publisher},
+                        {QStringLiteral("details"), e.details},
+                        {QStringLiteral("pageUrl"), e.url},
+                        {QStringLiteral("dangerCount"), danger},
+                        {QStringLiteral("warningCount"), warn}};
+        // Dependencies: what the helper will have to fetch, from the repositories or from the AUR too.
+        const Alpm::Context ctx = nativeContext();
+        QVariantList deps;
+        QStringList missing;
+        int repoNew = 0, aurNew = 0;
+        QList<QPair<QString, QString>> all; // dependency, kind
+        for (const QString &d : info.depends) {
+            all.append({d, QStringLiteral("runtime")});
+        }
+        for (const QString &d : info.makeDepends) {
+            all.append({d, QStringLiteral("build")});
+        }
+        QList<QVariantMap> pending;
+        for (const auto &[dep, kind] : std::as_const(all)) {
+            const QString spec = dep.section(QLatin1Char(':'), 0, 0).trimmed();
+            const Alpm::DepState st = Alpm::dependencyState(ctx, spec);
+            QVariantMap dm{{QStringLiteral("name"), dependencyName(dep)},
+                           {QStringLiteral("kind"), kind},
+                           {QStringLiteral("state"), st == Alpm::DepState::Installed ? QStringLiteral("installed")
+                                                     : st == Alpm::DepState::InRepo  ? QStringLiteral("repo")
+                                                                                     : QStringLiteral("missing")}};
+            if (st == Alpm::DepState::Missing) {
+                missing << dependencyName(dep);
+            }
+            repoNew += st == Alpm::DepState::InRepo;
+            pending.append(dm);
+        }
+        if (!missing.isEmpty()) {
+            QSet<QString> inAur;
+            for (const AurPackage &p : aurInfoBlocking(missing, nullptr, m_aurBase)) {
+                inAur.insert(p.name);
+            }
+            for (QVariantMap &dm : pending) {
+                if (dm.value(QStringLiteral("state")) == QLatin1String("missing")) {
+                    const bool aur = inAur.contains(dm.value(QStringLiteral("name")).toString());
+                    dm[QStringLiteral("state")] = aur ? QStringLiteral("aur") : QStringLiteral("unknown");
+                    aurNew += aur;
+                }
+            }
+        }
+        for (const QVariantMap &dm : std::as_const(pending)) {
+            deps.append(dm);
+        }
+        items.append(item(e.ref.id, e.version, QStringLiteral("AUR package"), 0, 0, QStringLiteral("new")));
+        nodes.append(node(e.ref.id, e.ref.id, e.version, QStringLiteral("target"), int(Source::Aur)));
+        for (const QVariantMap &dm : std::as_const(pending)) {
+            const QString state = dm.value(QStringLiteral("state")).toString();
+            if (state == QLatin1String("installed")) {
+                continue;
+            }
+            items.append(item(dm.value(QStringLiteral("name")).toString(), QString(),
+                              state == QLatin1String("repo") ? QStringLiteral("repository package")
+                                                             : QStringLiteral("AUR package"),
+                              0, 0, QStringLiteral("new")));
+            nodes.append(node(dm.value(QStringLiteral("name")).toString(), dm.value(QStringLiteral("name")).toString(),
+                              state, QStringLiteral("new"),
+                              int(state == QLatin1String("repo") ? Source::Native : Source::Aur)));
+            edges.append(edge(e.ref.id, dm.value(QStringLiteral("name")).toString()));
+        }
+        m[QStringLiteral("dependencies")] = deps;
+        m[QStringLiteral("newCount")] = int(items.size());
+        m[QStringLiteral("upgradeCount")] = 0;
+        m[QStringLiteral("downloadBytes")] = qint64(0);
+        m[QStringLiteral("deltaBytes")] = qint64(0);
+        m[QStringLiteral("sizeUnknown")] = true; // sources are downloaded and compiled during the build
+        m[QStringLiteral("needsReview")] = true;
+        m[QStringLiteral("sandbox")] =
+            sandboxFor(QStringLiteral("none"), tr("Not sandboxed: the build and the program both run as you."));
+        if (danger > 0) {
+            warnings << tr("%n serious finding(s) in the recipe. Read the highlighted lines before going on.", nullptr,
+                           danger);
+        }
+        if (e.publisher == tr("orphaned")) {
+            warnings << tr("Nobody maintains this package (orphaned).");
+        }
+        if (e.details.contains(tr("flagged out of date"))) {
+            warnings << tr("It is flagged out of date: the recipe may build an old version or fail.");
+        }
+        if (!before.isEmpty() && !diff.isEmpty()) {
+            warnings << tr("The recipe changed since you last approved it. The changes are shown first.");
+        }
+        warnings << tr("AUR packages are built from a recipe anyone can submit and nobody has checked. The build "
+                       "compiles and runs code on your machine.");
+        const QString helper = m_hasHelperOverride ? m_aurHelperOverride : detectAurHelper();
+        b.aurCommand = aurHelperCommand(helper, e.ref.id);
+        m[QStringLiteral("helper")] = helper;
+        m[QStringLiteral("needsHelper")] = b.aurCommand.isEmpty();
+        if (b.aurCommand.isEmpty()) {
+            warnings << tr("Neither paru nor yay is installed, so Wrangler has no AUR helper to build with.");
+        }
+        m[QStringLiteral("commands")] = QStringList{b.aurCommand.join(QLatin1Char(' '))};
+        break;
+    }
+    case Source::AppImage: {
+        m[QStringLiteral("ok")] = !e.url.isEmpty();
+        m[QStringLiteral("error")] =
+            e.url.isEmpty() ? tr("This catalogue entry has no GitHub project to download from.") : QString();
+        items.append(item(e.name, e.version, QStringLiteral("AppImage"), 0, 0, QStringLiteral("new")));
+        nodes.append(node(e.name, e.name, QString(), QStringLiteral("target"), int(Source::AppImage)));
+        m[QStringLiteral("newCount")] = 1;
+        m[QStringLiteral("upgradeCount")] = 0;
+        m[QStringLiteral("downloadBytes")] = qint64(0);
+        m[QStringLiteral("deltaBytes")] = qint64(0);
+        m[QStringLiteral("sandbox")] =
+            sandboxFor(QStringLiteral("none"), tr("Not sandboxed: it runs with the same access as you."));
+        warnings << tr("Community catalogue entry: nobody has verified this app. Wrangler downloads the latest release "
+                       "from %1, shows its checksum, and never runs it.")
+                        .arg(e.url);
+        m[QStringLiteral("commands")] =
+            QStringList{QStringLiteral("download the latest x86_64 AppImage from github.com/%1 into %2")
+                            .arg(e.url, m_appImagePaths.library)};
+        b.ref = e.url;
+        break;
+    }
+    }
+    m[QStringLiteral("items")] = items;
+    m[QStringLiteral("warnings")] = warnings;
+    m[QStringLiteral("graph")] = QVariantMap{{QStringLiteral("nodes"), nodes}, {QStringLiteral("edges"), edges}};
+    return b;
+}
+
+void InstallController::planApp(const QString &appKey)
+{
+    const auto it = m_apps.constFind(appKey);
+    if (it == m_apps.constEnd()) {
+        return;
+    }
+    for (const CatalogEntry &e : it->members) {
+        auto *w = new QFutureWatcher<PlanBundle>(this);
+        const QString memberKey = e.key();
+        connect(w, &QFutureWatcherBase::finished, this, [this, w, appKey, memberKey] {
+            const PlanBundle b = w->result();
+            w->deleteLater();
+            m_plans.insert(memberKey, b);
+            Q_EMIT planReady(appKey, memberKey, b.map);
+        });
+        w->setFuture(QtConcurrent::run([this, e] { return computePlan(e); }));
+    }
+}
+
+QVariantMap InstallController::cachedPlan(const QString &memberKey) const
+{
+    return m_plans.value(memberKey).map;
+}
+
+void InstallController::showPlanGraph(const QString &memberKey)
+{
+    m_graph->setSpec(m_plans.value(memberKey).map.value(QStringLiteral("graph")).toMap());
+}
+
+// ---------------------------------------------------------------- install
+
+int InstallController::queueInstall(const CatalogEntry &e, bool acceptClassic, bool addToMenu)
+{
+    const auto it = m_plans.constFind(e.key());
+    if (it == m_plans.constEnd() || !it->map.value(QStringLiteral("ok")).toBool()) {
+        Q_EMIT notice(tr("Review the plan first; there is nothing valid to install yet."));
+        return 0;
+    }
+    const PlanBundle b = *it;
+    const Executors ex = m_exec;
+    const QString title = tr("Install %1 (%2)").arg(e.name, sourceName(e.ref.source));
+    switch (e.ref.source) {
+    case Source::Aur:
+        Q_EMIT notice(tr("AUR packages are installed from their review screen."));
+        return 0;
+    case Source::Native: {
+        const QStringList targets{e.ref.id}, expected = b.expected;
+        return m_queue->enqueue(
+            title, Source::Native, [ex, targets, expected] { return ex.installPackages(targets, expected); },
+            b.map.value(QStringLiteral("commands")).toStringList());
+    }
+    case Source::Flatpak: {
+        const QString inst = b.installation, remote = b.remote, ref = b.ref;
+        return m_queue->enqueue(
+            title, Source::Flatpak, [ex, inst, remote, ref] { return ex.installFlatpak(inst, remote, ref); },
+            b.map.value(QStringLiteral("commands")).toStringList());
+    }
+    case Source::Snap: {
+        if (b.classic && !acceptClassic) {
+            Q_EMIT notice(tr("This snap is not sandboxed. Confirm that you want to install it anyway."));
+            return 0;
+        }
+        const QString name = e.ref.id, channel = b.channel;
+        const bool classic = b.classic;
+        return m_queue->enqueue(
+            title, Source::Snap, [ex, name, channel, classic] { return ex.installSnap(name, channel, classic); },
+            b.map.value(QStringLiteral("commands")).toStringList());
+    }
+    case Source::AppImage: {
+        const AppImagePaths paths = m_appImagePaths;
+        const QString repo = e.url, name = e.name, api = m_githubApi;
+        const bool dry = m_exec.mode() == Executors::DryRun;
+        const QStringList cmds = b.map.value(QStringLiteral("commands")).toStringList();
+        return m_queue->enqueue(
+            title, Source::AppImage,
+            [paths, repo, name, addToMenu, api, dry, cmds]() -> Job * {
+                if (dry) {
+                    return new DryRunJob(cmds);
+                }
+                auto *job = new HubInstallJob(paths, repo, name, addToMenu);
+                job->setApiBase(api);
+                return job;
+            },
+            cmds);
+    }
+    }
+    return 0;
+}
+
+int InstallController::install(const QString &memberKey, bool acceptClassic, bool addToMenu)
+{
+    const auto it = m_members.constFind(memberKey);
+    return it == m_members.constEnd() ? 0 : queueInstall(*it, acceptClassic, addToMenu);
+}
+
+int InstallController::installAur(const QString &memberKey, bool reviewedConfirmed)
+{
+    const auto mi = m_members.constFind(memberKey);
+    const auto pi = m_plans.constFind(memberKey);
+    if (mi == m_members.constEnd() || mi->ref.source != Source::Aur || pi == m_plans.constEnd() ||
+        !pi->map.value(QStringLiteral("ok")).toBool()) {
+        Q_EMIT notice(tr("Review the recipe first; there is nothing valid to build yet."));
+        return 0;
+    }
+    if (!reviewedConfirmed) {
+        Q_EMIT notice(tr("Confirm that you have read the recipe before building."));
+        return 0;
+    }
+    const PlanBundle b = *pi;
+    if (b.aurCommand.isEmpty()) {
+        Q_EMIT notice(tr("No AUR helper (paru or yay) is installed."));
+        return 0;
+    }
+    const CatalogEntry e = *mi;
+    // Remember exactly what was shown and approved, so an update can show what changed.
+    ReviewStore(m_reviewDir).save(e.ref.id, b.reviewFiles);
+    const QString title = tr("Install %1 (AUR, built in a terminal)").arg(e.name);
+    const QStringList cmd = b.aurCommand;
+    const QStringList commandLines{cmd.join(QLatin1Char(' '))};
+    if (m_exec.mode() == Executors::DryRun) {
+        return m_queue->enqueue(
+            title, Source::Aur, [commandLines] { return new DryRunJob(commandLines); }, commandLines);
+    }
+    TerminalLauncher *launcher = m_launcher;
+    const Alpm::Context ctx = nativeContext();
+    const QString name = e.ref.id;
+    return m_queue->enqueue(
+        title, Source::Aur,
+        [launcher, title, cmd, ctx, name] {
+            return new AurTerminalJob(
+                launcher, title, cmd, [ctx, name] { return Alpm::isInstalled(ctx, name); }, geteuid() == 0);
+        },
+        commandLines);
+}
+
+int InstallController::refreshNativeDatabases()
+{
+    const Executors ex = m_exec;
+    return m_queue->enqueue(tr("Refresh package databases"), Source::Native, [ex] { return ex.refreshDatabases(); },
+                            {QStringLiteral("pacman -Sy")});
+}
+
+QVariantMap InstallController::previewSwitch(const QString &installedKey) const
+{
+    return m_removal->preview({installedKey}, true, false);
+}
+
+int InstallController::switchSource(const QString &toMemberKey, const QString &installedKey, bool acceptClassic)
+{
+    const int installId = install(toMemberKey, acceptClassic, true);
+    if (installId == 0) {
+        return 0;
+    }
+    // The old version goes only after the new one is installed, so a failed install never leaves you with neither.
+    auto conn = std::make_shared<QMetaObject::Connection>();
+    *conn = connect(m_queue, &JobQueue::jobFinished, this,
+                    [this, conn, installId, installedKey](int id, bool ok, const QString &, const QString &) {
+                        if (id != installId) {
+                            return;
+                        }
+                        disconnect(*conn);
+                        if (ok) {
+                            m_removal->remove({installedKey}, true, false);
+                        } else {
+                            Q_EMIT notice(tr("The new version did not install, so the old one was left in place."));
+                        }
+                    });
+    return installId;
+}
+
+// ---------------------------------------------------------------- matching
+
+void InstallController::splitMember(const QString &memberKey)
+{
+    m_prefs->splitEntry(memberKey);
+    search(m_query);
+}
+
+void InstallController::mergeApps(const QString &a, const QString &b)
+{
+    const auto ia = m_apps.constFind(a), ib = m_apps.constFind(b);
+    if (ia == m_apps.constEnd() || ib == m_apps.constEnd() || ia->members.isEmpty() || ib->members.isEmpty()) {
+        return;
+    }
+    m_prefs->mergeEntries(ia->members.first().key(), ib->members.first().key());
+    search(m_query);
+}
+} // namespace Wrangler
