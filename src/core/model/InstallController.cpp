@@ -12,9 +12,11 @@
 #include "catalog/HubFeed.h"
 #include "jobs/KAuthJob.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QLocale>
 #include <QMutex>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -26,6 +28,39 @@ namespace Wrangler
 {
 namespace
 {
+constexpr qsizetype MaxShownBytes = 256 * 1024;
+
+// How a repository file is remembered for review: its text, or for a binary or very large file, its hash.
+QString reviewText(const QByteArray &raw)
+{
+    if (raw.contains('\0') || raw.size() > MaxShownBytes) {
+        return QStringLiteral("binary file, SHA-256 ") +
+               QString::fromLatin1(QCryptographicHash::hash(raw, QCryptographicHash::Sha256).toHex());
+    }
+    return QString::fromUtf8(raw);
+}
+
+// Fetches every reviewed file again; a non-empty answer says what differs (or why it could not be checked).
+QString recipeChangedSince(const QString &base, const QMap<QString, QString> &files, const QString &aurBase)
+{
+    QStringList changed;
+    for (auto it = files.cbegin(); it != files.cend(); ++it) {
+        QString err;
+        const QByteArray now = aurFetchFileBlocking(base, it.key(), &err, aurBase);
+        if (now.isEmpty() && !err.isEmpty() && !it.value().isEmpty()) {
+            return QObject::tr("Could not check the recipe on the AUR again (%1). Nothing was built.").arg(err);
+        }
+        if (QString::fromUtf8(now) != it.value() && reviewText(now) != it.value()) {
+            changed << it.key();
+        }
+    }
+    if (changed.isEmpty()) {
+        return {};
+    }
+    return QObject::tr("The recipe on the AUR changed after you reviewed it (%1). Nothing was built: review it again.")
+        .arg(changed.join(QStringLiteral(", ")));
+}
+
 QVariantMap sandboxFor(const QString &level, const QString &text, const QStringList &permissions = {})
 {
     return {
@@ -215,10 +250,11 @@ QVariantList InstallController::categories() const
 {
     QVariantList out;
     for (const CatalogService::CategoryInfo &c : m_catalog->categoryInfos()) {
-        out.append(QVariantMap{{QStringLiteral("key"), c.key},
-                               {QStringLiteral("name"), QCoreApplication::translate("BrowseCategory", c.name.toUtf8().constData())},
-                               {QStringLiteral("icon"), c.icon},
-                               {QStringLiteral("count"), c.count}});
+        out.append(QVariantMap{
+            {QStringLiteral("key"), c.key},
+            {QStringLiteral("name"), QCoreApplication::translate("BrowseCategory", c.name.toUtf8().constData())},
+            {QStringLiteral("icon"), c.icon},
+            {QStringLiteral("count"), c.count}});
     }
     return out;
 }
@@ -529,12 +565,95 @@ InstallController::PlanBundle InstallController::computePlan(const CatalogEntry 
         const QString srcText =
             QString::fromUtf8(aurFetchFileBlocking(base, QStringLiteral(".SRCINFO"), nullptr, m_aurBase));
         const SrcInfo info = parseSrcInfo(srcText);
-        QString installText;
-        if (!info.installFile.isEmpty()) {
-            installText = QString::fromUtf8(aurFetchFileBlocking(base, info.installFile, nullptr, m_aurBase));
-        }
         QList<Finding> findings = scanPkgbuild(pkgText, info);
-        findings += scanInstallScript(installText);
+
+        // .SRCINFO is the uploader's own summary and nothing checks it against the PKGBUILD, so the install scripts
+        // come from both, and a disagreement is itself a finding.
+        QStringList installFiles;
+        if (!info.installFile.isEmpty()) {
+            installFiles << info.installFile;
+        }
+        for (const QString &f : pkgbuildInstallFiles(pkgText, info)) {
+            if (f.contains(QLatin1Char('$'))) {
+                findings.append({Finding::Warning,
+                                 0,
+                                 tr("The PKGBUILD names an install script Wrangler cannot work out (%1); check it in "
+                                    "the helper's review before building")
+                                     .arg(f),
+                                 {}});
+                continue;
+            }
+            if (!installFiles.contains(f)) {
+                findings.append({Finding::Danger,
+                                 0,
+                                 tr("The PKGBUILD uses an install script (%1) that .SRCINFO does not list: the "
+                                    "recipe's summary does not match the recipe")
+                                     .arg(f),
+                                 {}});
+                installFiles << f;
+            }
+        }
+        QMap<QString, QString> installTexts;
+        for (const QString &f : std::as_const(installFiles)) {
+            if (safeRepoFileName(f)) {
+                const QString text = QString::fromUtf8(aurFetchFileBlocking(base, f, nullptr, m_aurBase));
+                installTexts.insert(f, text);
+                for (Finding fd : scanInstallScript(text)) {
+                    fd.message = QStringLiteral("%1: %2").arg(f, fd.message);
+                    findings.append(fd);
+                }
+            }
+        }
+        const QString installFile = installFiles.value(0);
+        const QString installText = installTexts.value(installFile);
+
+        // Files from the package's own repository that the build uses: patches, scripts, service files.
+        constexpr int MaxLocalFiles = 30;
+        QVariantList extraFiles;
+        QMap<QString, QString> localTexts;
+        const QStringList locals = localSourceFiles(info);
+        for (qsizetype i = 0; i < locals.size(); ++i) {
+            const QString &f = locals.at(i);
+            if (i >= MaxLocalFiles) {
+                findings.append({Finding::Note,
+                                 0,
+                                 tr("%n more file(s) from the package repository are not shown here", nullptr,
+                                    int(locals.size() - MaxLocalFiles)),
+                                 {}});
+                break;
+            }
+            if (installTexts.contains(f)) {
+                continue;
+            }
+            const QByteArray raw = aurFetchFileBlocking(base, f, nullptr, m_aurBase);
+            const bool binary = raw.contains('\0') || raw.size() > MaxShownBytes;
+            const QString text = binary ? QString() : QString::fromUtf8(raw);
+            localTexts.insert(f, reviewText(raw));
+            extraFiles.append(QVariantMap{
+                {QStringLiteral("name"), f},
+                {QStringLiteral("content"),
+                 binary ? tr("(not shown: binary or larger than %1)").arg(QLocale().formattedDataSize(MaxShownBytes))
+                        : text}});
+            if (!binary) {
+                for (Finding fd : scanPkgbuild(text)) {
+                    fd.message = QStringLiteral("%1: %2").arg(f, fd.message);
+                    findings.append(fd);
+                }
+            }
+        }
+        for (auto it = installTexts.cbegin(); it != installTexts.cend(); ++it) {
+            if (it.key() != installFile) {
+                extraFiles.append(
+                    QVariantMap{{QStringLiteral("name"), it.key()}, {QStringLiteral("content"), it.value()}});
+            }
+        }
+        findings.append({Finding::Note,
+                         0,
+                         tr("Reviewed here: PKGBUILD, %n install script(s) and %1 file(s) from the package repository. "
+                            "The helper shows the whole repository again before it builds.",
+                            nullptr, int(installTexts.size()))
+                             .arg(localTexts.size()),
+                         {}});
         std::stable_sort(findings.begin(), findings.end(),
                          [](const Finding &a, const Finding &b) { return a.severity > b.severity; });
         QVariantList fl;
@@ -548,20 +667,28 @@ InstallController::PlanBundle InstallController::computePlan(const CatalogEntry 
                                   {QStringLiteral("excerpt"), f.excerpt}});
         }
         // What changed since the last recipe the user approved for this package, if there was one.
+        b.aurBase = base;
+        b.reviewFiles = {{QStringLiteral("PKGBUILD"), pkgText}, {QStringLiteral(".SRCINFO"), srcText}};
+        for (auto it = installTexts.cbegin(); it != installTexts.cend(); ++it) {
+            b.reviewFiles.insert(it.key(), it.value());
+        }
+        for (auto it = localTexts.cbegin(); it != localTexts.cend(); ++it) {
+            b.reviewFiles.insert(it.key(), it.value());
+        }
         const QMap<QString, QString> before = ReviewStore(m_reviewDir).load(e.ref.id);
         QString diff = diffText(before.value(QStringLiteral("PKGBUILD")), pkgText);
-        if (!info.installFile.isEmpty()) {
-            const QString d2 = diffText(before.value(info.installFile), installText);
-            diff += d2.isEmpty() ? QString() : QStringLiteral("\n--- %1 ---\n%2").arg(info.installFile, d2);
-        }
-        b.reviewFiles = {{QStringLiteral("PKGBUILD"), pkgText}, {QStringLiteral(".SRCINFO"), srcText}};
-        if (!info.installFile.isEmpty()) {
-            b.reviewFiles.insert(info.installFile, installText);
+        for (auto it = b.reviewFiles.cbegin(); it != b.reviewFiles.cend(); ++it) {
+            if (it.key() == QLatin1String("PKGBUILD") || it.key() == QLatin1String(".SRCINFO")) {
+                continue;
+            }
+            const QString d2 = diffText(before.value(it.key()), it.value());
+            diff += d2.isEmpty() ? QString() : QStringLiteral("\n--- %1 ---\n%2").arg(it.key(), d2);
         }
         m[QStringLiteral("review")] =
             QVariantMap{{QStringLiteral("pkgbuild"), pkgText},
                         {QStringLiteral("installScript"), installText},
-                        {QStringLiteral("installFile"), info.installFile},
+                        {QStringLiteral("installFile"), installFile},
+                        {QStringLiteral("extraFiles"), extraFiles},
                         {QStringLiteral("findings"), fl},
                         {QStringLiteral("diff"), diff},
                         {QStringLiteral("previouslyReviewed"), !before.isEmpty()},
@@ -707,7 +834,7 @@ void InstallController::planApp(const QString &appKey)
             m_plans.insert(memberKey, b);
             Q_EMIT planReady(appKey, memberKey, b.map);
         });
-        w->setFuture(QtConcurrent::run([this, e] { return computePlan(e); }));
+        w->setFuture(m_work.track(QtConcurrent::run([this, e] { return computePlan(e); })));
     }
 }
 
@@ -820,9 +947,13 @@ int InstallController::installAur(const QString &memberKey, bool reviewedConfirm
     const QString name = e.ref.id;
     return m_queue->enqueue(
         title, Source::Aur,
-        [launcher, title, cmd, ctx, name] {
-            return new AurTerminalJob(
+        [launcher, title, cmd, ctx, name, base = b.aurBase, files = b.reviewFiles, aurBase = m_aurBase] {
+            auto *job = new AurTerminalJob(
                 launcher, title, cmd, [ctx, name] { return Alpm::isInstalled(ctx, name); }, geteuid() == 0);
+            // The helper clones the recipe again when it builds. Make sure that is still what the user read; the
+            // remaining window is the few seconds until the helper clones, and the helper shows its own review.
+            job->setPrecheck([base, files, aurBase] { return recipeChangedSince(base, files, aurBase); });
+            return job;
         },
         commandLines);
 }

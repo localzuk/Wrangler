@@ -35,13 +35,39 @@ void Job::finish(const JobOutcome &outcome)
         Qt::QueuedConnection);
 }
 
+void Job::cancel()
+{
+    const std::lock_guard<std::mutex> lock(m_cancelMutex);
+    m_cancelRequested = true;
+    if (m_cancelHandler) {
+        m_cancelHandler();
+    }
+}
+
+void Job::setCancelHandler(std::function<void()> handler)
+{
+    const std::lock_guard<std::mutex> lock(m_cancelMutex);
+    m_cancelHandler = std::move(handler);
+    if (m_cancelHandler && m_cancelRequested) {
+        m_cancelHandler();
+    }
+}
+
 FunctionJob::FunctionJob(std::function<JobOutcome(Job &)> work, QObject *parent) : Job(parent), m_work(std::move(work))
 {
 }
 
+FunctionJob::~FunctionJob()
+{
+    if (m_future.isValid() && !m_future.isFinished()) {
+        Job::cancel();
+        m_future.waitForFinished();
+    }
+}
+
 void FunctionJob::start()
 {
-    (void)QtConcurrent::run([this] {
+    m_future = QtConcurrent::run([this] {
         const JobOutcome o = m_work(*this);
         finish(o);
     });

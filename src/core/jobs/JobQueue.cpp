@@ -211,7 +211,7 @@ void JobQueue::finishRecord(int id, bool ok)
     if (r.state == Running || r.state == Failed) { // Failed: the factory could not even build the job
         if (r.job) {
             r.summary = r.job->summary();
-            if (r.state == Running && r.job->summary().isEmpty() == false && !ok && r.summary == tr("Cancelled")) {
+            if (r.state == Running && !ok && r.job->cancelRequested()) {
                 r.state = Cancelled;
             } else {
                 r.state = ok ? Succeeded : Failed;

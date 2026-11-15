@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <QUrl>
 #include "AppImageFixtures.h"
 #include "appimage/AppImageController.h"
+#include <QUrl>
 
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -171,6 +171,27 @@ class AppImageControllerTest : public QObject
         QVERIFY(next(done).at(1).toBool());
         QVERIFY(QFileInfo(noexec).isExecutable());
         QTRY_COMPARE_WITH_TIMEOUT(c.issues().size(), 0, 15000);
+    }
+
+    void fixAllNeverDeletesLaunchersSomeoneElseWrote()
+    {
+        const AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/h2"));
+        QDir().mkpath(paths.library);
+        QDir().mkpath(paths.applications);
+        const QString foreign = paths.applications + QStringLiteral("/mine.desktop");
+        QFile f(foreign);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[Desktop Entry]\nType=Application\nName=Mine\nExec=" + paths.library.toUtf8() + "/Gone.AppImage\n");
+        f.close();
+        AppImageController c(paths);
+        QSignalSpy issues(&c, &AppImageController::issuesChanged);
+        c.checkHealth();
+        QVERIFY(issues.wait(15000));
+        QCOMPARE(c.issues().size(), 1); // reported...
+        QSignalSpy done(&c, &AppImageController::operationFinished);
+        c.fixAllIssues();
+        QVERIFY(done.wait(15000));
+        QVERIFY(QFile::exists(foreign)); // ...but "fix all" leaves it for the user to decide
     }
 };
 

@@ -272,8 +272,14 @@ class AppImageManagerTest : public QObject
         const QString foreign = m.paths().applications + QStringLiteral("/someone-else.desktop");
         QFile f(foreign);
         f.open(QIODevice::WriteOnly);
-        f.write("[Desktop Entry]\nType=Application\nName=Other\nExec=/nowhere/Other.AppImage %U\n");
+        f.write("[Desktop Entry]\nType=Application\nName=Other\nExec=" + m.paths().library.toUtf8() +
+                "/Other.AppImage %U\n");
         f.close();
+        // And one pointing into a folder that is not there at all, like an unplugged drive: not reported.
+        QFile offline(m.paths().applications + QStringLiteral("/on-usb-stick.desktop"));
+        offline.open(QIODevice::WriteOnly);
+        offline.write("[Desktop Entry]\nType=Application\nName=Usb\nExec=/run/media/nobody/STICK/Usb.AppImage %U\n");
+        offline.close();
         // And an AppImage that lost its executable bit.
         const QString noexec =
             makeAppImage(m.paths().library, QStringLiteral("noexec.AppImage"), QStringLiteral("NoExec"));
@@ -290,6 +296,7 @@ class AppImageManagerTest : public QObject
         QCOMPARE(broken, 1);
         QCOMPARE(brokenForeign, 1);
         QCOMPARE(notExec, 1);
+        QCOMPARE(issues.size(), 3); // the launcher on the missing drive is left alone
 
         for (const HealthIssue &i : issues) {
             QVERIFY(m.fix(i).ok);
@@ -353,7 +360,8 @@ class AppImageManagerTest : public QObject
         const QString dl = makeAppImage(m.paths().updateDir(), QStringLiteral("App-2.AppImage.part"),
                                         QStringLiteral("Mover"), QStringLiteral("2"), "two");
         QVERIFY(m.installUpdate(a1, dl, QStringLiteral("App-2.AppImage"), QStringLiteral("App-2.AppImage"), 1,
-                                QStringLiteral("v2")).ok);
+                                QStringLiteral("v2"))
+                    .ok);
 
         const QString target = root.filePath(QStringLiteral("elsewhere/Apps"));
         const LibraryMovePlan plan = m.planLibraryMove(target);
@@ -420,12 +428,12 @@ class AppImageManagerTest : public QObject
         AppImageManager m(AppImagePaths::sandbox(root.path()));
         QVERIFY(!m.planLibraryMove(QString()).ok);
         QVERIFY(!m.planLibraryMove(QStringLiteral("relative/dir")).ok);
-        QVERIFY(!m.planLibraryMove(m.paths().library).ok);                                  // already the library
-        QVERIFY(!m.planLibraryMove(m.paths().previousDir() + QStringLiteral("/x")).ok);     // inside our own workspace
+        QVERIFY(!m.planLibraryMove(m.paths().library).ok);                              // already the library
+        QVERIFY(!m.planLibraryMove(m.paths().previousDir() + QStringLiteral("/x")).ok); // inside our own workspace
         QFile f(root.filePath(QStringLiteral("afile")));
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.close();
-        QVERIFY(!m.planLibraryMove(f.fileName()).ok);                                       // a file
+        QVERIFY(!m.planLibraryMove(f.fileName()).ok); // a file
         QVERIFY(!m.changeLibrary(QStringLiteral("relative"), true).ok);
         // A refused change saves nothing.
         AppImagePaths after = AppImagePaths::sandbox(root.path());
@@ -442,7 +450,11 @@ class AppImageManagerTest : public QObject
         const QString target = root.filePath(QStringLiteral("Target"));
         const QString theirs = makeAppImage(target, QStringLiteral("Same.AppImage"), QStringLiteral("Theirs"),
                                             QStringLiteral("1"), "theirs");
-        const QByteArray theirsBytes = [&] { QFile f(theirs); f.open(QIODevice::ReadOnly); return f.readAll(); }();
+        const QByteArray theirsBytes = [&] {
+            QFile f(theirs);
+            f.open(QIODevice::ReadOnly);
+            return f.readAll();
+        }();
         const LibraryMovePlan plan = m.planLibraryMove(target);
         QCOMPARE(plan.clashes, QStringList{QStringLiteral("Same.AppImage")});
         QVERIFY(m.changeLibrary(target, true).ok);

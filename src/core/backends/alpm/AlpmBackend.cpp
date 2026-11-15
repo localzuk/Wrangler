@@ -245,7 +245,7 @@ Inventory AlpmBackend::readInventory() const
 
 QFuture<Inventory> AlpmBackend::loadInstalled()
 {
-    return QtConcurrent::run([this] { return readInventory(); });
+    return m_work.track(QtConcurrent::run([this] { return readInventory(); }));
 }
 
 QFuture<QList<CatalogEntry>> AlpmBackend::loadCatalog()

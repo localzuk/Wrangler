@@ -298,6 +298,25 @@ Kirigami.Dialog {
                 wrapMode: Text.WrapAnywhere
                 Accessible.name: i18n("The install script")
             }
+            // Other files the build uses from the package's own repository (patches, scripts, more install scripts).
+            Repeater {
+                model: parent.plan && parent.plan.review && parent.plan.review.extraFiles ? parent.plan.review.extraFiles : []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Kirigami.Heading { level: 4; text: modelData.name }
+                    QQC2.TextArea {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 8
+                        readOnly: true
+                        text: modelData.content
+                        font.family: "monospace"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        wrapMode: Text.WrapAnywhere
+                        Accessible.name: i18n("The file %1 from the package repository", modelData.name)
+                    }
+                }
+            }
         }
 
         // What exactly gets added, for the source picked above.

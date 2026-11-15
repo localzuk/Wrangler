@@ -184,7 +184,7 @@ Inventory SnapBackend::readInventory() const
 
 QFuture<Inventory> SnapBackend::loadInstalled()
 {
-    return QtConcurrent::run([this] { return readInventory(); });
+    return m_work.track(QtConcurrent::run([this] { return readInventory(); }));
 }
 
 QFuture<QList<CatalogEntry>> SnapBackend::loadCatalog()

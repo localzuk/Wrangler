@@ -4,6 +4,7 @@
 #pragma once
 
 #include "backends/Backend.h"
+#include "jobs/PendingWork.h"
 
 class QFileSystemWatcher;
 class QTimer;
@@ -36,5 +37,9 @@ class AlpmBackend : public Backend
     QString m_dbPath;
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer *m_debounce = nullptr;
+
+  private:
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler

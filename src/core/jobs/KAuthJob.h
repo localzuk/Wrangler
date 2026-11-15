@@ -39,6 +39,5 @@ class KAuthJob : public Job
     KAuth::ExecuteJob *m_exec = nullptr;
     QTimer *m_wait = nullptr;
     int m_waited = 0;
-    bool m_cancelled = false;
 };
 } // namespace Wrangler

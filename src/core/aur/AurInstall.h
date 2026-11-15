@@ -4,6 +4,7 @@
 #pragma once
 
 #include "jobs/Job.h"
+#include "jobs/PendingWork.h"
 
 #include <QObject>
 #include <QStringList>
@@ -27,7 +28,10 @@ class TerminalLauncher : public QObject
     Q_OBJECT
   public:
     using QObject::QObject;
+    // Emits finished() exactly once per launch, when the program has ended or could not be started.
     virtual void launch(const QString &title, const QStringList &command) = 0;
+    // A terminal from an earlier launch is still open.
+    virtual bool isRunning() const { return false; }
   Q_SIGNALS:
     void finished();
 };
@@ -39,13 +43,21 @@ class AurTerminalJob : public Job
   public:
     AurTerminalJob(TerminalLauncher *launcher, const QString &title, const QStringList &command,
                    std::function<bool()> verify, bool runningAsRoot, QObject *parent = nullptr);
+    // Runs on a worker thread just before the terminal opens; a non-empty answer is the reason not to open it
+    // (for example: the recipe on the AUR is no longer the one the user reviewed).
+    void setPrecheck(std::function<QString()> precheck) { m_precheck = std::move(precheck); }
     void start() override;
+    void cancel() override;
 
   private:
+    void launchTerminal();
     TerminalLauncher *m_launcher;
+    std::function<QString()> m_precheck;
+    bool m_launched = false;
     QString m_title;
     QStringList m_command;
     std::function<bool()> m_verify;
     bool m_root;
+    PendingWork m_work; // last: the precheck must not outlive the job
 };
 } // namespace Wrangler

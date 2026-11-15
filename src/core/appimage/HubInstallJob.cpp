@@ -3,6 +3,8 @@
 
 #include "appimage/HubInstallJob.h"
 
+#include "appimage/AppImageUpdater.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -99,13 +101,13 @@ void HubInstallJob::start()
             fail(tr("Could not reach the release server: %1").arg(r->errorString()));
             return;
         }
-        QHash<QString, QString> assets;
+        QHash<QString, QJsonObject> assets;
         QStringList names;
         for (const QJsonValue &v :
              QJsonDocument::fromJson(r->readAll()).object().value(QLatin1String("assets")).toArray()) {
             const QJsonObject a = v.toObject();
             const QString n = a.value(QLatin1String("name")).toString();
-            assets.insert(n, a.value(QLatin1String("browser_download_url")).toString());
+            assets.insert(n, a);
             names << n;
         }
         const QString pick = pickAsset(names);
@@ -113,7 +115,11 @@ void HubInstallJob::start()
             fail(tr("The latest release has no x86_64 AppImage"));
             return;
         }
-        downloadAsset(pick, assets.value(pick));
+        const QJsonObject a = assets.value(pick);
+        m_expectedSize = a.value(QLatin1String("size")).toVariant().toLongLong();
+        const QString digest = a.value(QLatin1String("digest")).toString();
+        m_expectedSha256 = digest.startsWith(QLatin1String("sha256:")) ? digest.mid(7).toLower() : QString();
+        downloadAsset(pick, a.value(QLatin1String("browser_download_url")).toString());
     });
 }
 
@@ -132,25 +138,43 @@ void HubInstallJob::downloadAsset(const QString &name, const QString &urlText)
     }
     log(tr("downloading %1").arg(name));
     m_reply = m_net.get(request(url));
-    connect(m_reply, &QNetworkReply::readyRead, this, [this] { m_file->write(m_reply->readAll()); });
+    connect(m_reply, &QNetworkReply::readyRead, this, [this] { writeChunk(); });
     connect(m_reply, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 total) {
         if (total > 0) {
             reportProgress(int(got * 100 / total));
         }
     });
     connect(m_reply, &QNetworkReply::finished, this, [this, name] {
+        writeChunk();
         QNetworkReply *r = m_reply;
         m_reply = nullptr;
-        m_file->write(r->readAll());
+        const bool flushed = m_file->flush();
         m_file->close();
         const QString part = m_file->fileName();
         const bool ok = r->error() == QNetworkReply::NoError;
         const QString err = r->errorString();
         r->deleteLater();
-        if (m_cancelled || !ok) {
+        if (m_cancelled || m_writeFailed || !flushed || !ok) {
             QFile::remove(part);
-            finish({false, m_cancelled ? tr("Cancelled") : tr("The download failed: %1").arg(err)});
+            if (m_cancelled) {
+                finish({false, tr("Cancelled")});
+            } else {
+                fail(m_writeFailed || !flushed ? tr("The download could not be saved in %1").arg(m_paths.updateDir())
+                                               : tr("The download failed: %1").arg(err));
+            }
             return;
+        }
+        UpdateCheck expected;
+        expected.size = m_expectedSize;
+        expected.sha256 = m_expectedSha256;
+        const QString mismatch = verifyDownload(part, expected);
+        if (!mismatch.isEmpty()) {
+            QFile::remove(part);
+            fail(mismatch);
+            return;
+        }
+        if (!m_expectedSha256.isEmpty()) {
+            log(tr("The download matches the SHA-256 checksum the release publishes."));
         }
         // Give it its real name, check it is an AppImage at all, and only then let it into the library.
         const QString staged = m_paths.updateDir() + QLatin1Char('/') + name;
@@ -190,8 +214,21 @@ void HubInstallJob::downloadAsset(const QString &name, const QString &urlText)
     });
 }
 
+void HubInstallJob::writeChunk()
+{
+    if (!m_reply) {
+        return;
+    }
+    const QByteArray chunk = m_reply->readAll();
+    if (!m_writeFailed && m_file->write(chunk) != chunk.size()) {
+        m_writeFailed = true; // disk full, say: the finished handler throws the partial file away
+        m_reply->abort();
+    }
+}
+
 void HubInstallJob::cancel()
 {
+    Job::cancel();
     m_cancelled = true;
     if (m_reply) {
         m_reply->abort();

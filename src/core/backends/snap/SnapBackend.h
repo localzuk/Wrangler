@@ -4,6 +4,7 @@
 #pragma once
 
 #include "backends/Backend.h"
+#include "jobs/PendingWork.h"
 
 #include <QJsonDocument>
 
@@ -41,5 +42,9 @@ class SnapBackend : public Backend
 
   private:
     QString m_socket;
+
+  private:
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler

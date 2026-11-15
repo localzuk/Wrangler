@@ -5,6 +5,7 @@
 
 #include "catalog/CatalogIndex.h"
 #include "catalog/Matcher.h"
+#include "jobs/PendingWork.h"
 
 #include <QObject>
 
@@ -17,8 +18,8 @@ class CatalogService : public QObject
     Q_OBJECT
   public:
     struct Settings {
-        bool allowSnapStore = true;  // may snapd be asked about names that are not cached?
-        bool allowAur = false; // may aur.archlinux.org be asked? it sees the search words
+        bool allowSnapStore = true; // may snapd be asked about names that are not cached?
+        bool allowAur = false;      // may aur.archlinux.org be asked? it sees the search words
         QString aurBase = QStringLiteral("https://aur.archlinux.org");
         quint32 sourceMask = 0xFFFF; // which sources to show
         qint64 snapCacheSeconds = 6 * 3600;
@@ -66,6 +67,10 @@ class CatalogService : public QObject
     CatalogIndex::BuildOptions m_build;
     int m_generation = 0;
     bool m_rebuilding = false;
+
+  private:
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler
 Q_DECLARE_METATYPE(QList<Wrangler::CatalogApp>)

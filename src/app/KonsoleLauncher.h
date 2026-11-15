@@ -16,6 +16,7 @@ class KonsoleLauncher : public Wrangler::TerminalLauncher
   public:
     explicit KonsoleLauncher(QObject *parent = nullptr);
     void launch(const QString &title, const QStringList &command) override;
+    bool isRunning() const override { return m_running; }
     static bool partAvailable();
 
   private:

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "backends/Backend.h"
+#include "jobs/PendingWork.h"
 
 namespace Wrangler
 {
@@ -38,5 +39,9 @@ class AppImageBackend : public Backend
   private:
     QStringList m_folders;
     QString m_cacheFile;
+
+  private:
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler

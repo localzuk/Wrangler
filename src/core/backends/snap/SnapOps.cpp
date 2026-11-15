@@ -67,6 +67,9 @@ namespace
 JobOutcome runChange(const QString &socket, const QString &name, const QJsonObject &req, const QString &doneText,
                      const QString &verb, Job &job, const QString &pathOverride = {})
 {
+    if (job.cancelRequested()) {
+        return {false, QObject::tr("Cancelled")};
+    }
     const QString path = pathOverride.isEmpty() ? QStringLiteral("/v2/snaps/") + name : pathOverride;
     const SnapBackend::HttpReply started =
         SnapBackend::httpRequest(socket, "POST", path, QJsonDocument(req).toJson(QJsonDocument::Compact), true);
@@ -84,9 +87,22 @@ JobOutcome runChange(const QString &socket, const QString &name, const QJsonObje
         return {false, QObject::tr("snapd did not return a change to follow")};
     }
 
-    // Follow the change until snapd says it is ready.
+    // Follow the change until snapd says it is ready. A cancel asks snapd to abort the change; snapd undoes what it
+    // can and the change still ends with a status, which decides what we report.
     QString lastLine;
+    bool abortSent = false;
     for (int polls = 0; polls < 7200; ++polls) {
+        if (job.cancelRequested() && !abortSent) {
+            abortSent = true;
+            job.log(QObject::tr("asking snapd to stop"));
+            const SnapBackend::HttpReply a =
+                SnapBackend::httpRequest(socket, "POST", QStringLiteral("/v2/changes/") + change,
+                                         QJsonDocument(QJsonObject{{QStringLiteral("action"), QStringLiteral("abort")}})
+                                             .toJson(QJsonDocument::Compact));
+            if (a.status != 200) {
+                job.log(QObject::tr("snapd cannot stop this change any more; waiting for it to finish"));
+            }
+        }
         const SnapBackend::HttpReply r =
             SnapBackend::httpRequest(socket, "GET", QStringLiteral("/v2/changes/") + change);
         if (r.status != 200) {
@@ -113,6 +129,9 @@ JobOutcome runChange(const QString &socket, const QString &name, const QJsonObje
         if (res.value(QLatin1String("ready")).toBool()) {
             if (res.value(QLatin1String("status")).toString() == QLatin1String("Done")) {
                 return {true, doneText};
+            }
+            if (abortSent) {
+                return {false, QObject::tr("Cancelled")};
             }
             const QString err = res.value(QLatin1String("err")).toString();
             return {false, QObject::tr("snapd could not finish %1 %2: %3")

@@ -6,9 +6,9 @@
 #include "backends/appimage/AppImageBackend.h"
 
 #include <QDir>
-#include <QUrl>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QUrl>
 #include <QtConcurrent>
 
 namespace Wrangler
@@ -17,14 +17,10 @@ namespace
 {
 QVariantMap itemMap(const Item &i)
 {
-    return {{QStringLiteral("path"), i.path},
-            {QStringLiteral("name"), i.name},
-            {QStringLiteral("version"), i.version},
-            {QStringLiteral("summary"), i.summary},
-            {QStringLiteral("size"), i.installedSize},
-            {QStringLiteral("icon"), i.icon},
-            {QStringLiteral("duplicate"), i.duplicate},
-            {QStringLiteral("duplicateNote"), i.duplicateNote},
+    return {{QStringLiteral("path"), i.path},           {QStringLiteral("name"), i.name},
+            {QStringLiteral("version"), i.version},     {QStringLiteral("summary"), i.summary},
+            {QStringLiteral("size"), i.installedSize},  {QStringLiteral("icon"), i.icon},
+            {QStringLiteral("duplicate"), i.duplicate}, {QStringLiteral("duplicateNote"), i.duplicateNote},
             {QStringLiteral("folder"), i.origin}};
 }
 } // namespace
@@ -79,7 +75,7 @@ void AppImageController::run(const QString &operation, std::function<OpResult()>
             Q_EMIT changed();
         }
     });
-    w->setFuture(QtConcurrent::run(std::move(work)));
+    w->setFuture(m_work.track(QtConcurrent::run(std::move(work)))); // file operations finish even on quit
 }
 
 void AppImageController::refresh()
@@ -102,7 +98,8 @@ void AppImageController::refresh()
         const Inventory inv = backend.readInventory();
         for (const Item &i : inv.items) {
             QVariantMap m = itemMap(i);
-            const bool inLibrary = QFileInfo(i.path).absolutePath() == lib || QFileInfo(i.path).absolutePath().startsWith(lib + QLatin1Char('/'));
+            const bool inLibrary = QFileInfo(i.path).absolutePath() == lib ||
+                                   QFileInfo(i.path).absolutePath().startsWith(lib + QLatin1Char('/'));
             if (inLibrary) {
                 out.items.append(m);
             } else {
@@ -145,14 +142,10 @@ QString localPath(const QString &folder)
 QVariantMap AppImageController::planLibraryChange(const QString &folder) const
 {
     const LibraryMovePlan p = m_manager.planLibraryMove(localPath(folder));
-    return {{QStringLiteral("ok"), p.ok},
-            {QStringLiteral("error"), p.error},
-            {QStringLiteral("folder"), p.folder},
-            {QStringLiteral("count"), int(p.files.size())},
-            {QStringLiteral("bytes"), p.bytes},
-            {QStringLiteral("names"), p.files},
-            {QStringLiteral("clashes"), p.clashes},
-            {QStringLiteral("sameVolume"), p.sameVolume}};
+    return {{QStringLiteral("ok"), p.ok},           {QStringLiteral("error"), p.error},
+            {QStringLiteral("folder"), p.folder},   {QStringLiteral("count"), int(p.files.size())},
+            {QStringLiteral("bytes"), p.bytes},     {QStringLiteral("names"), p.files},
+            {QStringLiteral("clashes"), p.clashes}, {QStringLiteral("sameVolume"), p.sameVolume}};
 }
 
 void AppImageController::changeLibrary(const QString &folder, bool moveExisting)
@@ -176,12 +169,13 @@ void AppImageController::changeLibrary(const QString &folder, bool moveExisting)
         refresh();
         Q_EMIT changed();
     });
-    w->setFuture(QtConcurrent::run([this, mgr = m_manager, path = localPath(folder), moveExisting] {
+    w->setFuture(m_work.track(QtConcurrent::run([this, mgr = m_manager, path = localPath(folder), moveExisting] {
         return mgr.changeLibrary(path, moveExisting, [this](int done, int total, const QString &name) {
-            QMetaObject::invokeMethod(this, [this, done, total, name] { Q_EMIT libraryMoveProgress(done, total, name); },
-                                      Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                this, [this, done, total, name] { Q_EMIT libraryMoveProgress(done, total, name); },
+                Qt::QueuedConnection);
         });
-    }));
+    })));
 }
 
 void AppImageController::importFile(const QString &path, bool move)
@@ -342,7 +336,14 @@ void AppImageController::fixIssue(int index)
 
 void AppImageController::fixAllIssues()
 {
-    const QList<HealthIssue> all = m_issueList;
+    // "Fix all" only touches what Wrangler made, plus executable bits. A launcher some other tool or the user
+    // wrote is deleted one at a time, from its own Fix button, never in bulk.
+    QList<HealthIssue> all;
+    for (const HealthIssue &i : std::as_const(m_issueList)) {
+        if (i.kind == HealthIssue::NotExecutable || i.managed) {
+            all << i;
+        }
+    }
     run(QStringLiteral("fix"), [mgr = m_manager, all] {
         OpResult r;
         r.ok = true;

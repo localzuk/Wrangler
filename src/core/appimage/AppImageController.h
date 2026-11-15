@@ -5,6 +5,7 @@
 
 #include "appimage/AppImageManager.h"
 #include "appimage/AppImageUpdater.h"
+#include "jobs/PendingWork.h"
 
 #include <QObject>
 #include <QVariantList>
@@ -40,7 +41,8 @@ class AppImageController : public QObject
 
     // Where the library lives. plan first (what would move, and whether the folder is usable), then change.
     // `folder` may be a path or a file:// URL as a folder dialog returns it.
-    Q_INVOKABLE QVariantMap planLibraryChange(const QString &folder) const; // {ok, error, folder, count, bytes, names, clashes, sameVolume}
+    Q_INVOKABLE QVariantMap
+    planLibraryChange(const QString &folder) const; // {ok, error, folder, count, bytes, names, clashes, sameVolume}
     Q_INVOKABLE void changeLibrary(const QString &folder, bool moveExisting);
 
     // Import
@@ -95,5 +97,9 @@ class AppImageController : public QObject
     QHash<QString, UpdateCheck> m_checks;
     int m_busy = 0;
     int m_revision = 0;
+
+  private:
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler

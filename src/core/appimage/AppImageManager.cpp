@@ -418,7 +418,8 @@ OpResult AppImageManager::changeLibrary(const QString &newLibrary, bool moveExis
     }
     extras.removeAll(plan.folder);
     if (!AppImagePaths::saveLibrary(m_paths.configFile, plan.folder, extras)) {
-        r.message = QStringLiteral("The AppImages were handled, but the new folder could not be saved in your settings");
+        r.message =
+            QStringLiteral("The AppImages were handled, but the new folder could not be saved in your settings");
         r.details = failed;
         return r;
     }
@@ -426,14 +427,21 @@ OpResult AppImageManager::changeLibrary(const QString &newLibrary, bool moveExis
     r.path = plan.folder;
     r.details = failed;
     if (!failed.isEmpty()) {
-        r.message = QStringLiteral("Your AppImage folder is now %1. %2 of %3 AppImages moved; %4 could not be moved and stay in %5.")
-                        .arg(plan.folder).arg(moved).arg(plan.files.size()).arg(failed.size()).arg(oldLib);
+        r.message =
+            QStringLiteral(
+                "Your AppImage folder is now %1. %2 of %3 AppImages moved; %4 could not be moved and stay in %5.")
+                .arg(plan.folder)
+                .arg(moved)
+                .arg(plan.files.size())
+                .arg(failed.size())
+                .arg(oldLib);
         r.ok = true; // the folder did change; the leftovers are reported
     } else if (moveExisting) {
         r.message = QStringLiteral("Your AppImage folder is now %1. %2 AppImages moved.").arg(plan.folder).arg(moved);
     } else {
-        r.message = QStringLiteral("Your AppImage folder is now %1. Existing AppImages stay in %2 and can be moved later.")
-                        .arg(plan.folder, oldLib);
+        r.message =
+            QStringLiteral("Your AppImage folder is now %1. Existing AppImages stay in %2 and can be moved later.")
+                .arg(plan.folder, oldLib);
     }
     return r;
 }
@@ -908,7 +916,10 @@ QList<HealthIssue> AppImageManager::healthCheck() const
                     target = m.captured(1);
                 }
             }
-            if (!target.isEmpty() && !QFileInfo::exists(target)) {
+            // Only call it broken when the folder is there and the file is not. A missing folder is often a drive
+            // that is not plugged in or mounted right now, and its launchers are fine once it is.
+            if (!target.isEmpty() && !QFileInfo::exists(target) && QDir::isAbsolutePath(target) &&
+                QFileInfo(QFileInfo(target).absolutePath()).isDir()) {
                 issues.append({HealthIssue::BrokenLauncher, full,
                                QStringLiteral("%1 points to %2, which no longer exists").arg(f, target), managed});
             }

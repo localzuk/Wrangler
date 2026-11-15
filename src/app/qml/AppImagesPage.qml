@@ -203,7 +203,13 @@ Kirigami.Page {
                 contentItem: ColumnLayout {
                     RowLayout {
                         Kirigami.Heading { level: 3; text: i18np("%1 problem found", "%1 problems found", page.appImages.issues.length); Layout.fillWidth: true }
-                        QQC2.Button { text: i18n("Fix all"); icon.name: "dialog-ok-apply"; onClicked: page.appImages.fixAllIssues() }
+                        QQC2.Button {
+                            text: i18n("Fix all")
+                            icon.name: "dialog-ok-apply"
+                            onClicked: page.appImages.fixAllIssues()
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.text: i18n("Fixes what Wrangler created. Launchers made by other programs are only removed with their own Fix button.")
+                        }
                     }
                     Repeater {
                         model: page.appImages.issues

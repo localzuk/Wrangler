@@ -26,7 +26,11 @@ class ManualJob : public Job
         }
         log(QStringLiteral("started"));
     }
-    void cancel() override { finish({false, tr("Cancelled")}); }
+    void cancel() override
+    {
+        Job::cancel();
+        finish({false, tr("Cancelled")});
+    }
     void done(bool ok, const QString &summary = QStringLiteral("ok")) { finish({ok, summary}); }
 
   private:
@@ -116,6 +120,47 @@ class JobsTest : public QObject
         first->done(true);
         QTRY_COMPARE(q.activeCount(), 0);
         QVERIFY(!started2);
+    }
+
+    void aRunningFunctionJobCanBeCancelledAndShowsAsCancelled()
+    {
+        JobQueue q;
+        std::atomic_bool handlerRan{false};
+        const int id = q.enqueue(QStringLiteral("long"), Source::Flatpak, [&handlerRan] {
+            return new FunctionJob([&handlerRan](Job &job) {
+                std::atomic_bool stop{false};
+                job.setCancelHandler([&] {
+                    handlerRan = true;
+                    stop = true;
+                });
+                for (int i = 0; i < 1000 && !stop; ++i) {
+                    QThread::msleep(10);
+                }
+                job.setCancelHandler({});
+                return JobOutcome{false, QStringLiteral("stopped")};
+            });
+        });
+        QTRY_COMPARE(q.stateOf(id), JobQueue::Running);
+        q.cancel(id);
+        QTRY_COMPARE_WITH_TIMEOUT(q.stateOf(id), JobQueue::Cancelled, 5000);
+        QVERIFY(handlerRan);
+        QCOMPARE(q.activeCount(), 0);
+    }
+
+    void deletingAFunctionJobWaitsForItsWork()
+    {
+        std::atomic_bool finished{false};
+        auto *job = new FunctionJob([&finished](Job &j) {
+            for (int i = 0; i < 300 && !j.cancelRequested(); ++i) {
+                QThread::msleep(10);
+            }
+            finished = true;
+            return JobOutcome{true, QString()};
+        });
+        job->start();
+        QThread::msleep(50);
+        delete job; // asks it to stop, then waits instead of leaving it with a dangling job
+        QVERIFY(finished);
     }
 
     void aFactoryThatFailsEndsTheJobInsteadOfBlockingTheQueue()
