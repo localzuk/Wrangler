@@ -1,0 +1,20 @@
+version = 1
+SPDX-PackageName = "Wrangler"
+SPDX-PackageSupplier = "Tony Ayre <me@tonyayre.net>"
+SPDX-PackageDownloadLocation = "https://github.com/localzuk/Wrangler"
+
+# Files that cannot carry a comment header.
+[[annotations]]
+path = [
+    ".clang-format",
+    ".gitignore",
+    "COPYING",
+    "docs/screenshots/*.png",
+    "packaging/.SRCINFO",
+    "packaging/release/.SRCINFO",
+    "po/wrangler.pot",
+    "src/krunner/wranglerrunner.json",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Tony Ayre <me@tonyayre.net>"
+SPDX-License-Identifier = "GPL-3.0-or-later"

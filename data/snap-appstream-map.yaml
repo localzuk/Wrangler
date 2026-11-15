@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Curated map from snap name to AppStream component id, for snaps whose store entry does not carry
 # the id itself. Used by the catalogue matcher to put "the same app" from different sources on one card.
 # Snaps that do publish common-ids need no entry here.

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Wrangler — Design
 
 > One place to see, understand and control every piece of software on a CachyOS / KDE Plasma machine — native packages, Flatpaks, Snaps and AppImages — with dependencies shown as pictures, not walls of text.

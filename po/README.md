@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Translations
 
 Wrangler uses KDE's KI18n. User-visible text in QML and in the app goes through `i18n()`.

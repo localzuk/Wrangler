@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Wrangler — Build Plan
 
 See [DESIGN.md](DESIGN.md) for the architecture. Phases are ordered so that each one produces something useful on its own. **Read-only features come first**, because the app is valuable as an inspector before it ever touches the system.

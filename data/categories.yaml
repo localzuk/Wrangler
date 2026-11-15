@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Curated categorisation rules. Applied after the user override, AppStream and owned .desktop files.
 # Packaging-signal rules run in this order and the first match wins, so put specific patterns before general ones.
 #

@@ -1,4 +1,7 @@
-# Maintainer: Wrangler authors
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Maintainer: Tony Ayre <me@tonyayre.net>
 pkgname=wrangler
 pkgver=0.1.0
 pkgrel=1

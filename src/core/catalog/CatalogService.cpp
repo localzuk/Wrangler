@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "catalog/CatalogService.h"
 
 #include "catalog/CatalogCategories.h"

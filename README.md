@@ -1,0 +1,119 @@
+<!--
+  SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
+# Wrangler
+
+**See, understand and control all the software on your system.**
+
+Wrangler is a KDE Plasma (Kirigami) software manager for CachyOS and Arch. It brings **pacman, Flatpak, Snap, AppImage and the AUR** into one window, and shows how everything on the machine fits together: what is installed, why, what depends on it, how much space it takes, and what would happen if you removed it.
+
+![Everything installed, in one list](docs/screenshots/installed.png)
+
+> **Status: early, pre-release.** The read-only parts (inventory, graph, map, search, previews) are the most exercised. The parts that change the system are tested against scratch package roots, fake servers and dry runs, and have not had a long life on real machines yet. Read [Safety](#safety) before using it for real.
+
+## What it does
+
+- **One inventory.** Everything installed, from all sources, with apps separated from the libraries and tools behind them. Search, filter by source and category, sort by size or by how much removing something would free.
+- **Why is this installed?** The shortest chains from something you chose to the package in question, and orphans across sources (pacman packages, Flatpak runtimes, Snap bases).
+- **Dependency graph.** A readable graph for any item, with what it needs and what needs it. Keyboard accessible.
+- **Disk map.** A treemap or sunburst of where the space goes, by source and category. Click into a category; the title-bar back arrow takes you back out.
+- **Removal previews.** Drawn as a graph (red is what would go), with "remove only this", "with exclusive dependencies" and "also its configuration".
+- **Cleanup.** Orphans, unused Flatpak runtimes and Snap bases, old Snap revisions, the pacman cache, and broken AppImage launchers.
+- **Browse and search.** One card per app with every way to get it. Explore by category, or search across all sources. Each option shows what an install would add, the download and disk size, and the sandbox situation, computed by the package manager's own resolver.
+- **Updates and history.** One combined view. Pacman is always a full system upgrade (no partial upgrades), with a check of the distribution's news first. History merges `pacman.log`, `flatpak history` and Snap changes. An optional tray icon shows the update count.
+- **AppImage manager.** Import, put in the application menu, desktop shortcuts, autostart, launch arguments, updates with rollback, and removal with a related-settings review. Choose where your AppImages live, and Wrangler offers to move the existing ones.
+- **AUR (optional, off by default).** Search, package info, the recipe shown for review (with a diff since you last read it and flagged risky patterns), then the build runs through `paru` or `yay` in an embedded Konsole.
+- **KRunner.** Type an app's name in KRunner and open its install options in Wrangler.
+- **App icons** from each source, including AppImageHub's own icons.
+
+Wrangler also tolerates a messy, uncategorised system: it never insists on tidying, and anything uncategorised can be sorted from inside the app.
+
+## Safety
+
+Wrangler is designed around not surprising you:
+
+- **Previews come from the real package manager.** Native plans are libalpm's own resolution, Flatpak plans come from the transaction's operation list, and Snap plans come from snapd. Nothing is guessed.
+- **The root helper re-checks.** Changes to pacman go through a small KAuth/polkit helper, which recomputes the plan and refuses to proceed if it differs from what you approved.
+- **No partial upgrades.** Installing from pacman always means a full system upgrade in the same transaction.
+- **AUR is review-first.** It is opt-in, you must tick that you have read the recipe, and the build runs as you in a terminal, never as root. Wrangler never runs `makepkg` or the helper behind your back.
+- **Community AppImages are unverified and never run by Wrangler.** The AppImageHub catalogue is opt-in and says so. Reading an AppImage's metadata never executes it.
+- **Dry run.** `--dry-run` makes every removal, install and cleanup only record the commands it would run.
+- **Sandbox.** `--sandbox DIR` keeps everything Wrangler writes (library, launchers, icons, settings, caches) under `DIR`, so you can try it without touching your home folder.
+
+Network use is limited and visible: the Snap store and AUR are only asked about your search words (and only when enabled), AppImageHub icons load from `appimage.github.io` as cards appear, and nothing is contacted for AppImages until you press a button.
+
+## Installing
+
+Wrangler is not in any repository yet. Once this repository is public, the `wrangler-git` PKGBUILD builds and installs it from GitHub:
+
+```bash
+cd packaging
+makepkg -si
+```
+
+See [packaging/README.md](packaging/README.md) for the AUR and CachyOS submission notes.
+
+## Building from source
+
+Needs Qt 6, KDE Frameworks 6, and these libraries: libalpm, libflatpak, AppStream (Qt), Graphviz (`libgvc`), libyaml. At run time it expects `unsquashfs` (squashfs-tools) for AppImage metadata.
+
+```bash
+sudo pacman -S --needed base-devel cmake extra-cmake-modules qt6-base qt6-declarative qt6-tools \
+    kirigami kirigami-addons ki18n kcoreaddons kcrash kparts kauth knotifications kstatusnotifieritem \
+    krunner qqc2-desktop-style breeze-icons pacman flatpak appstream-qt squashfs-tools libyaml graphviz polkit gettext
+
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j
+```
+
+Optional at run time: `konsole` (AUR builds inside the window), `paru` or `yay`, `flatpak-kcm` (the "Permissions…" button), `firejail`, `appimageupdatetool`, `snapd`. The KRunner plugin is built only if KF6 Runner is found.
+
+### Running without touching your system
+
+```bash
+build/bin/wrangler --dry-run --sandbox /tmp/wrangler-sandbox
+```
+
+Useful options:
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Never change the system; only log what would be run |
+| `--sandbox DIR` | Keep everything Wrangler writes under `DIR` |
+| `--fake` | Use fixture data instead of the real package managers |
+| `--page PAGE` | Start on a page, for example `map`, `category:games`, `detail:krita` |
+| `--search TEXT` | Search the catalogue, print the matches and exit |
+| `--screenshot FILE` | Save a screenshot of the window after loading, then exit |
+| `--tray` | Run with the update counter in the tray and no window |
+| `--no-snap-store` | Do not ask the Snap store about search terms |
+
+The KAuth helper and polkit policy are only needed to actually change pacman; a development build never installs them, so removals and installs run in dry-run mode unless you install the package.
+
+## Tests
+
+```bash
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+```
+
+The suite (37 test programs) uses real libalpm transactions against scratch roots built with `repo-add`, fake snapd and HTTP servers, real squashfs AppImages built on the fly, and a static audit of the QML for missing icons, unnamed controls and untranslatable strings. Nothing in it touches your installed packages.
+
+## How it is put together
+
+- `src/core`: the logic, with no QML: backends, the dependency graph and its footprint maths, the catalogue (SQLite FTS5), planners, jobs, the AppImage manager, the AUR review code.
+- `src/helper`: the root-run KAuth helper and its polkit actions.
+- `src/app`: the Kirigami application and the QML pages.
+- `src/krunner`: the KRunner plugin.
+
+The design and the build plan are in [docs/DESIGN.md](docs/DESIGN.md) and [docs/PLAN.md](docs/PLAN.md).
+
+## Translating
+
+Wrangler uses KDE's KI18n. `po/wrangler.pot` is the template and `po/extract-messages.sh` regenerates it. To add a language, copy the template to `po/<lang>/wrangler.po` and translate it. See [po/README.md](po/README.md).
+
+## Licence
+
+Copyright © 2026 Tony Ayre <me@tonyayre.net>
+
+Wrangler is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [COPYING](COPYING).

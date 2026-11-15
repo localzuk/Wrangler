@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # The part that changes the pacman database. Kept separate and small: it runs as root.
 add_library(wrangler-alpm-ops STATIC AlpmOps.h AlpmOps.cpp AlpmInstall.cpp)
 set_target_properties(wrangler-alpm-ops PROPERTIES POSITION_INDEPENDENT_CODE ON)

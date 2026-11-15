@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "FakeServers.h"
 #include "aur/AurRpc.h"
 #include "aur/PkgbuildReview.h"

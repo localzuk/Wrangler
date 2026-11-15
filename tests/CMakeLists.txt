@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 function(wrangler_add_test name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE wrangler-core Qt6::Test)

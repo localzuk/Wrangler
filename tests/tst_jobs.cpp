@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "AlpmScratch.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"

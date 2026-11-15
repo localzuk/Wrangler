@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Packaging and submission
 
 `PKGBUILD` builds `wrangler-git` from the repository. Checked so far: the package builds and lists the right files

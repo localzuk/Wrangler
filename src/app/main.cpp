@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "KonsoleLauncher.h"
 #include "UpdateTray.h"
 #include "appimage/AppImageController.h"
@@ -55,7 +58,10 @@ int main(int argc, char *argv[])
 
     KAboutData about(u"wrangler"_s, i18n("Wrangler"), QStringLiteral(WRANGLER_VERSION),
                      i18n("See, understand and control all software on your system."), KAboutLicense::GPL_V3,
-                     i18n("© The Wrangler authors"));
+                     QStringLiteral("© 2026 Tony Ayre"));
+    about.setLicense(KAboutLicense::GPL_V3, KAboutLicense::OrLaterVersions); // GPL 3 or later
+    about.addAuthor(u"Tony Ayre"_s, QString(), u"me@tonyayre.net"_s);
+    about.setHomepage(u"https://github.com/localzuk/Wrangler"_s);
     about.setDesktopFileName(u"net.tonyayre.wrangler"_s);
     KAboutData::setApplicationData(about);
     QGuiApplication::setWindowIcon(QIcon::fromTheme(u"net.tonyayre.wrangler"_s, QIcon::fromTheme(u"system-software-install"_s)));

@@ -1,6 +1,6 @@
 {
     "KPlugin": {
-        "Authors": [{"Name": "Wrangler contributors"}],
+        "Authors": [{"Name": "Tony Ayre", "Email": "me@tonyayre.net"}],
         "Description": "Find software to install or manage in Wrangler",
         "EnabledByDefault": true,
         "Icon": "system-software-install",

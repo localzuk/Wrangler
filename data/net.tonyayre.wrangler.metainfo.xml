@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+  SPDX-License-Identifier: CC0-1.0
+-->
 <component type="desktop-application">
   <id>net.tonyayre.wrangler</id>
   <metadata_license>CC0-1.0</metadata_license>
@@ -55,6 +59,6 @@
     <release version="0.1.0" date="2026-11-15"/>
   </releases>
   <developer id="net.tonyayre.wrangler">
-    <name>Wrangler contributors</name>
+    <name>Tony Ayre</name>
   </developer>
 </component>
