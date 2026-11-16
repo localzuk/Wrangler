@@ -3,9 +3,12 @@
 
 #include "AlpmScratch.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QProcess>
 #include <QSet>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace Wrangler::Alpm;
@@ -170,6 +173,17 @@ class AlpmInstallTest : public QObject
                  "the automatic provider choice must be reported");
     }
 
+    void noConfirmedListMeansNoInstall()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, {});
+        QVERIFY(!r.ok);
+        QVERIFY(r.error.contains(QStringLiteral("confirmed")));
+        QVERIFY(!s.installed(QStringLiteral("app")));
+    }
+
     void busyDatabaseIsWaitedForNotBroken()
     {
         ScratchRoot s;
@@ -178,7 +192,7 @@ class AlpmInstallTest : public QObject
         QFile lock(lockFilePath(s.ctx));
         QVERIFY(lock.open(QIODevice::WriteOnly));
         lock.close();
-        Result r = installPackages(s.ctx, {QStringLiteral("app")}, {});
+        Result r = installPackages(s.ctx, {QStringLiteral("app")}, {QStringLiteral("app")});
         QVERIFY(!r.ok && r.busy);
         r = refreshDatabases(s.ctx);
         QVERIFY(!r.ok && r.busy);
@@ -340,6 +354,41 @@ class AlpmInstallTest : public QObject
         QVERIFY(p.rebootAdvised); // a kernel is part of it
     }
 
+    void readsServersKeysAndSignatureLevelsFromPacmanConf()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("pacman-conf")).isEmpty()) {
+            QSKIP("pacman-conf is not installed");
+        }
+        QTemporaryDir dir;
+        const QString mirrors = dir.filePath(QStringLiteral("mirrorlist"));
+        QFile ml(mirrors);
+        QVERIFY(ml.open(QIODevice::WriteOnly));
+        ml.write("Server = https://mirror.example/$repo/os/$arch\nServer = https://two.example/$repo/os/$arch\n");
+        ml.close();
+        const QString gpg = dir.filePath(QStringLiteral("gnupg"));
+        QVERIFY(QDir().mkpath(gpg)); // pacman-conf insists that GPGDir exists
+        Context ctx;
+        ctx.confFile = dir.filePath(QStringLiteral("pacman.conf"));
+        QFile conf(ctx.confFile);
+        QVERIFY(conf.open(QIODevice::WriteOnly));
+        conf.write("[options]\nArchitecture = x86_64\nGPGDir = " + gpg.toUtf8() +
+                   "\nSigLevel = Required DatabaseOptional\n"
+                   "IgnorePkg = held\n\n[core]\nInclude = " +
+                   mirrors.toUtf8() + "\n\n[local]\nSigLevel = Never\nServer = file:///srv/local\n");
+        conf.close();
+        QVERIFY(loadFromPacmanConf(ctx));
+        QCOMPARE(ctx.repos.size(), 2);
+        QCOMPARE(ctx.repos.at(0).name, QStringLiteral("core"));
+        QCOMPARE(ctx.repos.at(0).servers, (QStringList{QStringLiteral("https://mirror.example/core/os/x86_64"),
+                                                       QStringLiteral("https://two.example/core/os/x86_64")}));
+        QCOMPARE(ctx.repos.at(1).servers, QStringList{QStringLiteral("file:///srv/local")});
+        QCOMPARE(ctx.repos.at(1).sigLevel & (ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE), 0); // Never
+        QVERIFY(ctx.repos.at(0).sigLevel & ALPM_SIG_PACKAGE);                           // Required
+        QCOMPARE(QDir(ctx.gpgDir).canonicalPath(), QDir(gpg).canonicalPath());
+        QCOMPARE(ctx.architectures, QStringList{QStringLiteral("x86_64")});
+        QCOMPARE(ctx.ignorePkgs, QStringList{QStringLiteral("held")});
+    }
+
     void signatureLevelsParseLikePacmanConf()
     {
         // A scratch repo marked SigLevel=Required with no signatures must be refused, not silently trusted.
@@ -349,7 +398,7 @@ class AlpmInstallTest : public QObject
         s.ctx.remoteFileSigLevel = ALPM_SIG_PACKAGE;
         s.ctx.localFileSigLevel = ALPM_SIG_PACKAGE;
         QVERIFY(refreshDatabases(s.ctx).ok);
-        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, {});
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, {QStringLiteral("app")});
         QVERIFY2(!r.ok, "an unsigned package must not install when signatures are required");
         QVERIFY(!s.installed(QStringLiteral("app")));
     }

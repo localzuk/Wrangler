@@ -149,7 +149,9 @@ QString kindOfRef(const QString &ref)
 gboolean onReady(FlatpakTransaction *t, gpointer data)
 {
     auto *st = static_cast<PlanState *>(data);
-    for (GList *l = flatpak_transaction_get_operations(t); l; l = l->next) {
+    // The list and its operations belong to us (transfer full).
+    GList *ops = flatpak_transaction_get_operations(t);
+    for (GList *l = ops; l; l = l->next) {
         auto *op = static_cast<FlatpakTransactionOperation *>(l->data);
         FlatpakOperation o;
         o.ref = str(flatpak_transaction_operation_get_ref(op));
@@ -183,6 +185,7 @@ gboolean onReady(FlatpakTransaction *t, gpointer data)
             }
         }
     }
+    g_list_free_full(ops, g_object_unref);
     return FALSE; // enough to know what would happen; do not commit
 }
 } // namespace

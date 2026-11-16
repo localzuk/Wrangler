@@ -261,6 +261,13 @@ class AurTest : public QObject
                                                      {QStringLiteral("PKGBUILD"), QStringLiteral("y")}}));
         QVERIFY(!QFile::exists(dir.path() + QStringLiteral("/../evil")));
         QCOMPARE(store.load(QStringLiteral("tool2")).keys(), QStringList{QStringLiteral("PKGBUILD")});
+
+        // A save that cannot finish keeps the last approved review whole.
+        QFile blocker(dir.path() + QStringLiteral("/.saving-tool"));
+        QVERIFY(blocker.open(QIODevice::WriteOnly)); // a file where the staging folder would go
+        blocker.close();
+        QVERIFY(!store.save(QStringLiteral("tool"), {{QStringLiteral("PKGBUILD"), QStringLiteral("new")}}));
+        QCOMPARE(store.load(QStringLiteral("tool")).value(QStringLiteral("PKGBUILD")), QStringLiteral("x"));
     }
 };
 

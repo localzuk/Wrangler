@@ -15,6 +15,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <unistd.h>
+
 using namespace Wrangler;
 
 namespace
@@ -511,6 +513,36 @@ class AppImageManagerTest : public QObject
         QCOMPARE(f.readAll(), theirsBytes); // untouched
         QVERIFY(!QFile::exists(mine));
         QCOMPARE(QDir(target).entryList({QStringLiteral("*.AppImage")}, QDir::Files).size(), 2);
+    }
+
+    void aFailedUpdateKeepsTheVersionYouCouldRollBackTo()
+    {
+        if (geteuid() == 0) {
+            QSKIP("root ignores the read-only folder this test relies on");
+        }
+        AppImageManager m(AppImagePaths::sandbox(m_root.path() + QStringLiteral("/failupd")));
+        const QString v1 = makeAppImage(m.paths().library, QStringLiteral("Keep-1.AppImage"), QStringLiteral("Keep"),
+                                        QStringLiteral("1"), "one");
+        const QString d2 = makeAppImage(m.paths().updateDir(), QStringLiteral("Keep-2.part"), QStringLiteral("Keep"),
+                                        QStringLiteral("2"), "two");
+        QVERIFY(
+            m.installUpdate(v1, d2, QStringLiteral("Keep-2.AppImage"), QStringLiteral("a"), 1, QStringLiteral("2")).ok);
+        const QString v2 = m.paths().library + QStringLiteral("/Keep-2.AppImage");
+        const QString prev = m.previousVersion(v2);
+        QVERIFY(!prev.isEmpty());
+
+        // The library cannot be written: the next update must fail without touching what is there.
+        const QString d3 = makeAppImage(m.paths().updateDir(), QStringLiteral("Keep-3.part"), QStringLiteral("Keep"),
+                                        QStringLiteral("3"), "three");
+        const QFile::Permissions was = QFile::permissions(m.paths().library);
+        QVERIFY(QFile::setPermissions(m.paths().library, QFile::ReadOwner | QFile::ExeOwner));
+        const OpResult r =
+            m.installUpdate(v2, d3, QStringLiteral("Keep-3.AppImage"), QStringLiteral("b"), 1, QStringLiteral("3"));
+        QFile::setPermissions(m.paths().library, was);
+        QVERIFY(!r.ok);
+        QVERIFY(QFile::exists(v2));
+        QCOMPARE(m.previousVersion(v2), prev); // the copy to roll back to is still there
+        QVERIFY(QFile::exists(prev));
     }
 
     void aBadDownloadChangesNothing()

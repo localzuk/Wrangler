@@ -3,10 +3,13 @@
 
 #include "helper/AlpmOps.h"
 
+#include "helper/AlpmInternal.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -177,16 +180,33 @@ QStringList runningPackageManagers()
 QStringList holdPackages(const Context &ctx)
 {
     QStringList hold;
+    // pacman-conf applies pacman's own parsing, Include= files and all. The file is read directly as well, so a
+    // missing or failing pacman-conf can only ever add protection, never remove it.
+    QProcess p;
+    p.start(QStringLiteral("pacman-conf"), {QStringLiteral("--config"), ctx.confFile, QStringLiteral("HoldPkg")});
+    if (p.waitForFinished(10000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) {
+        for (const QString &line :
+             QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            // One bare value per line; "HoldPkg = value" if pacman-conf ever prints it that way.
+            const QString v = line.contains(QLatin1Char('=')) ? line.section(QLatin1Char('='), 1) : line;
+            hold << v.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        }
+    } else if (p.state() != QProcess::NotRunning) {
+        p.kill();
+        p.waitForFinished(1000);
+    }
     QFile f(ctx.confFile);
     if (f.open(QIODevice::ReadOnly)) {
+        static const QRegularExpression holdLine(QStringLiteral("^HoldPkg\\s*="));
         while (!f.atEnd()) {
             const QString line = QString::fromUtf8(f.readLine()).trimmed();
-            if (line.startsWith(QLatin1String("HoldPkg"))) {
+            if (holdLine.match(line).hasMatch()) {
                 hold << line.section(QLatin1Char('='), 1)
                             .split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
             }
         }
     }
+    hold.removeDuplicates();
     return hold;
 }
 
@@ -244,9 +264,11 @@ Result removePackages(const Context &ctx, const QStringList &names, bool nosave)
     }
     alpm_list_t *data = nullptr;
     if (alpm_trans_prepare(handle.h, &data) != 0) {
-        const QString detail = depmissingText(data);
-        const QString msg = QStringLiteral("The removal cannot proceed: %1")
-                                .arg(detail.isEmpty() ? str(alpm_strerror(alpm_errno(handle.h))) : detail);
+        const alpm_errno_t err = alpm_errno(handle.h);
+        const QString detail = err == ALPM_ERR_UNSATISFIED_DEPS ? depmissingText(data) : QString();
+        const QString msg =
+            QStringLiteral("The removal cannot proceed: %1").arg(detail.isEmpty() ? str(alpm_strerror(err)) : detail);
+        freeTransData(err, data);
         alpm_trans_release(handle.h);
         return fail(msg);
     }
@@ -268,7 +290,9 @@ Result removePackages(const Context &ctx, const QStringList &names, bool nosave)
 
     note(QStringLiteral("removing %1 package(s)").arg(names.size()));
     if (alpm_trans_commit(handle.h, &data) != 0) {
-        const QString msg = QStringLiteral("The removal failed: %1").arg(str(alpm_strerror(alpm_errno(handle.h))));
+        const alpm_errno_t err = alpm_errno(handle.h);
+        const QString msg = QStringLiteral("The removal failed: %1").arg(str(alpm_strerror(err)));
+        freeTransData(err, data);
         alpm_trans_release(handle.h);
         return fail(msg);
     }

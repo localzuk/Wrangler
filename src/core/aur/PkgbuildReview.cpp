@@ -110,12 +110,14 @@ QList<Finding> scanPkgbuild(const QString &text, const SrcInfo &info)
 {
     QList<Finding> out;
     const QStringList lines = text.split(QLatin1Char('\n'));
-    static QList<QRegularExpression> compiled;
-    if (compiled.isEmpty()) {
+    // Built once, thread-safely: plans for several packages are scanned on worker threads at the same time.
+    static const QList<QRegularExpression> compiled = [] {
+        QList<QRegularExpression> c;
         for (const Rule &r : rules()) {
-            compiled << QRegularExpression(QString::fromLatin1(r.pattern), QRegularExpression::MultilineOption);
+            c << QRegularExpression(QString::fromLatin1(r.pattern), QRegularExpression::MultilineOption);
         }
-    }
+        return c;
+    }();
     for (qsizetype li = 0; li < lines.size(); ++li) {
         const QString &line = lines.at(li);
         if (line.trimmed().startsWith(QLatin1Char('#'))) {
@@ -334,22 +336,42 @@ bool ReviewStore::save(const QString &package, const QMap<QString, QString> &fil
     if (!validName(package)) {
         return false;
     }
+    // Written to a hidden folder next to it first and swapped in only when complete, so a failed save keeps the
+    // last approved recipe instead of leaving half of each. Package names never start with a dot, so the hidden
+    // names cannot clash with a package.
     const QString dir = m_dir + QLatin1Char('/') + package;
-    QDir().mkpath(dir);
-    for (const QString &old : QDir(dir).entryList(QDir::Files | QDir::Hidden)) {
-        QFile::remove(dir + QLatin1Char('/') + old);
+    const QString staging = m_dir + QStringLiteral("/.saving-") + package;
+    const QString retired = m_dir + QStringLiteral("/.old-") + package;
+    QDir(staging).removeRecursively();
+    QDir(retired).removeRecursively();
+    if (!QDir().mkpath(staging)) {
+        return false;
     }
     for (auto it = files.cbegin(); it != files.cend(); ++it) {
         // Only plain file names: nothing in a recipe decides where a file lands.
         if (it.key() != QFileInfo(it.key()).fileName() ||
-            it.key().startsWith(QLatin1Char('.')) && it.key() != QLatin1String(".SRCINFO")) {
+            (it.key().startsWith(QLatin1Char('.')) && it.key() != QLatin1String(".SRCINFO"))) {
             continue;
         }
-        QSaveFile f(dir + QLatin1Char('/') + it.key());
+        QSaveFile f(staging + QLatin1Char('/') + it.key());
         if (!f.open(QIODevice::WriteOnly) || f.write(it.value().toUtf8()) < 0 || !f.commit()) {
+            QDir(staging).removeRecursively();
             return false;
         }
     }
+    const bool hadOld = QFileInfo(dir).isDir();
+    if (hadOld && !QDir().rename(dir, retired)) {
+        QDir(staging).removeRecursively();
+        return false;
+    }
+    if (!QDir().rename(staging, dir)) {
+        if (hadOld) {
+            QDir().rename(retired, dir);
+        }
+        QDir(staging).removeRecursively();
+        return false;
+    }
+    QDir(retired).removeRecursively();
     return true;
 }
 } // namespace Wrangler

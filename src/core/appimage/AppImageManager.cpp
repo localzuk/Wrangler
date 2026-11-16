@@ -1065,31 +1065,49 @@ OpResult AppImageManager::installUpdate(const QString &oldPath, const QString &n
     const QString oldAbs = QFileInfo(oldPath).absoluteFilePath();
     const QString id = idFor(oldAbs);
 
-    // 1. The old version goes aside, replacing any older kept copy.
+    // 1. The old version goes aside. Any older kept copy is only parked until the update has worked, so a failure
+    //    at any step can put everything back as it was.
     QDir().mkpath(m_paths.previousDir());
     const QString prevPath = m_paths.previousDir() + QLatin1Char('/') + QFileInfo(oldAbs).fileName();
+    QString oldPrev;
     {
         QSettings cfg(m_paths.configFile, QSettings::IniFormat);
         cfg.beginGroup(homeConfigGroup(id));
-        const QString oldPrev = cfg.value(QStringLiteral("previous")).toString();
-        if (!oldPrev.isEmpty() && oldPrev != prevPath && QFileInfo::exists(oldPrev)) {
-            discard(oldPrev);
-        }
+        oldPrev = cfg.value(QStringLiteral("previous")).toString();
     }
-    QFile::remove(prevPath);
-    if (!QFile::rename(oldAbs, prevPath)) {
-        if (!QFile::copy(oldAbs, prevPath) || !QFile::remove(oldAbs)) {
-            r.message = QStringLiteral("Could not set the old version aside; nothing was changed");
-            return r;
+    const QString parkedPrev = prevPath + QStringLiteral(".replaced");
+    QFile::remove(parkedPrev);
+    if (QFileInfo::exists(prevPath) && !moveFile(prevPath, parkedPrev)) {
+        r.message = QStringLiteral("Could not make room for the old version; nothing was changed");
+        return r;
+    }
+    auto unparkPrev = [&] {
+        if (QFileInfo::exists(parkedPrev)) {
+            moveFile(parkedPrev, prevPath);
         }
+    };
+    if (!moveFile(oldAbs, prevPath)) {
+        QFile::remove(prevPath); // a partial copy, if any; the original is untouched
+        unparkPrev();
+        r.message = QStringLiteral("Could not set the old version aside; nothing was changed");
+        return r;
     }
     // 2. The new one takes its place in the library.
     const QString newAbs = m_paths.library + QLatin1Char('/') +
                            (newName == QFileInfo(oldAbs).fileName() ? newName : uniqueName(m_paths.library, newName));
-    if (!QFile::rename(newFile, newAbs) && !(QFile::copy(newFile, newAbs) && QFile::remove(newFile))) {
-        QFile::rename(prevPath, oldAbs); // put things back
-        r.message = QStringLiteral("Could not move the new version into place; the old one was restored");
+    if (!moveFile(newFile, newAbs) && !QFileInfo::exists(newAbs)) {
+        // Put things back, across file systems too. If even that fails, say exactly where the old version is.
+        const bool restored = moveFile(prevPath, oldAbs);
+        unparkPrev();
+        r.message = restored ? QStringLiteral("Could not move the new version into place; the old one was restored")
+                             : QStringLiteral("Could not move the new version into place, nor put the old one back: "
+                                              "it is kept at %1")
+                                   .arg(prevPath);
         return r;
+    }
+    QFile::remove(parkedPrev);
+    if (!oldPrev.isEmpty() && oldPrev != prevPath && QFileInfo::exists(oldPrev)) {
+        discard(oldPrev); // only now that the update is in place
     }
     QFile::setPermissions(newAbs, QFile::permissions(newAbs) | executablePerms());
 

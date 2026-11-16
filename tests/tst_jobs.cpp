@@ -108,15 +108,38 @@ class JobsTest : public QObject
         QCOMPARE(again.rowCount(), 0);
     }
 
+    void theLogFileIsTrimmedToWhatIsKept()
+    {
+        QTemporaryDir dir;
+        const QString log = dir.filePath(QStringLiteral("jobs.jsonl"));
+        QFile f(log);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        for (int i = 1; i <= 250; ++i) {
+            f.write(QStringLiteral("{\"id\":%1,\"title\":\"job %1\",\"state\":2}\n").arg(i).toUtf8());
+        }
+        f.close();
+        JobQueue q;
+        q.setLogFile(log);
+        QCOMPARE(q.rowCount(), 200);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QList<QByteArray> lines = f.readAll().split('\n');
+        f.close();
+        QCOMPARE(lines.size() - 1, 200); // the trailing newline leaves one empty piece
+        QVERIFY(lines.first().contains("\"job 51\""));
+    }
+
     void aQueuedJobCanBeCancelledAndNeverStarts()
     {
         JobQueue q;
+        QSignalSpy finished(&q, &JobQueue::jobFinished);
         bool started2 = false;
         ManualJob *first = nullptr;
         q.enqueue(QStringLiteral("one"), Source::Native, [&] { return first = new ManualJob; });
         const int second = q.enqueue(QStringLiteral("two"), Source::Native, [&] { return new ManualJob(&started2); });
         q.cancel(second);
         QCOMPARE(q.stateOf(second), JobQueue::Cancelled);
+        QCOMPARE(finished.count(), 1); // listeners hear that it ended
+        QCOMPARE(finished.first().at(0).toInt(), second);
         first->done(true);
         QTRY_COMPARE(q.activeCount(), 0);
         QVERIFY(!started2);

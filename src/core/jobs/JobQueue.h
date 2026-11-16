@@ -90,6 +90,7 @@ class JobQueue : public QAbstractListModel
     void start(int row);
     void finishRecord(int id, bool ok);
     void persist(const Record &r) const;
+    static QByteArray recordLine(const Record &r);
     void changed(int row, const QList<int> &roles = {});
 
     QList<Record> m_records;
