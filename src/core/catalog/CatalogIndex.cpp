@@ -4,7 +4,6 @@
 #include "catalog/CatalogIndex.h"
 
 #include <QDir>
-#include <QUrl>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -12,6 +11,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUrl>
 #include <QUuid>
 
 #include <AppStreamQt/bundle.h>
@@ -380,11 +380,13 @@ QList<CatalogEntry> CatalogIndex::inCategory(const QStringList &raw, const QStri
     }
     const QString f = filter.trimmed();
     QSqlQuery q(db.get());
-    q.prepare(QStringLiteral("SELECT %1 FROM entry WHERE ((1 << source) & ?) != 0 AND ")
-                  .arg(QString::fromLatin1(Columns)) +
-              categoryClause(raw.size(), invert) +
-              (f.isEmpty() ? QString() : QStringLiteral(" AND (instr(lower(name), lower(?)) > 0 OR instr(lower(keywords), lower(?)) > 0)")) +
-              QStringLiteral(" ORDER BY lower(name), source LIMIT ?"));
+    q.prepare(
+        QStringLiteral("SELECT %1 FROM entry WHERE ((1 << source) & ?) != 0 AND ").arg(QString::fromLatin1(Columns)) +
+        categoryClause(raw.size(), invert) +
+        (f.isEmpty()
+             ? QString()
+             : QStringLiteral(" AND (instr(lower(name), lower(?)) > 0 OR instr(lower(keywords), lower(?)) > 0)")) +
+        QStringLiteral(" ORDER BY lower(name), source LIMIT ?"));
     q.addBindValue(sourceMask);
     for (const QString &c : raw) {
         q.addBindValue(QString(QLatin1Char(';') + c + QLatin1Char(';')));

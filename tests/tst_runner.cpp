@@ -29,17 +29,18 @@ class RunnerTest : public QObject
     QTemporaryDir dir;
     QString path() const { return dir.filePath(QStringLiteral("catalog.sqlite")); }
 
-private Q_SLOTS:
+  private Q_SLOTS:
     void initTestCase()
     {
         CatalogIndex::BuildOptions o;
         o.readPacman = false;
         o.readAppStream = false;
-        o.extra = {entry(Source::Native, "krita", "Krita", "Edit and paint images", "org.kde.krita"),
-                   entry(Source::Flatpak, "app/org.kde.krita/x86_64/stable", "Krita", "Digital painting", "org.kde.krita"),
-                   entry(Source::Snap, "krita", "Krita", "Digital painting"),
-                   entry(Source::Aur, "krita-git", "krita-git", "Krita from git"),
-                   entry(Source::Native, "kate", "Kate", "Text editor", "org.kde.kate")};
+        o.extra = {
+            entry(Source::Native, "krita", "Krita", "Edit and paint images", "org.kde.krita"),
+            entry(Source::Flatpak, "app/org.kde.krita/x86_64/stable", "Krita", "Digital painting", "org.kde.krita"),
+            entry(Source::Snap, "krita", "Krita", "Digital painting"),
+            entry(Source::Aur, "krita-git", "krita-git", "Krita from git"),
+            entry(Source::Native, "kate", "Kate", "Text editor", "org.kde.kate")};
         QVERIFY(CatalogIndex::rebuild(path(), o));
     }
     void oneHitPerAppListingItsSources()

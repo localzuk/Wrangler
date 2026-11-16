@@ -15,7 +15,7 @@
 class TranslationTest : public QObject
 {
     Q_OBJECT
-private Q_SLOTS:
+  private Q_SLOTS:
     void coreStringsAreTranslatedThroughKI18n()
     {
         if (QStandardPaths::findExecutable(QStringLiteral("msgfmt")).isEmpty()) {
@@ -31,8 +31,9 @@ private Q_SLOTS:
                 "msgid \"Removed %1\"\nmsgstr \"Entfernt %1\"\n\n"
                 "msgid \"Never translated\"\nmsgstr \"\"\n");
         f.close();
-        QCOMPARE(QProcess::execute(QStringLiteral("msgfmt"),
-                                   {QStringLiteral("-o"), dir.filePath(QStringLiteral("locale/xx/LC_MESSAGES/wrangler.mo")), po}),
+        QCOMPARE(QProcess::execute(
+                     QStringLiteral("msgfmt"),
+                     {QStringLiteral("-o"), dir.filePath(QStringLiteral("locale/xx/LC_MESSAGES/wrangler.mo")), po}),
                  0);
         qputenv("XDG_DATA_DIRS", dir.path().toUtf8());
         QStandardPaths::setTestModeEnabled(false);

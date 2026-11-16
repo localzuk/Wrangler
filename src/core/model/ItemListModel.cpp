@@ -3,8 +3,8 @@
 
 #include "model/ItemListModel.h"
 
-#include "categorise/Categoriser.h"
 #include "backends/flatpak/FlatpakPermissions.h"
+#include "categorise/Categoriser.h"
 #include "graph/AppEntities.h"
 
 #include <QMap>

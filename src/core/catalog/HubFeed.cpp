@@ -15,8 +15,9 @@ namespace Wrangler
 {
 QString hubIconUrl(const QString &relativePath)
 {
-    if (relativePath.isEmpty() || relativePath.startsWith(QLatin1Char('/')) || relativePath.contains(QLatin1String("..")) ||
-        relativePath.contains(QLatin1Char('\\')) || relativePath.contains(QLatin1Char(':')) ||
+    if (relativePath.isEmpty() || relativePath.startsWith(QLatin1Char('/')) ||
+        relativePath.contains(QLatin1String("..")) || relativePath.contains(QLatin1Char('\\')) ||
+        relativePath.contains(QLatin1Char(':')) ||
         !(relativePath.endsWith(QLatin1String(".png"), Qt::CaseInsensitive) ||
           relativePath.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive))) {
         return {};

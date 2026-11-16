@@ -26,8 +26,10 @@
 #include <KCrash>
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
-#include "CoreTranslator.h"
 #include <KNotification>
+
+// After the KF headers: it includes KLocalizedString, which must not come before KAboutData here.
+#include "CoreTranslator.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -64,7 +66,8 @@ int main(int argc, char *argv[])
     about.setHomepage(u"https://github.com/localzuk/Wrangler"_s);
     about.setDesktopFileName(u"net.tonyayre.wrangler"_s);
     KAboutData::setApplicationData(about);
-    QGuiApplication::setWindowIcon(QIcon::fromTheme(u"net.tonyayre.wrangler"_s, QIcon::fromTheme(u"system-software-install"_s)));
+    QGuiApplication::setWindowIcon(
+        QIcon::fromTheme(u"net.tonyayre.wrangler"_s, QIcon::fromTheme(u"system-software-install"_s)));
     KCrash::initialize();
 
     QQmlApplicationEngine engine;
@@ -79,11 +82,13 @@ int main(int argc, char *argv[])
     QCommandLineOption shotOpt(u"screenshot"_s, i18n("Save a screenshot of the window after loading, then exit."),
                                u"file"_s);
     parser.addOption(shotOpt);
-    QCommandLineOption pageOpt(
-        u"page"_s, i18n("Start on a page: overview, installed, map, category:<key>, or detail:/deps:/why: followed by an item name."),
-        u"page"_s);
+    QCommandLineOption pageOpt(u"page"_s,
+                               i18n("Start on a page: overview, installed, map, category:<key>, or detail:/deps:/why: "
+                                    "followed by an item name."),
+                               u"page"_s);
     parser.addOption(pageOpt);
-    QCommandLineOption sizeOpt(u"window-size"_s, i18n("Open the window at this size, for example 1280x800 (useful with --screenshot)."),
+    QCommandLineOption sizeOpt(u"window-size"_s,
+                               i18n("Open the window at this size, for example 1280x800 (useful with --screenshot)."),
                                u"WxH"_s);
     parser.addOption(sizeOpt);
     QCommandLineOption sandboxOpt(u"sandbox"_s,
@@ -110,8 +115,8 @@ int main(int argc, char *argv[])
     parser.process(app);
 
     Wrangler::AppImagePaths appPaths = parser.isSet(sandboxOpt)
-                                                 ? Wrangler::AppImagePaths::sandbox(parser.value(sandboxOpt))
-                                                 : Wrangler::AppImagePaths::forHome();
+                                           ? Wrangler::AppImagePaths::sandbox(parser.value(sandboxOpt))
+                                           : Wrangler::AppImagePaths::forHome();
     appPaths.applyConfig(); // the library folder the user chose, if any
     QString overridesFile = parser.value(ovOpt);
     if (overridesFile.isEmpty() && parser.isSet(sandboxOpt)) {

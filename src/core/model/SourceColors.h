@@ -18,9 +18,18 @@ inline QColor sourceColor(int source)
                                QColor(0xc0, 0x28, 0x3a), QColor(0x1e, 0x7e, 0x46)};
     return (source >= 0 && source < 5) ? c[source] : QColor(0x5f, 0x6b, 0x6d);
 }
-inline QColor statusAddedColor() { return QColor(0x1e, 0x7e, 0x46); }
-inline QColor statusUpgradedColor() { return QColor(0x1c, 0x6e, 0xa4); }
-inline QColor statusRemovedColor() { return QColor(0xc0, 0x28, 0x3a); }
+inline QColor statusAddedColor()
+{
+    return QColor(0x1e, 0x7e, 0x46);
+}
+inline QColor statusUpgradedColor()
+{
+    return QColor(0x1c, 0x6e, 0xa4);
+}
+inline QColor statusRemovedColor()
+{
+    return QColor(0xc0, 0x28, 0x3a);
+}
 
 inline double relativeLuminance(const QColor &c)
 {

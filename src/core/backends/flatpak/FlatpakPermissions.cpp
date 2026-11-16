@@ -42,7 +42,8 @@ bool available(const QStringList &extraPluginDirs)
     }
     QStringList dirs = extraPluginDirs;
     for (const QString &base : QCoreApplication::libraryPaths()) {
-        dirs << base + QStringLiteral("/plasma/kcms/systemsettings") << base + QStringLiteral("/plasma/kcms/systemsettings_qwidgets");
+        dirs << base + QStringLiteral("/plasma/kcms/systemsettings")
+             << base + QStringLiteral("/plasma/kcms/systemsettings_qwidgets");
     }
     dirs << QLibraryInfo::path(QLibraryInfo::PluginsPath) + QStringLiteral("/plasma/kcms/systemsettings");
     for (const QString &d : std::as_const(dirs)) {

@@ -21,7 +21,7 @@ class IconSourceTest : public QObject
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write("x");
     }
-private Q_SLOTS:
+  private Q_SLOTS:
     void desktopValues()
     {
         QTemporaryDir d;
@@ -41,7 +41,8 @@ private Q_SLOTS:
         touch(base + QStringLiteral("48x48/apps/app.png"));
         touch(base + QStringLiteral("128x128/apps/app.png"));
         touch(base + QStringLiteral("1024x1024/apps/app.png")); // too big to be worth loading
-        QVERIFY(IconSource::findInThemeRoots({d.path()}, QStringLiteral("app")).endsWith(QStringLiteral("128x128/apps/app.png")));
+        QVERIFY(IconSource::findInThemeRoots({d.path()}, QStringLiteral("app"))
+                    .endsWith(QStringLiteral("128x128/apps/app.png")));
         touch(base + QStringLiteral("scalable/apps/app.svg"));
         QVERIFY(IconSource::findInThemeRoots({d.path()}, QStringLiteral("app")).endsWith(QStringLiteral("app.svg")));
         QVERIFY(IconSource::findInThemeRoots({d.path()}, QStringLiteral("other")).isEmpty());
@@ -51,7 +52,8 @@ private Q_SLOTS:
     {
         QTemporaryDir d;
         touch(d.path() + QStringLiteral("/files/share/icons/hicolor/256x256/apps/org.x.App.png"));
-        QVERIFY(IconSource::forFlatpak(d.path(), QStringLiteral("org.x.App")).endsWith(QStringLiteral("org.x.App.png")));
+        QVERIFY(
+            IconSource::forFlatpak(d.path(), QStringLiteral("org.x.App")).endsWith(QStringLiteral("org.x.App.png")));
         QVERIFY(IconSource::forFlatpak(d.path(), QStringLiteral("org.y.Other")).isEmpty());
         QVERIFY(IconSource::forFlatpak(QString(), QStringLiteral("org.x.App")).isEmpty());
     }
@@ -59,9 +61,11 @@ private Q_SLOTS:
     {
         QTemporaryDir d;
         touch(d.filePath(QStringLiteral("icon.svg")));
-        QVERIFY(IconSource::forSnap(QStringLiteral("nosuchsnap"), d.filePath(QStringLiteral("icon.svg")), QString()).endsWith(QStringLiteral("icon.svg")));
+        QVERIFY(IconSource::forSnap(QStringLiteral("nosuchsnap"), d.filePath(QStringLiteral("icon.svg")), QString())
+                    .endsWith(QStringLiteral("icon.svg")));
         // Nothing known: falls through to the desktop entry's name, or nothing at all.
-        QCOMPARE(IconSource::forSnap(QStringLiteral("nosuchsnap"), QStringLiteral("/v2/icons/x/icon"), QStringLiteral("themename")),
+        QCOMPARE(IconSource::forSnap(QStringLiteral("nosuchsnap"), QStringLiteral("/v2/icons/x/icon"),
+                                     QStringLiteral("themename")),
                  QStringLiteral("themename"));
         QVERIFY(IconSource::forSnap(QStringLiteral("nosuchsnap"), QString(), QString()).isEmpty());
     }
