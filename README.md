@@ -28,11 +28,11 @@ Wrangler is a KDE Plasma (Kirigami) software manager for CachyOS and Arch. It br
 - **Dependency graph.** A readable graph for any item, with what it needs and what needs it. Keyboard accessible.
 - **Disk map.** A treemap or sunburst of where the space goes, by source and category. Click into a category; the title-bar back arrow takes you back out.
 - **Removal previews.** Drawn as a graph (red is what would go), with "remove only this", "with exclusive dependencies" and "also its configuration".
-- **Cleanup.** Orphans, unused Flatpak runtimes and Snap bases, old Snap revisions, the pacman cache, and broken AppImage launchers.
+- **Cleanup.** Orphans, unused Flatpak runtimes and Snap bases, old Snap revisions, the pacman cache, and broken AppImage launchers. A launcher whose folder is missing (an unplugged drive, say) is not called broken, and "Fix all" only touches launchers Wrangler made.
 - **Browse and search.** One card per app with every way to get it. Explore by category, or search across all sources. Each option shows what an install would add, the download and disk size, and the sandbox situation, computed by the package manager's own resolver.
 - **Updates and history.** One combined view. Pacman is always a full system upgrade (no partial upgrades), with a check of the distribution's news first. History merges `pacman.log`, `flatpak history` and Snap changes. An optional tray icon shows the update count.
-- **AppImage manager.** Import, put in the application menu, desktop shortcuts, autostart, launch arguments, updates with rollback, and removal with a related-settings review. Choose where your AppImages live, and Wrangler offers to move the existing ones.
-- **AUR (optional, off by default).** Search, package info, the recipe shown for review (with a diff since you last read it and flagged risky patterns), then the build runs through `paru` or `yay` in an embedded Konsole.
+- **AppImage manager.** Import, put in the application menu, desktop shortcuts, autostart, launch arguments, updates with rollback, and removal with a related-settings review. Choose where your AppImages live, and Wrangler offers to move the existing ones. Two AppImages with the same name each keep their own launchers, icons and settings.
+- **AUR (optional, off by default).** Search, package info, the recipe shown for review (the PKGBUILD, its install scripts and the files it uses from the package's repository, with a diff since you last read it and flagged risky patterns), then the build runs through `paru` or `yay` in an embedded Konsole.
 - **KRunner.** Type an app's name in KRunner and open its install options in Wrangler.
 - **App icons** from each source, including AppImageHub's own icons.
 
@@ -43,10 +43,12 @@ Wrangler also tolerates a messy, uncategorised system: it never insists on tidyi
 Wrangler is designed around not surprising you:
 
 - **Previews come from the real package manager.** Native plans are libalpm's own resolution, Flatpak plans come from the transaction's operation list, and Snap plans come from snapd. Nothing is guessed.
-- **The root helper re-checks.** Changes to pacman go through a small KAuth/polkit helper, which recomputes the plan and refuses to proceed if it differs from what you approved.
+- **The root helper re-checks.** Changes to pacman go through a small KAuth/polkit helper, which recomputes the plan and refuses to proceed if it differs from what you approved, or if there is no approved list at all. It reads `pacman.conf` through `pacman-conf`, so `Include=` files, mirrors, signature levels and `HoldPkg` are honoured exactly as pacman honours them.
 - **No partial upgrades.** Installing from pacman always means a full system upgrade in the same transaction.
-- **AUR is review-first.** It is opt-in, you must tick that you have read the recipe, and the build runs as you in a terminal, never as root. Wrangler never runs `makepkg` or the helper behind your back.
+- **AUR is review-first.** It is opt-in, you must tick that you have read the recipe, and the build runs as you in a terminal, never as root. Wrangler never runs `makepkg` or the helper behind your back. It does not trust `.SRCINFO` alone (an install script the PKGBUILD names but `.SRCINFO` hides is shown and flagged), and just before the terminal opens it fetches every reviewed file again: if anything changed, nothing is built. `paru`/`yay` still clone the recipe themselves a moment later and show their own review.
 - **Community AppImages are unverified and never run by Wrangler.** The AppImageHub catalogue is opt-in and says so. Reading an AppImage's metadata never executes it.
+- **Downloads are checked before they replace anything.** AppImage updates and catalogue installs must arrive whole, at the size the release states, and match the checksum it publishes where there is one (GitHub's SHA-256 asset digest, or the SHA-1 in a `.zsync` file). Otherwise the installed version is left alone.
+- **Cancel means what it says.** Flatpak, Snap and download jobs stop when cancelled (snapd undoes what it can). A pacman change that is already running as root cannot be stopped safely, so Wrangler says so and reports how it really ended. An AUR build is stopped by closing its terminal.
 - **Dry run.** `--dry-run` makes every removal, install and cleanup only record the commands it would run.
 - **Sandbox.** `--sandbox DIR` keeps everything Wrangler writes (library, launchers, icons, settings, caches) under `DIR`, so you can try it without touching your home folder.
 

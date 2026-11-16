@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: wrangler\n"
 "Report-Msgid-Bugs-To: https://github.com/localzuk/Wrangler/issues\n"
-"POT-Creation-Date: 2026-11-15 18:58+0100\n"
+"POT-Creation-Date: 2026-11-16 14:56+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -45,37 +45,43 @@ msgid ""
 "why: followed by an item name."
 msgstr ""
 
-#: src/app/main.cpp:87
+#: src/app/main.cpp:86
+msgid ""
+"Open the window at this size, for example 1280x800 (useful with --"
+"screenshot)."
+msgstr ""
+
+#: src/app/main.cpp:90
 msgid ""
 "Keep everything Wrangler writes (library, launchers, icons, settings) under "
 "this folder instead of your home. For testing."
 msgstr ""
 
-#: src/app/main.cpp:92
+#: src/app/main.cpp:95
 msgid ""
 "Never change the system: removals and cleanups only log the commands they "
 "would run."
 msgstr ""
 
-#: src/app/main.cpp:94
+#: src/app/main.cpp:97
 msgid "Search the catalogue, print the matching apps and exit."
 msgstr ""
 
-#: src/app/main.cpp:97
+#: src/app/main.cpp:100
 msgid "Do not ask the Snap store about search terms."
 msgstr ""
 
-#: src/app/main.cpp:100
+#: src/app/main.cpp:103
 msgid ""
 "Run with an update counter in the system tray and no window until you open "
 "it."
 msgstr ""
 
-#: src/app/main.cpp:102
+#: src/app/main.cpp:105
 msgid "Offer to run or import this AppImage."
 msgstr ""
 
-#: src/app/main.cpp:105
+#: src/app/main.cpp:108
 msgid "Where manual categories are stored (default: ~/.config/wranglerrc)."
 msgstr ""
 
@@ -103,8 +109,8 @@ msgstr ""
 msgid "System history"
 msgstr ""
 
-#: src/app/qml/ActivityPage.qml:92 src/app/qml/AppImagesPage.qml:112
-#: src/app/qml/AppImagesPage.qml:320 src/app/qml/Main.qml:135
+#: src/app/qml/ActivityPage.qml:92 src/app/qml/AppImagesPage.qml:119
+#: src/app/qml/AppImagesPage.qml:333 src/app/qml/Main.qml:135
 #: src/app/qml/RemovalDialog.qml:66
 msgid "Cancel"
 msgstr ""
@@ -183,111 +189,111 @@ msgstr ""
 msgid "No changes match"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:57
+#: src/app/qml/AppImageCard.qml:58
 msgid "Menu"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:58
+#: src/app/qml/AppImageCard.qml:59
 msgid "Shortcut"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:59
+#: src/app/qml/AppImageCard.qml:60
 msgid "Autostart"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:65
+#: src/app/qml/AppImageCard.qml:66
 msgid "Not executable, so it will not start"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:72
+#: src/app/qml/AppImageCard.qml:73
 msgid "Hide the options"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:72
+#: src/app/qml/AppImageCard.qml:73
 msgid "Show the options"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:94
+#: src/app/qml/AppImageCard.qml:97
 msgid "Application menu:"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:95
+#: src/app/qml/AppImageCard.qml:98
 msgid "Show in the menu"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:100
+#: src/app/qml/AppImageCard.qml:103
 msgid "Desktop:"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:101
+#: src/app/qml/AppImageCard.qml:104
 msgid "Desktop shortcut"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:106
+#: src/app/qml/AppImageCard.qml:109
 msgid "Login:"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:107
+#: src/app/qml/AppImageCard.qml:110
 msgid "Start when I log in"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:113
+#: src/app/qml/AppImageCard.qml:116
 msgid "Launch arguments:"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:116
+#: src/app/qml/AppImageCard.qml:119
 msgid "e.g. --no-sandbox"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:120
+#: src/app/qml/AppImageCard.qml:123
 msgid "Environment:"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:124
+#: src/app/qml/AppImageCard.qml:127
 msgid "One KEY=VALUE per line"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:128
+#: src/app/qml/AppImageCard.qml:131
 msgid "Run in Firejail (if installed)"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:133
+#: src/app/qml/AppImageCard.qml:136
 msgid "Save launch options"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:138
+#: src/app/qml/AppImageCard.qml:141
 msgid "Run"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:152
+#: src/app/qml/AppImageCard.qml:155
 msgid "Check for updates"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:156 src/core/appimage/AppImageUpdater.cpp:76
+#: src/app/qml/AppImageCard.qml:159 src/core/appimage/AppImageUpdater.cpp:142
 msgid "This AppImage does not say where its updates come from."
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:162
+#: src/app/qml/AppImageCard.qml:165
 msgid "Update to %1"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:168
+#: src/app/qml/AppImageCard.qml:171
 msgid "Roll back"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:178
+#: src/app/qml/AppImageCard.qml:181
 msgid "Downloading… %1 of %2"
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:181
+#: src/app/qml/AppImageCard.qml:184
 msgid "%1 is available. %2."
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:181
+#: src/app/qml/AppImageCard.qml:184
 msgid "Up to date. %1."
 msgstr ""
 
-#: src/app/qml/AppImageCard.qml:197 src/app/qml/DetailInfoTab.qml:143
+#: src/app/qml/AppImageCard.qml:200 src/app/qml/DetailInfoTab.qml:143
 msgid "Remove…"
 msgstr ""
 
@@ -295,55 +301,55 @@ msgstr ""
 msgid "AppImages"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:35
+#: src/app/qml/AppImagesPage.qml:36
 msgid "Import…"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:40
+#: src/app/qml/AppImagesPage.qml:41
 msgid "Keep originals"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:47
+#: src/app/qml/AppImagesPage.qml:48
 msgid "Check health"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:52 src/app/qml/CleanupPage.qml:40
+#: src/app/qml/AppImagesPage.qml:53 src/app/qml/CleanupPage.qml:40
 msgid "Rescan"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:62
+#: src/app/qml/AppImagesPage.qml:63
 msgid "Import AppImages"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:64
+#: src/app/qml/AppImagesPage.qml:65
 msgid "AppImages (*.AppImage *.appimage)"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:64
+#: src/app/qml/AppImagesPage.qml:65
 msgid "All files (*)"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:70
+#: src/app/qml/AppImagesPage.qml:71
 msgid "Choose where your AppImages live"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:86
+#: src/app/qml/AppImagesPage.qml:87
 msgid "Moving %1 of %2: %3"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:96
+#: src/app/qml/AppImagesPage.qml:103
 msgid "Move your existing AppImages?"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:102
+#: src/app/qml/AppImagesPage.qml:109
 msgid "Move them"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:107
+#: src/app/qml/AppImagesPage.qml:114
 msgid "Leave them where they are"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:122
+#: src/app/qml/AppImagesPage.qml:129
 msgid ""
 "Your new AppImage folder will be %2.\n"
 "\n"
@@ -355,112 +361,118 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/qml/AppImagesPage.qml:131
+#: src/app/qml/AppImagesPage.qml:138
 msgid ""
 "Menu entries, shortcuts, autostart and kept previous versions are updated to "
 "follow them. If you leave them, they keep working where they are, and show "
 "up here as AppImages outside your library so you can move them later."
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:137
+#: src/app/qml/AppImagesPage.qml:144
 msgid ""
 "The new folder is on a different drive, so each file is copied first and the "
 "original is only removed once the copy is complete. This can take a while."
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:143
+#: src/app/qml/AppImagesPage.qml:150
 msgid ""
 "These names already exist in the new folder and will not be overwritten; the "
 "moved copies get a new name: %1"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:175
+#: src/app/qml/AppImagesPage.qml:182
 msgid ""
 "Library: %1. Drop AppImage files anywhere on this page to import them. "
 "Importing moves the file into the library and makes it executable; nothing "
 "is ever run to read it."
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:178
+#: src/app/qml/AppImagesPage.qml:185
 msgid "Change folder…"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:205
+#: src/app/qml/AppImagesPage.qml:212
 msgid "%1 problem found"
 msgid_plural "%1 problems found"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/qml/AppImagesPage.qml:206
+#: src/app/qml/AppImagesPage.qml:214
 msgid "Fix all"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:215
+#: src/app/qml/AppImagesPage.qml:218
+msgid ""
+"Fixes what Wrangler created. Launchers made by other programs are only "
+"removed with their own Fix button."
+msgstr ""
+
+#: src/app/qml/AppImagesPage.qml:228
 msgid "(not created by Wrangler)"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:217
+#: src/app/qml/AppImagesPage.qml:230
 msgid "Remove launcher"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:217
+#: src/app/qml/AppImagesPage.qml:230
 msgid "Make executable"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:230
+#: src/app/qml/AppImagesPage.qml:243
 msgid "%1 AppImage found outside your library"
 msgid_plural "%1 AppImages found outside your library"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/qml/AppImagesPage.qml:245
+#: src/app/qml/AppImagesPage.qml:258
 msgid "%1 — identical to %2"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:254
+#: src/app/qml/AppImagesPage.qml:267
 msgid "Move to library"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:260 src/app/qml/Main.qml:130
+#: src/app/qml/AppImagesPage.qml:273 src/app/qml/Main.qml:130
 msgid "Import and add to menu"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:266
+#: src/app/qml/AppImagesPage.qml:279
 msgid "Delete this copy"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:276
+#: src/app/qml/AppImagesPage.qml:289
 msgid "In your library (%1)"
 msgid_plural "In your library (%1)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/app/qml/AppImagesPage.qml:281
+#: src/app/qml/AppImagesPage.qml:294
 msgid "No AppImages in your library yet"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:282
+#: src/app/qml/AppImagesPage.qml:295
 msgid "Import one with the button above, or drop files on this page."
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:303
+#: src/app/qml/AppImagesPage.qml:316
 msgid "Remove this AppImage?"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:312 src/app/qml/RemovalDialog.qml:55
+#: src/app/qml/AppImagesPage.qml:325 src/app/qml/RemovalDialog.qml:55
 #: src/core/model/RemovalController.cpp:236
 msgid "Remove"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:331
+#: src/app/qml/AppImagesPage.qml:344
 msgid "These go to the trash, so you can restore them:"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:331
+#: src/app/qml/AppImagesPage.qml:344
 msgid "These are deleted:"
 msgstr ""
 
-#: src/app/qml/AppImagesPage.qml:347
+#: src/app/qml/AppImagesPage.qml:360
 msgid ""
 "These folders look like this app's settings. They are kept unless you tick "
 "them:"
@@ -654,11 +666,11 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
-#: src/app/qml/DependenciesTab.qml:72 src/app/qml/SourceChooserDialog.qml:311
+#: src/app/qml/DependenciesTab.qml:72 src/app/qml/SourceChooserDialog.qml:330
 msgid "Graph"
 msgstr ""
 
-#: src/app/qml/DependenciesTab.qml:72 src/app/qml/SourceChooserDialog.qml:311
+#: src/app/qml/DependenciesTab.qml:72 src/app/qml/SourceChooserDialog.qml:330
 msgid "List"
 msgstr ""
 
@@ -1482,15 +1494,19 @@ msgstr ""
 msgid "The install script"
 msgstr ""
 
-#: src/app/qml/SourceChooserDialog.qml:310
+#: src/app/qml/SourceChooserDialog.qml:316
+msgid "The file %1 from the package repository"
+msgstr ""
+
+#: src/app/qml/SourceChooserDialog.qml:329
 msgid "What gets added"
 msgstr ""
 
-#: src/app/qml/SourceChooserDialog.qml:323
+#: src/app/qml/SourceChooserDialog.qml:342
 msgid "Green: new. Blue: upgraded. Grey: already installed and needed."
 msgstr ""
 
-#: src/app/qml/SourceChooserDialog.qml:335
+#: src/app/qml/SourceChooserDialog.qml:354
 msgid "Equivalent command"
 msgstr ""
 
@@ -1597,7 +1613,7 @@ msgid ""
 msgstr ""
 
 #: src/app/qml/UpdatesPage.qml:257 src/core/catalog/CatalogService.cpp:100
-#: src/core/model/InstallController.cpp:649
+#: src/core/model/InstallController.cpp:776
 msgid "flagged out of date"
 msgstr ""
 
@@ -1712,422 +1728,489 @@ msgid_plural "%1 updates are waiting."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/core/appimage/AppImageController.cpp:196
+#: src/core/appimage/AppImageController.cpp:190
 msgid "Imported into %1"
 msgstr ""
 
-#: src/core/appimage/AppImageController.cpp:200
+#: src/core/appimage/AppImageController.cpp:194
 msgid "An identical copy is already in your library"
 msgstr ""
 
-#: src/core/appimage/AppImageController.cpp:222
+#: src/core/appimage/AppImageController.cpp:216
 msgid "Imported and added to the application menu"
 msgstr ""
 
-#: src/core/appimage/AppImageController.cpp:354
+#: src/core/appimage/AppImageController.cpp:374
+msgid "That problem is no longer there"
+msgstr ""
+
+#: src/core/appimage/AppImageController.cpp:407
 msgid "Fixed %1 problems"
 msgstr ""
 
-#: src/core/appimage/AppImageController.cpp:354
+#: src/core/appimage/AppImageController.cpp:407
 msgid "Some problems could not be fixed"
 msgstr ""
 
-#: src/core/appimage/AppImageController.cpp:376
+#: src/core/appimage/AppImageController.cpp:429
 msgid "Check for updates first"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:77
+#: src/core/appimage/AppImageUpdater.cpp:73
+msgid "The download is incomplete (%1 of %2 bytes); nothing was changed"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:82
+#: src/core/appimage/AppImageUpdater.cpp:88
+msgid "The download could not be read back to check it; nothing was changed"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:94
+msgid ""
+"The download does not match the checksum the release publishes (SHA-256); "
+"nothing was changed"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:98
+msgid ""
+"The download does not match the checksum in its .zsync file (SHA-1); nothing "
+"was changed"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:143
 msgid "Unsupported update information: %1"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:86
-#: src/core/appimage/AppImageUpdater.cpp:100
-#: src/core/appimage/HubInstallJob.cpp:85 src/core/aur/AurRpc.cpp:47
+#: src/core/appimage/AppImageUpdater.cpp:152
+#: src/core/appimage/AppImageUpdater.cpp:166
+#: src/core/appimage/HubInstallJob.cpp:87 src/core/aur/AurRpc.cpp:59
 msgid "Refusing to contact %1"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:112
-#: src/core/appimage/HubInstallJob.cpp:99
+#: src/core/appimage/AppImageUpdater.cpp:206
+#: src/core/appimage/HubInstallJob.cpp:101
 msgid "Could not reach the release server: %1"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:137
+#: src/core/appimage/AppImageUpdater.cpp:235
 msgid "The latest release has no file matching %1"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:148
+#: src/core/appimage/AppImageUpdater.cpp:246
 msgid "Compared with the version Wrangler installed last time"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:154
+#: src/core/appimage/AppImageUpdater.cpp:252
 msgid "Compared with the file on disk (name and size)"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:163
+#: src/core/appimage/AppImageUpdater.cpp:262
 msgid "Could not reach the update server: %1"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:175
+#: src/core/appimage/AppImageUpdater.cpp:275
+msgid "Compared by file size (from its .zsync file)"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:275
 msgid "Compared by file size"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:187
+#: src/core/appimage/AppImageUpdater.cpp:287
 msgid "An update for this app is already running"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:194
-#: src/core/appimage/HubInstallJob.cpp:124
+#: src/core/appimage/AppImageUpdater.cpp:294
+#: src/core/appimage/HubInstallJob.cpp:130
 msgid "Refusing to download from this address"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:203
-#: src/core/appimage/HubInstallJob.cpp:130
+#: src/core/appimage/AppImageUpdater.cpp:303
+#: src/core/appimage/HubInstallJob.cpp:136
 msgid "Could not write to %1"
 msgstr ""
 
-#: src/core/appimage/AppImageUpdater.cpp:224
-#: src/core/appimage/HubInstallJob.cpp:152
+#: src/core/appimage/AppImageUpdater.cpp:335
+msgid "The download could not be saved in %1; nothing was changed"
+msgstr ""
+
+#: src/core/appimage/AppImageUpdater.cpp:338
+#: src/core/appimage/HubInstallJob.cpp:163
 msgid "The download failed: %1"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:78
+#: src/core/appimage/HubInstallJob.cpp:80
 msgid "%1 does not list a GitHub project Wrangler can download from"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:81
+#: src/core/appimage/HubInstallJob.cpp:83
 msgid ""
 "Community catalogue entry (unverified): nobody has checked %1. Wrangler will "
 "download it but never run it."
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:88
+#: src/core/appimage/HubInstallJob.cpp:90
 msgid "looking up the latest release of %1"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:95
-#: src/core/appimage/HubInstallJob.cpp:152 src/core/jobs/JobQueue.cpp:33
-#: src/core/jobs/JobQueue.cpp:214 src/core/jobs/KAuthJob.cpp:66
+#: src/core/appimage/HubInstallJob.cpp:97
+#: src/core/appimage/HubInstallJob.cpp:160 src/core/aur/AurInstall.cpp:70
+#: src/core/backends/flatpak/FlatpakOps.cpp:347
+#: src/core/backends/flatpak/FlatpakOps.cpp:455
+#: src/core/backends/flatpak/FlatpakOps.cpp:513
+#: src/core/backends/snap/SnapOps.cpp:71 src/core/backends/snap/SnapOps.cpp:134
+#: src/core/jobs/Executors.cpp:196 src/core/jobs/JobQueue.cpp:34
+#: src/core/jobs/KAuthJob.cpp:67
 msgid "Cancelled"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:113
+#: src/core/appimage/HubInstallJob.cpp:115
 msgid "The latest release has no x86_64 AppImage"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:133
+#: src/core/appimage/HubInstallJob.cpp:139
 msgid "downloading %1"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:161
+#: src/core/appimage/HubInstallJob.cpp:162
+msgid "The download could not be saved in %1"
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:177
+msgid "The download matches the SHA-256 checksum the release publishes."
+msgstr ""
+
+#: src/core/appimage/HubInstallJob.cpp:185
 msgid ""
 "What was downloaded is not an AppImage; nothing was added to your library"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:169
+#: src/core/appimage/HubInstallJob.cpp:193
 msgid ""
 "SHA-256 %1. Compare it with what the publisher lists before trusting this "
 "file."
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:178
+#: src/core/appimage/HubInstallJob.cpp:202
 msgid "An identical copy was already in your library"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:179
+#: src/core/appimage/HubInstallJob.cpp:203
 msgid "Added %1 to your AppImage library"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:186
+#: src/core/appimage/HubInstallJob.cpp:210
 msgid " and the application menu"
 msgstr ""
 
-#: src/core/appimage/HubInstallJob.cpp:186
+#: src/core/appimage/HubInstallJob.cpp:210
 msgid " (could not add it to the menu: %1)"
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:46
+#: src/core/aur/AurInstall.cpp:48
 msgid ""
 "Wrangler is running as root. AUR packages must never be built as root, so "
 "nothing was started."
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:47
+#: src/core/aur/AurInstall.cpp:49
 msgid "AUR builds must not run as root"
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:51
+#: src/core/aur/AurInstall.cpp:53
 msgid "No AUR helper (paru or yay) is installed"
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:54
+#: src/core/aur/AurInstall.cpp:57 src/core/aur/AurInstall.cpp:92
+msgid ""
+"A terminal from an earlier AUR build is still open; close it and try again"
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:64
+msgid "Checking that the recipe on the AUR is still the one you reviewed…"
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:85
+msgid "The build runs in its terminal window: close that window to stop it."
+msgstr ""
+
+#: src/core/aur/AurInstall.cpp:96
 msgid "Opening a terminal for: %1"
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:55
+#: src/core/aur/AurInstall.cpp:97
 msgid ""
 "The build and any password prompt happen in that terminal, not in Wrangler."
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:60
+#: src/core/aur/AurInstall.cpp:102
 msgid "The package is installed."
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:61
+#: src/core/aur/AurInstall.cpp:103
 msgid "The package is not installed (the build was cancelled or failed)."
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:62
+#: src/core/aur/AurInstall.cpp:104
 msgid "Installed from the AUR"
 msgstr ""
 
-#: src/core/aur/AurInstall.cpp:63
+#: src/core/aur/AurInstall.cpp:105
 msgid "Not installed: the terminal was closed before the build finished"
 msgstr ""
 
-#: src/core/aur/AurRpc.cpp:65
+#: src/core/aur/AurRpc.cpp:77
 msgid "The AUR did not answer in time"
 msgstr ""
 
-#: src/core/aur/AurRpc.cpp:69
+#: src/core/aur/AurRpc.cpp:81
 msgid "Could not reach the AUR: %1"
 msgstr ""
 
-#: src/core/aur/PkgbuildReview.cpp:144
+#: src/core/aur/PkgbuildReview.cpp:148
 msgid "Downloads something while building, beyond the sources it declared"
 msgstr ""
 
-#: src/core/aur/PkgbuildReview.cpp:160
+#: src/core/aur/PkgbuildReview.cpp:164
 msgid ""
 "A source is fetched without encryption, so it could be swapped on the way"
 msgstr ""
 
-#: src/core/aur/PkgbuildReview.cpp:170
+#: src/core/aur/PkgbuildReview.cpp:174
 msgid "None of the downloaded sources is checked against a checksum"
 msgstr ""
 
-#: src/core/aur/PkgbuildReview.cpp:174
+#: src/core/aur/PkgbuildReview.cpp:178
 msgid "Some sources are not checked against a checksum (fine for git sources)"
 msgstr ""
 
-#: src/core/aur/PkgbuildReview.cpp:181
+#: src/core/aur/PkgbuildReview.cpp:185
 msgid ""
 "It ships an install script (%1) that runs as root when the package is "
 "installed: read it too"
 msgstr ""
 
-#: src/core/aur/PkgbuildReview.cpp:199
+#: src/core/aur/PkgbuildReview.cpp:203
 msgid "An install script runs this as root"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:189
+#: src/core/backends/flatpak/FlatpakOps.cpp:210
 msgid "Network access"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:192
+#: src/core/backends/flatpak/FlatpakOps.cpp:213
 msgid "All devices"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:194
+#: src/core/backends/flatpak/FlatpakOps.cpp:215
 msgid "Graphics acceleration"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:197
+#: src/core/backends/flatpak/FlatpakOps.cpp:218
 msgid "Display via X11 (weaker isolation than Wayland)"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:200
+#: src/core/backends/flatpak/FlatpakOps.cpp:221
 msgid "Audio"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:203
+#: src/core/backends/flatpak/FlatpakOps.cpp:224
 msgid "Full D-Bus access"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:207
+#: src/core/backends/flatpak/FlatpakOps.cpp:228
 msgid "The whole file system (%1)"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:209
+#: src/core/backends/flatpak/FlatpakOps.cpp:230
 msgid "Your whole home folder"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:212
+#: src/core/backends/flatpak/FlatpakOps.cpp:233
 msgid "Folder: %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:216
+#: src/core/backends/flatpak/FlatpakOps.cpp:237
 msgid "No special permissions"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:273
+#: src/core/backends/flatpak/FlatpakOps.cpp:294
 msgid "Could not check %1 for updates: %2"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:290
+#: src/core/backends/flatpak/FlatpakOps.cpp:311
 msgid "Nothing to update"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:297
+#: src/core/backends/flatpak/FlatpakOps.cpp:318
 msgid "Updated %1 Flatpak items"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:306
-#: src/core/backends/flatpak/FlatpakOps.cpp:367
-#: src/core/backends/flatpak/FlatpakOps.cpp:415
-#: src/core/backends/flatpak/FlatpakOps.cpp:459
+#: src/core/backends/flatpak/FlatpakOps.cpp:327
+#: src/core/backends/flatpak/FlatpakOps.cpp:392
+#: src/core/backends/flatpak/FlatpakOps.cpp:440
+#: src/core/backends/flatpak/FlatpakOps.cpp:489
 msgid "The Flatpak installation \"%1\" was not found"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:313
-#: src/core/backends/flatpak/FlatpakOps.cpp:373
-#: src/core/backends/flatpak/FlatpakOps.cpp:421
-#: src/core/backends/flatpak/FlatpakOps.cpp:466
+#: src/core/backends/flatpak/FlatpakOps.cpp:334
+#: src/core/backends/flatpak/FlatpakOps.cpp:398
+#: src/core/backends/flatpak/FlatpakOps.cpp:446
+#: src/core/backends/flatpak/FlatpakOps.cpp:496
 msgid "Could not start a Flatpak transaction: %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:318
+#: src/core/backends/flatpak/FlatpakOps.cpp:339
 msgid "updating %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:323
+#: src/core/backends/flatpak/FlatpakOps.cpp:348
 msgid "The update failed: %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:380
+#: src/core/backends/flatpak/FlatpakOps.cpp:405
 msgid "Could not look up %1: %2"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:389
+#: src/core/backends/flatpak/FlatpakOps.cpp:414
 msgid "Flatpak could not work out the install: %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:413
-#: src/core/backends/snap/SnapOps.cpp:170 src/core/jobs/Executors.cpp:40
+#: src/core/backends/flatpak/FlatpakOps.cpp:438
+#: src/core/backends/snap/SnapOps.cpp:189 src/core/jobs/Executors.cpp:40
 msgid "Installed %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:423
+#: src/core/backends/flatpak/FlatpakOps.cpp:448
 msgid "installing %1 from %2"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:427
+#: src/core/backends/flatpak/FlatpakOps.cpp:457
 msgid "The install failed: %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:442
+#: src/core/backends/flatpak/FlatpakOps.cpp:472
 msgid "Nothing to uninstall"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:454
+#: src/core/backends/flatpak/FlatpakOps.cpp:484
 msgid "Uninstalled %1 Flatpak items"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:472
+#: src/core/backends/flatpak/FlatpakOps.cpp:502
 msgid "Could not queue %1: %2"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:476
+#: src/core/backends/flatpak/FlatpakOps.cpp:506
 msgid "uninstalling %1"
 msgstr ""
 
-#: src/core/backends/flatpak/FlatpakOps.cpp:479
+#: src/core/backends/flatpak/FlatpakOps.cpp:515
 msgid "The uninstall failed: %1"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:74
+#: src/core/backends/snap/SnapOps.cpp:77
 msgid "Could not reach snapd at %1"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:80
+#: src/core/backends/snap/SnapOps.cpp:83
 msgid "snapd refused: %1"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:84
+#: src/core/backends/snap/SnapOps.cpp:87
 msgid "snapd did not return a change to follow"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:93
+#: src/core/backends/snap/SnapOps.cpp:97
+msgid "asking snapd to stop"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:103
+msgid "snapd cannot stop this change any more; waiting for it to finish"
+msgstr ""
+
+#: src/core/backends/snap/SnapOps.cpp:109
 msgid "Lost contact with snapd while %1 %2"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:118
+#: src/core/backends/snap/SnapOps.cpp:137
 msgid "snapd could not finish %1 %2: %3"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:123
+#: src/core/backends/snap/SnapOps.cpp:142
 msgid "Timed out waiting for snapd"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:130
+#: src/core/backends/snap/SnapOps.cpp:149
 msgid "\"%1\" is not a valid snap name or revision"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:139
+#: src/core/backends/snap/SnapOps.cpp:158
 msgid "asking snapd to remove %1%2"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:141
+#: src/core/backends/snap/SnapOps.cpp:160
 msgid "Removed %1"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:141
+#: src/core/backends/snap/SnapOps.cpp:160
 msgid "removing"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:160
+#: src/core/backends/snap/SnapOps.cpp:179
 msgid "\"%1\" is not a valid snap name or channel"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:169
+#: src/core/backends/snap/SnapOps.cpp:188
 msgid "asking snapd to install %1"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:170
+#: src/core/backends/snap/SnapOps.cpp:189
 msgid "installing"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:219
-#: src/core/backends/snap/SnapOps.cpp:236
+#: src/core/backends/snap/SnapOps.cpp:238
+#: src/core/backends/snap/SnapOps.cpp:255
 msgid "\"%1\" is not a valid snap name"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:226
+#: src/core/backends/snap/SnapOps.cpp:245
 msgid "asking snapd to refresh every snap"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:227
+#: src/core/backends/snap/SnapOps.cpp:246
 msgid "asking snapd to refresh %1"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:228
+#: src/core/backends/snap/SnapOps.cpp:247
 msgid "Snaps refreshed"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:229
+#: src/core/backends/snap/SnapOps.cpp:248
 msgid "refreshing"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:251
+#: src/core/backends/snap/SnapOps.cpp:270
 msgid "The Snap store did not return \"%1\" (offline, or it does not exist)"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:263
+#: src/core/backends/snap/SnapOps.cpp:282
 msgid "%1 is already installed"
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:278
+#: src/core/backends/snap/SnapOps.cpp:297
 msgid ""
 "This snap uses classic confinement: it is not sandboxed and has full access "
 "to your files."
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:281
+#: src/core/backends/snap/SnapOps.cpp:300
 msgid ""
 "This snap runs in developer mode: its sandbox only logs violations instead "
 "of blocking them."
 msgstr ""
 
-#: src/core/backends/snap/SnapOps.cpp:284
+#: src/core/backends/snap/SnapOps.cpp:303
 msgid ""
 "snapd may also install default content snaps (themes, GNOME runtimes) the "
 "store does not list in advance."
@@ -2178,7 +2261,7 @@ msgid "Packages & libraries"
 msgstr ""
 
 #: src/core/catalog/CatalogService.cpp:91
-#: src/core/model/InstallController.cpp:646
+#: src/core/model/InstallController.cpp:773
 msgid "orphaned"
 msgstr ""
 
@@ -2223,43 +2306,43 @@ msgstr ""
 msgid "Removed %1 snaps"
 msgstr ""
 
-#: src/core/jobs/Job.cpp:54
+#: src/core/jobs/Job.cpp:80
 msgid "Dry run: nothing will be changed. The equivalent commands would be:"
 msgstr ""
 
-#: src/core/jobs/Job.cpp:59
+#: src/core/jobs/Job.cpp:85
 msgid "Dry run: nothing was changed"
 msgstr ""
 
-#: src/core/jobs/Job.h:26
+#: src/core/jobs/Job.h:29
 msgid "Nothing to do"
 msgstr ""
 
-#: src/core/jobs/JobQueue.cpp:25
+#: src/core/jobs/JobQueue.cpp:26
 msgid "Waiting"
 msgstr ""
 
-#: src/core/jobs/JobQueue.cpp:27
+#: src/core/jobs/JobQueue.cpp:28
 msgid "Running"
 msgstr ""
 
-#: src/core/jobs/JobQueue.cpp:29 src/core/jobs/KAuthJob.cpp:106
+#: src/core/jobs/JobQueue.cpp:30 src/core/jobs/KAuthJob.cpp:107
 msgid "Done"
 msgstr ""
 
-#: src/core/jobs/JobQueue.cpp:31
+#: src/core/jobs/JobQueue.cpp:32
 msgid "Failed"
 msgstr ""
 
-#: src/core/jobs/JobQueue.cpp:168
+#: src/core/jobs/JobQueue.cpp:183
 msgid "Could not create the job"
 msgstr ""
 
-#: src/core/jobs/JobQueue.cpp:254
+#: src/core/jobs/JobQueue.cpp:269
 msgid "Cancelled before it started"
 msgstr ""
 
-#: src/core/jobs/JobQueue.cpp:306
+#: src/core/jobs/JobQueue.cpp:324
 msgid "Equivalent command:"
 msgstr ""
 
@@ -2279,24 +2362,30 @@ msgstr ""
 msgid "The Wrangler helper is not installed"
 msgstr ""
 
-#: src/core/jobs/KAuthJob.cpp:74
+#: src/core/jobs/KAuthJob.cpp:75
 msgid "Waiting for %1 to finish…"
 msgstr ""
 
-#: src/core/jobs/KAuthJob.cpp:75
+#: src/core/jobs/KAuthJob.cpp:76
 msgid "another package manager"
 msgstr ""
 
-#: src/core/jobs/KAuthJob.cpp:80
+#: src/core/jobs/KAuthJob.cpp:81
 msgid "Another package manager was still running after %1 seconds"
 msgstr ""
 
-#: src/core/jobs/KAuthJob.cpp:112
+#: src/core/jobs/KAuthJob.cpp:113
 msgid "Permission was not granted, so nothing was changed"
 msgstr ""
 
-#: src/core/jobs/KAuthJob.cpp:114
+#: src/core/jobs/KAuthJob.cpp:115
 msgid "The helper reported an error"
+msgstr ""
+
+#: src/core/jobs/KAuthJob.cpp:129
+msgid ""
+"This change is already running with administrator rights and cannot be "
+"stopped safely. It will finish on its own."
 msgstr ""
 
 #: src/core/model/DependencyGraphModel.cpp:187
@@ -2308,157 +2397,195 @@ msgstr ""
 msgid "The graph layout failed (%1). Showing the list instead."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:82
+#: src/core/model/InstallController.cpp:51
+msgid "Could not check the recipe on the AUR again (%1). Nothing was built."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:60
+msgid ""
+"The recipe on the AUR changed after you reviewed it (%1). Nothing was built: "
+"review it again."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:117
 msgid "Could not build the catalogue: %1"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:112
+#: src/core/model/InstallController.cpp:147
 msgid "Building the catalogue…"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:116
+#: src/core/model/InstallController.cpp:151
 msgid "The catalogue has not been built yet"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:118
+#: src/core/model/InstallController.cpp:153
 msgid "%1 listings, updated %2"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:187
+#: src/core/model/InstallController.cpp:222
 msgid "The community catalogue is switched off in Settings."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:199
+#: src/core/model/InstallController.cpp:234
 msgid "Could not fetch the community catalogue: %1"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:204
+#: src/core/model/InstallController.cpp:239
 msgid "The community catalogue answer could not be used."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:207
+#: src/core/model/InstallController.cpp:242
 msgid "Fetched %1 community AppImages (unverified)."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:428
+#: src/core/model/InstallController.cpp:464
 msgid ""
 "Your system is behind the package lists, so Arch requires updating it "
 "together with this install (%1 packages are upgraded)."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:433
-#: src/core/model/InstallController.cpp:678
+#: src/core/model/InstallController.cpp:469
+#: src/core/model/InstallController.cpp:805
 msgid "Not sandboxed: it runs with the same access as you."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:475
+#: src/core/model/InstallController.cpp:511
 msgid "Sandboxed, but with broad access."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:475
+#: src/core/model/InstallController.cpp:511
 msgid "Sandboxed: it only gets what is listed."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:509
+#: src/core/model/InstallController.cpp:545
 msgid "Not sandboxed (classic confinement)."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:511
+#: src/core/model/InstallController.cpp:547
 msgid "Developer mode: the sandbox only logs violations."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:512
+#: src/core/model/InstallController.cpp:548
 msgid "Sandboxed by snap confinement."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:524
+#: src/core/model/InstallController.cpp:560
 msgid "The AUR has no recipe for %1."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:641
+#: src/core/model/InstallController.cpp:580
+msgid ""
+"The PKGBUILD names an install script Wrangler cannot work out (%1); check it "
+"in the helper's review before building"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:589
+msgid ""
+"The PKGBUILD uses an install script (%1) that .SRCINFO does not list: the "
+"recipe's summary does not match the recipe"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:620
+#, c-format
+msgid "%n more file(s) from the package repository are not shown here"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:635
+msgid "(not shown: binary or larger than %1)"
+msgstr ""
+
+#: src/core/model/InstallController.cpp:652
+msgid ""
+"Reviewed here: PKGBUILD, %n install script(s) and %1 file(s) from the "
+"package repository. The helper shows the whole repository again before it "
+"builds."
+msgstr ""
+
+#: src/core/model/InstallController.cpp:768
 msgid "Not sandboxed: the build and the program both run as you."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:643
+#: src/core/model/InstallController.cpp:770
 #, c-format
 msgid ""
 "%n serious finding(s) in the recipe. Read the highlighted lines before going "
 "on."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:647
+#: src/core/model/InstallController.cpp:774
 msgid "Nobody maintains this package (orphaned)."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:650
+#: src/core/model/InstallController.cpp:777
 msgid "It is flagged out of date: the recipe may build an old version or fail."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:653
+#: src/core/model/InstallController.cpp:780
 msgid ""
 "The recipe changed since you last approved it. The changes are shown first."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:655
+#: src/core/model/InstallController.cpp:782
 msgid ""
 "AUR packages are built from a recipe anyone can submit and nobody has "
 "checked. The build compiles and runs code on your machine."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:662
+#: src/core/model/InstallController.cpp:789
 msgid ""
 "Neither paru nor yay is installed, so Wrangler has no AUR helper to build "
 "with."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:670
+#: src/core/model/InstallController.cpp:797
 msgid "This catalogue entry has no GitHub project to download from."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:679
+#: src/core/model/InstallController.cpp:806
 msgid ""
 "Community catalogue entry: nobody has verified this app. Wrangler downloads "
 "the latest release from %1, shows its checksum, and never runs it."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:730
+#: src/core/model/InstallController.cpp:857
 msgid "Review the plan first; there is nothing valid to install yet."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:735
+#: src/core/model/InstallController.cpp:862
 msgid "Install %1 (%2)"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:738
+#: src/core/model/InstallController.cpp:865
 msgid "AUR packages are installed from their review screen."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:754
+#: src/core/model/InstallController.cpp:881
 msgid "This snap is not sandboxed. Confirm that you want to install it anyway."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:796
+#: src/core/model/InstallController.cpp:923
 msgid "Review the recipe first; there is nothing valid to build yet."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:800
+#: src/core/model/InstallController.cpp:927
 msgid "Confirm that you have read the recipe before building."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:805
+#: src/core/model/InstallController.cpp:932
 msgid "No AUR helper (paru or yay) is installed."
 msgstr ""
 
-#: src/core/model/InstallController.cpp:811
+#: src/core/model/InstallController.cpp:938
 msgid "Install %1 (AUR, built in a terminal)"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:833
+#: src/core/model/InstallController.cpp:964
 #: src/core/model/UpdateController.cpp:251
 msgid "Refresh package databases"
 msgstr ""
 
-#: src/core/model/InstallController.cpp:859
+#: src/core/model/InstallController.cpp:990
 msgid "The new version did not install, so the old one was left in place."
 msgstr ""
 
