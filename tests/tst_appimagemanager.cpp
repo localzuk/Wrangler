@@ -103,6 +103,54 @@ class AppImageManagerTest : public QObject
         QCOMPARE(AppImageManager::execQuote(QStringLiteral("/a b/c.AppImage")), QStringLiteral("\"/a b/c.AppImage\""));
         QVERIFY(AppImageManager::execQuote(QStringLiteral("/a\"b/c")).startsWith(QLatin1Char('"')));
         QCOMPARE(AppImageManager::slug(QStringLiteral("GitHub Copilot!")), QStringLiteral("github-copilot"));
+        // A percent sign is never read as a field code; a newline never ends the Exec line.
+        QCOMPARE(AppImageManager::execQuote(QStringLiteral("/a/App%20x.AppImage")),
+                 QStringLiteral("/a/App%%20x.AppImage"));
+        QVERIFY(!AppImageManager::execQuote(QStringLiteral("/a/b\nExec=evil")).contains(QLatin1Char('\n')));
+    }
+
+    void twoAppImagesWithTheSameNameKeepTheirOwnLaunchers()
+    {
+        AppImageManager m(AppImagePaths::sandbox(m_root.path() + QStringLiteral("/twins")));
+        const QString a = makeAppImage(m.paths().library, QStringLiteral("TwinA.AppImage"), QStringLiteral("Twin"));
+        const QString b = makeAppImage(m.paths().library, QStringLiteral("TwinB.AppImage"), QStringLiteral("Twin"),
+                                       QStringLiteral("2.0"), "different");
+        QVERIFY(m.addToMenu(a).ok);
+        QVERIFY(m.addToMenu(b).ok);
+        const QString idA = m.state(a).id, idB = m.state(b).id;
+        QCOMPARE(idA, QStringLiteral("twin"));
+        QCOMPARE(idB, QStringLiteral("twin-2"));
+        QVERIFY(m.state(a).inMenu && m.state(b).inMenu);
+
+        // Settings and removal stay with their own app.
+        AppSettings s;
+        s.args = QStringLiteral("--only-b");
+        QVERIFY(m.setSettings(b, s).ok);
+        QVERIFY(m.settings(a).args.isEmpty());
+        QVERIFY(m.remove(m.planRemoval(b), {}).ok);
+        QVERIFY(m.state(a).inMenu);
+        QVERIFY(m.settings(a).args.isEmpty());
+        QDirIterator icons(m.paths().icons, {QStringLiteral("wrangler-appimage-twin.*")}, QDir::Files,
+                           QDirIterator::Subdirectories);
+        QVERIFY(icons.hasNext()); // A's icon is still there
+    }
+
+    void aFileNameWithANewlineCannotAddLinesToALauncher()
+    {
+        AppImageManager m(AppImagePaths::sandbox(m_root.path() + QStringLiteral("/newline")));
+        const QString img =
+            makeAppImage(m.paths().library, QStringLiteral("Odd\nExec=evil.AppImage"), QStringLiteral("Odd"));
+        const OpResult r = m.addToMenu(img);
+        QVERIFY2(r.ok, qPrintable(r.message));
+        QFile f(r.path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        int execLines = 0;
+        for (const QString &l : lines) {
+            execLines += l.startsWith(QLatin1String("Exec="));
+        }
+        QCOMPARE(execLines, 1);
+        QVERIFY(m.state(img).inMenu); // and it is still recognised as this AppImage's launcher
     }
 
     void readsUpdateInformationFromTheElfSection()

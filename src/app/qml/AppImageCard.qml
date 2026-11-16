@@ -14,7 +14,8 @@ Kirigami.AbstractCard {
     signal removeRequested(string path)
 
     // Re-evaluated whenever the controller says some state changed.
-    readonly property var st: { appImages.revision; return appImages.state(item.path); }
+    // Answered from a cache at once and refreshed in the background, so scrolling the list never waits on an AppImage.
+    readonly property var st: { appImages.revision; return appImages.cachedState(item.path); }
     property bool expanded: false
     property var upd: null              // last update check
     property real got: 0
@@ -90,6 +91,8 @@ Kirigami.AbstractCard {
 
             Kirigami.FormLayout {
                 Layout.fillWidth: true
+                // Until the real settings are known, nothing here may be changed or saved over them.
+                enabled: !(card.st.loading ?? false)
                 QQC2.Switch {
                     Kirigami.FormData.label: i18n("Application menu:")
                     text: i18n("Show in the menu")

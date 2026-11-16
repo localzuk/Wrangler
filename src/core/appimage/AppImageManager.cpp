@@ -92,9 +92,50 @@ QString desktopValue(const QString &file, const QByteArray &key)
     return {};
 }
 
-QString unescapeDesktop(QString v)
+// Desktop-entry string escapes (\s \n \t \r \\), undone in one pass so "\\n" stays a backslash and an n.
+QString unescapeDesktop(const QString &v)
 {
-    v.replace(QLatin1String("\\\\"), QLatin1String("\\"));
+    QString out;
+    out.reserve(v.size());
+    for (qsizetype i = 0; i < v.size(); ++i) {
+        if (v.at(i) != QLatin1Char('\\') || i + 1 >= v.size()) {
+            out += v.at(i);
+            continue;
+        }
+        const QChar n = v.at(++i);
+        if (n == QLatin1Char('s')) {
+            out += QLatin1Char(' ');
+        } else if (n == QLatin1Char('n')) {
+            out += QLatin1Char('\n');
+        } else if (n == QLatin1Char('t')) {
+            out += QLatin1Char('\t');
+        } else if (n == QLatin1Char('r')) {
+            out += QLatin1Char('\r');
+        } else if (n == QLatin1Char('\\')) {
+            out += QLatin1Char('\\');
+        } else {
+            out += QLatin1Char('\\');
+            out += n;
+        }
+    }
+    return out;
+}
+
+// A file path as a desktop-entry string value: one line, whatever the file is called.
+QString escapeDesktop(QString v)
+{
+    v.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
+    v.replace(QLatin1Char('\n'), QLatin1String("\\n"));
+    v.replace(QLatin1Char('\r'), QLatin1String("\\r"));
+    v.replace(QLatin1Char('\t'), QLatin1String("\\t"));
+    return v;
+}
+
+// A value read from another desktop file (already escaped): only make sure it cannot start a new line.
+QString singleLine(QString v)
+{
+    v.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    v.replace(QLatin1Char('\r'), QLatin1Char(' '));
     return v;
 }
 
@@ -122,24 +163,61 @@ QString AppImageManager::slug(const QString &name)
 QString AppImageManager::execQuote(const QString &arg)
 {
     static const QRegularExpression special(QStringLiteral("[\\s\"'\\\\<>~|&;$*?#()`]"));
-    if (!arg.isEmpty() && !arg.contains(special)) {
-        return arg;
-    }
-    // Exec reserved characters inside double quotes are escaped with a backslash; the .desktop string
-    // layer then needs every backslash doubled.
     QString q = arg;
-    q.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
-    q.replace(QLatin1Char('"'), QLatin1String("\\\""));
-    q.replace(QLatin1Char('`'), QLatin1String("\\`"));
-    q.replace(QLatin1Char('$'), QLatin1String("\\$"));
-    q.replace(QLatin1String("\\"), QLatin1String("\\\\")); // desktop-file string escaping
-    return QLatin1Char('"') + q + QLatin1Char('"');
+    if (arg.isEmpty() || arg.contains(special)) {
+        // Exec reserved characters inside double quotes are escaped with a backslash; the .desktop string
+        // layer then needs every backslash doubled, and control characters written as escapes.
+        q.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
+        q.replace(QLatin1Char('"'), QLatin1String("\\\""));
+        q.replace(QLatin1Char('`'), QLatin1String("\\`"));
+        q.replace(QLatin1Char('$'), QLatin1String("\\$"));
+        q = QLatin1Char('"') + escapeDesktop(q) + QLatin1Char('"');
+    }
+    // A literal percent sign would otherwise be read as a field code (%f, %U...), quoted or not.
+    q.replace(QLatin1Char('%'), QLatin1String("%%"));
+    return q;
 }
 
 QString AppImageManager::idFor(const QString &path) const
 {
+    const QString existing = state(path).id;
+    if (!existing.isEmpty()) {
+        return existing;
+    }
     const AppImageInfo info = readAppImageInfo(path, false);
-    return slug(info.desktop.name.isEmpty() ? guessName(path) : info.desktop.name);
+    return uniqueId(QFileInfo(path).absoluteFilePath(),
+                    info.desktop.name.isEmpty() ? guessName(path) : info.desktop.name);
+}
+
+bool AppImageManager::idTakenByOther(const QString &id, const QString &absPath) const
+{
+    // Launchers of another AppImage use this id.
+    for (const QString &f : managedFilesFor(id)) {
+        const QString owner = unescapeDesktop(desktopValue(f, PathKey));
+        if (!owner.isEmpty() && owner != absPath) {
+            return true;
+        }
+    }
+    // Or its settings do (saved before it had launchers, or kept by an update).
+    QSettings cfg(m_paths.configFile, QSettings::IniFormat);
+    cfg.beginGroup(homeConfigGroup(id));
+    for (const char *key : {"path", "installedPath"}) {
+        const QString owner = cfg.value(QLatin1String(key)).toString();
+        if (!owner.isEmpty() && owner != absPath && QFileInfo::exists(owner)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString AppImageManager::uniqueId(const QString &absPath, const QString &name) const
+{
+    const QString base = slug(name);
+    QString id = base;
+    for (int i = 2; i < 1000 && idTakenByOther(id, absPath); ++i) {
+        id = QStringLiteral("%1-%2").arg(base).arg(i);
+    }
+    return id;
 }
 
 bool AppImageManager::discard(const QString &path) const
@@ -370,10 +448,7 @@ OpResult AppImageManager::changeLibrary(const QString &newLibrary, bool moveExis
             ++done;
             const QString from = oldLib + QLatin1Char('/') + name;
             // Look the id up before the file moves; launchers are found by the path they name.
-            const QString id = [&] {
-                const QString s = state(from).id;
-                return s.isEmpty() ? idFor(from) : s;
-            }();
+            const QString id = idFor(from);
             const QString to = plan.folder + QLatin1Char('/') + uniqueName(plan.folder, name);
             if (!moveFile(from, to)) {
                 failed << name;
@@ -384,8 +459,10 @@ OpResult AppImageManager::changeLibrary(const QString &newLibrary, bool moveExis
             {
                 QSettings cfg(m_paths.configFile, QSettings::IniFormat);
                 cfg.beginGroup(homeConfigGroup(id));
-                if (cfg.contains(QStringLiteral("installedPath"))) {
-                    cfg.setValue(QStringLiteral("installedPath"), to);
+                for (const QString &key : {QStringLiteral("installedPath"), QStringLiteral("path")}) {
+                    if (cfg.contains(key)) {
+                        cfg.setValue(key, to);
+                    }
                 }
                 // The kept previous version travels with it, so rollback keeps working.
                 const QString prev = cfg.value(QStringLiteral("previous")).toString();
@@ -500,7 +577,8 @@ AppImageManager::Prepared AppImageManager::prepare(const QString &path) const
                             : info.desktop.categories.join(QLatin1Char(';')) + QLatin1Char(';');
     p.data.terminal = info.desktop.terminal;
     p.data.version = info.desktop.appImageVersion;
-    p.id = slug(p.data.name);
+    const QString existing = state(path).id;
+    p.id = existing.isEmpty() ? uniqueId(QFileInfo(path).absoluteFilePath(), p.data.name) : existing;
     p.data.icon = installIcon(p.id, info);
     p.ok = true;
     return p;
@@ -522,26 +600,28 @@ QString AppImageManager::buildLauncher(const QString &path, const QString &id, c
     }
     exec << execQuote(path);
     if (!s.args.trimmed().isEmpty()) {
-        exec << s.args.trimmed(); // the user writes this in Exec syntax already
+        exec << singleLine(s.args.trimmed()); // the user writes this in Exec syntax already
     }
     if (!autostart) {
         exec << QStringLiteral("%U");
     }
     QString out;
     out += QStringLiteral("[Desktop Entry]\nType=Application\n");
-    out += QStringLiteral("Name=%1\n").arg(d.name);
+    // Every value stays on its own line: names come from inside the AppImage and paths from its file name.
+    out += QStringLiteral("Name=%1\n").arg(singleLine(d.name));
     if (!d.comment.isEmpty()) {
-        out += QStringLiteral("Comment=%1\n").arg(d.comment);
+        out += QStringLiteral("Comment=%1\n").arg(singleLine(d.comment));
     }
     out += QStringLiteral("Exec=%1\n").arg(exec.join(QLatin1Char(' ')));
-    out += QStringLiteral("TryExec=%1\n").arg(path);
-    out += QStringLiteral("Icon=%1\n").arg(d.icon);
+    out += QStringLiteral("TryExec=%1\n").arg(escapeDesktop(path));
+    out += QStringLiteral("Icon=%1\n").arg(singleLine(d.icon));
     out += QStringLiteral("Terminal=%1\n").arg(d.terminal ? QStringLiteral("true") : QStringLiteral("false"));
-    out += QStringLiteral("Categories=%1\n").arg(d.categories);
+    out += QStringLiteral("Categories=%1\n").arg(singleLine(d.categories));
     if (!d.version.isEmpty()) {
-        out += QStringLiteral("X-AppImage-Version=%1\n").arg(d.version);
+        out += QStringLiteral("X-AppImage-Version=%1\n").arg(singleLine(d.version));
     }
-    out += QStringLiteral("%1=true\n%2=%3\n").arg(QLatin1String(ManagedKey), QLatin1String(PathKey), path);
+    out +=
+        QStringLiteral("%1=true\n%2=%3\n").arg(QLatin1String(ManagedKey), QLatin1String(PathKey), escapeDesktop(path));
     if (autostart) {
         out += QStringLiteral("X-GNOME-Autostart-enabled=true\n");
     }
@@ -609,10 +689,7 @@ IntegrationState AppImageManager::state(const QString &path) const
 AppSettings AppImageManager::settings(const QString &path) const
 {
     AppSettings out;
-    QString id = state(path).id;
-    if (id.isEmpty()) {
-        id = idFor(path);
-    }
+    const QString id = idFor(path);
     QSettings cfg(m_paths.configFile, QSettings::IniFormat);
     cfg.beginGroup(homeConfigGroup(id));
     out.args = cfg.value(QStringLiteral("args")).toString();
@@ -660,13 +737,11 @@ OpResult AppImageManager::writeAll(const QString &path, const QString &id) const
 
 OpResult AppImageManager::setSettings(const QString &path, const AppSettings &s) const
 {
-    QString id = state(path).id;
-    if (id.isEmpty()) {
-        id = idFor(path);
-    }
+    const QString id = idFor(path);
     {
         QSettings cfg(m_paths.configFile, QSettings::IniFormat);
         cfg.beginGroup(homeConfigGroup(id));
+        cfg.setValue(QStringLiteral("path"), QFileInfo(path).absoluteFilePath()); // claims the id
         cfg.setValue(QStringLiteral("args"), s.args);
         cfg.setValue(QStringLiteral("env"), s.env);
         cfg.setValue(QStringLiteral("firejail"), s.firejail);
@@ -836,7 +911,7 @@ RemovalPlan AppImageManager::planRemoval(const QString &path) const
     const AppImageInfo info = readAppImageInfo(path, false);
     const QString name = info.desktop.name.isEmpty() ? guessName(path) : info.desktop.name;
     if (id.isEmpty()) {
-        id = slug(name);
+        id = uniqueId(plan.path, name);
     }
     QDirIterator icons(m_paths.icons, {QStringLiteral("wrangler-appimage-") + id + QStringLiteral(".*")}, QDir::Files,
                        QDirIterator::Subdirectories);
@@ -880,7 +955,7 @@ OpResult AppImageManager::remove(const RemovalPlan &plan, const QStringList &rel
             r.details << QStringLiteral("Skipped %1: not part of the removal plan").arg(c);
         }
     }
-    const QString id = state(plan.path).id;
+    const QString id = idFor(plan.path); // before the launchers that name it are gone
     for (const QString &f : std::as_const(toRemove)) {
         if (!discard(f)) {
             r.ok = false;
@@ -959,10 +1034,7 @@ OpResult AppImageManager::fix(const HealthIssue &issue) const
 
 QString AppImageManager::previousVersion(const QString &path) const
 {
-    QString id = state(path).id;
-    if (id.isEmpty()) {
-        id = idFor(path);
-    }
+    const QString id = idFor(path);
     QSettings cfg(m_paths.configFile, QSettings::IniFormat);
     cfg.beginGroup(homeConfigGroup(id));
     const QString prev = cfg.value(QStringLiteral("previous")).toString();
@@ -971,10 +1043,7 @@ QString AppImageManager::previousVersion(const QString &path) const
 
 QStringList AppImageManager::installedAsset(const QString &path) const
 {
-    QString id = state(path).id;
-    if (id.isEmpty()) {
-        id = idFor(path);
-    }
+    const QString id = idFor(path);
     QSettings cfg(m_paths.configFile, QSettings::IniFormat);
     cfg.beginGroup(homeConfigGroup(id));
     if (cfg.value(QStringLiteral("installedPath")).toString() != QFileInfo(path).absoluteFilePath()) {
@@ -994,10 +1063,7 @@ OpResult AppImageManager::installUpdate(const QString &oldPath, const QString &n
         return r;
     }
     const QString oldAbs = QFileInfo(oldPath).absoluteFilePath();
-    const QString id = [&] {
-        const QString s = state(oldAbs).id;
-        return s.isEmpty() ? idFor(oldAbs) : s;
-    }();
+    const QString id = idFor(oldAbs);
 
     // 1. The old version goes aside, replacing any older kept copy.
     QDir().mkpath(m_paths.previousDir());
@@ -1034,6 +1100,9 @@ OpResult AppImageManager::installUpdate(const QString &oldPath, const QString &n
         cfg.setValue(QStringLiteral("previous"), prevPath);
         cfg.setValue(QStringLiteral("previousOriginal"), oldAbs);
         cfg.setValue(QStringLiteral("installedPath"), newAbs);
+        if (cfg.contains(QStringLiteral("path"))) {
+            cfg.setValue(QStringLiteral("path"), newAbs);
+        }
         cfg.setValue(QStringLiteral("installedAsset"), asset);
         cfg.setValue(QStringLiteral("installedSize"), QString::number(size));
         cfg.setValue(QStringLiteral("installedTag"), tag);
@@ -1071,10 +1140,7 @@ OpResult AppImageManager::rollback(const QString &path) const
 {
     OpResult r;
     const QString abs = QFileInfo(path).absoluteFilePath();
-    const QString id = [&] {
-        const QString s = state(abs).id;
-        return s.isEmpty() ? idFor(abs) : s;
-    }();
+    const QString id = idFor(abs);
     QString prev, original;
     {
         QSettings cfg(m_paths.configFile, QSettings::IniFormat);
@@ -1110,6 +1176,9 @@ OpResult AppImageManager::rollback(const QString &path) const
         cfg.setValue(QStringLiteral("previous"), newPrev);
         cfg.setValue(QStringLiteral("previousOriginal"), abs);
         cfg.setValue(QStringLiteral("installedPath"), original);
+        if (cfg.contains(QStringLiteral("path"))) {
+            cfg.setValue(QStringLiteral("path"), original);
+        }
         cfg.remove(QStringLiteral("installedAsset"));
         cfg.remove(QStringLiteral("installedSize"));
         cfg.remove(QStringLiteral("installedTag"));
@@ -1119,7 +1188,14 @@ OpResult AppImageManager::rollback(const QString &path) const
         if (file.isEmpty()) {
             continue;
         }
-        AppSettings s = settings(original);
+        AppSettings s;
+        {
+            QSettings cfg(m_paths.configFile, QSettings::IniFormat);
+            cfg.beginGroup(homeConfigGroup(id));
+            s.args = cfg.value(QStringLiteral("args")).toString();
+            s.env = cfg.value(QStringLiteral("env")).toStringList();
+            s.firejail = cfg.value(QStringLiteral("firejail")).toBool();
+        }
         writeLauncher(file, buildLauncher(original, id, readLauncher(file), s, dir == m_paths.autostart),
                       dir == m_paths.desktop);
     }

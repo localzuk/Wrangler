@@ -6,12 +6,14 @@
 #include "categorise/DesktopFile.h"
 #include "model/IconSource.h"
 
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QDirIterator>
 #include <QFuture>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QRegularExpression>
 #include <QSet>
 #include <QtConcurrent>
 
@@ -30,8 +32,8 @@ QByteArray SnapBackend::decodeChunked(const QByteArray &body)
         }
         bool ok = false;
         const qsizetype size = body.mid(pos, eol - pos).split(';').first().trimmed().toLongLong(&ok, 16);
-        if (!ok || size == 0) {
-            break;
+        if (!ok || size <= 0 || size > body.size() - (eol + 2)) {
+            break; // the last chunk, or a size that cannot be right
         }
         out += body.mid(eol + 2, size);
         pos = eol + 2 + size + 2;
@@ -58,13 +60,40 @@ SnapBackend::HttpReply SnapBackend::httpRequest(const QString &socketPath, const
     }
     s.write(req + "\r\n" + body);
     s.flush();
-    // Interactive requests may wait for a polkit prompt, so give them far longer than a plain read.
-    const int timeout = allowInteraction ? 120000 : 5000;
+    // Read until the reply is complete by HTTP's own rules (Content-Length, the last chunk, or snapd closing the
+    // connection), not until the first pause: /v2/find asks the store over the network and can be slow to start.
+    // Interactive requests may also wait for a polkit prompt.
+    QDeadlineTimer deadline(allowInteraction ? 180000 : 60000);
     QByteArray buf;
-    while (s.waitForReadyRead(timeout)) {
-        buf += s.readAll();
+    auto complete = [&buf] {
+        const qsizetype split = buf.indexOf("\r\n\r\n");
+        if (split < 0) {
+            return false;
+        }
+        const QByteArray headers = buf.left(split).toLower();
+        const qsizetype bodySize = buf.size() - split - 4;
+        static const QRegularExpression lengthRe(QStringLiteral("(?:^|\r\n)content-length:\\s*(\\d+)"));
+        const auto m = lengthRe.match(QString::fromLatin1(headers));
+        if (m.hasMatch()) {
+            return bodySize >= m.captured(1).toLongLong();
+        }
+        if (headers.contains("transfer-encoding: chunked")) {
+            return buf.endsWith("\r\n0\r\n\r\n") || (bodySize == 5 && buf.endsWith("0\r\n\r\n"));
+        }
+        return false; // no length given: the reply ends when snapd closes the connection
+    };
+    while (!complete() && !deadline.hasExpired()) {
+        if (s.bytesAvailable() > 0 || s.waitForReadyRead(int(qMin<qint64>(deadline.remainingTime(), 1000)))) {
+            buf += s.readAll();
+        } else if (s.state() != QLocalSocket::ConnectedState) {
+            buf += s.readAll();
+            break;
+        }
     }
     buf += s.readAll();
+    if (!complete() && s.state() == QLocalSocket::ConnectedState) {
+        return reply; // timed out half way: an incomplete body is worse than none
+    }
 
     const qsizetype split = buf.indexOf("\r\n\r\n");
     if (split < 0 || !buf.startsWith("HTTP/1.1 ")) {

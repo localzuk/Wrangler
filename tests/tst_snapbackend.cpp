@@ -47,6 +47,9 @@ class SnapBackendTest : public QObject
     void decodesChunkedBodies()
     {
         QCOMPARE(SnapBackend::decodeChunked("5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"), QByteArray("hello world"));
+        // Nonsense sizes end the body instead of looping or reading past it.
+        QCOMPARE(SnapBackend::decodeChunked("5\r\nhello\r\n-6\r\nxx\r\n"), QByteArray("hello"));
+        QCOMPARE(SnapBackend::decodeChunked("ffffffff\r\nab\r\n"), QByteArray());
     }
 
     void missingSocketGivesEmptyInventory()

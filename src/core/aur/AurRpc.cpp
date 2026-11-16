@@ -40,6 +40,18 @@ bool allowed(const QUrl &u)
             (u.host() == QLatin1String("127.0.0.1") || u.host() == QLatin1String("localhost")));
 }
 
+// QUrlQuery leaves '+' as it is, and the AUR (like any form decoder) reads a bare '+' as a space, so names like
+// "libc++" or "gtk+" would be looked up as "libc  ". Spell it out.
+QString queryValue(QString v)
+{
+    v.replace(QLatin1Char('%'), QLatin1String("%25"));
+    v.replace(QLatin1Char('+'), QLatin1String("%2B"));
+    v.replace(QLatin1Char('&'), QLatin1String("%26"));
+    v.replace(QLatin1Char('='), QLatin1String("%3D"));
+    v.replace(QLatin1Char('#'), QLatin1String("%23"));
+    return v;
+}
+
 QByteArray get(const QUrl &url, QString *error)
 {
     if (!allowed(url)) {
@@ -133,7 +145,7 @@ QList<AurPackage> aurInfoBlocking(const QStringList &names, QString *error, cons
         QUrl url(base + QStringLiteral("/rpc/v5/info"));
         QUrlQuery q;
         for (const QString &n : names.mid(i, 150)) {
-            q.addQueryItem(QStringLiteral("arg[]"), n);
+            q.addQueryItem(QStringLiteral("arg[]"), queryValue(n));
         }
         url.setQuery(q);
         out += parseAurRpc(get(url, error), error);
@@ -145,7 +157,7 @@ QByteArray aurFetchFileBlocking(const QString &packageBase, const QString &file,
 {
     QUrl url(base + QStringLiteral("/cgit/aur.git/plain/") + QString::fromLatin1(QUrl::toPercentEncoding(file, "/")));
     QUrlQuery q;
-    q.addQueryItem(QStringLiteral("h"), packageBase);
+    q.addQueryItem(QStringLiteral("h"), queryValue(packageBase));
     url.setQuery(q);
     return get(url, error);
 }

@@ -244,10 +244,12 @@ bool AppImageController::discardDuplicate(const QString &path)
     return ok;
 }
 
-QVariantMap AppImageController::state(const QString &path) const
+namespace
 {
-    const IntegrationState s = m_manager.state(path);
-    const AppSettings a = m_manager.settings(path);
+QVariantMap stateMap(const AppImageManager &mgr, const QString &path)
+{
+    const IntegrationState s = mgr.state(path);
+    const AppSettings a = mgr.settings(path);
     return {{QStringLiteral("inMenu"), s.inMenu},
             {QStringLiteral("hasShortcut"), s.hasShortcut},
             {QStringLiteral("autostart"), s.autostart},
@@ -255,8 +257,47 @@ QVariantMap AppImageController::state(const QString &path) const
             {QStringLiteral("args"), a.args},
             {QStringLiteral("env"), a.env.join(QLatin1Char('\n'))},
             {QStringLiteral("firejail"), a.firejail},
-            {QStringLiteral("hasPrevious"), !m_manager.previousVersion(path).isEmpty()},
+            {QStringLiteral("hasPrevious"), !mgr.previousVersion(path).isEmpty()},
             {QStringLiteral("hasUpdateInfo"), !readUpdateInformation(path).isEmpty()}};
+}
+} // namespace
+
+QVariantMap AppImageController::state(const QString &path) const
+{
+    return stateMap(m_manager, path);
+}
+
+QVariantMap AppImageController::cachedState(const QString &path)
+{
+    const auto it = m_stateCache.constFind(path);
+    const bool fresh = it != m_stateCache.constEnd() && it->revision == m_revision;
+    if (!fresh && !m_stateLoading.contains(path)) {
+        m_stateLoading.insert(path);
+        const int revision = m_revision;
+        auto *w = new QFutureWatcher<QVariantMap>(this);
+        connect(w, &QFutureWatcherBase::finished, this, [this, w, path, revision] {
+            m_stateCache.insert(path, {w->result(), revision});
+            m_stateLoading.remove(path);
+            w->deleteLater();
+            Q_EMIT revisionChanged(); // same number: the cards read their cached state again
+        });
+        w->setFuture(m_work.track(QtConcurrent::run([mgr = m_manager, path] { return stateMap(mgr, path); })));
+    }
+    if (it == m_stateCache.constEnd()) {
+        return {{QStringLiteral("loading"), true}};
+    }
+    return it->map; // the last answer, until the new one arrives
+}
+
+void AppImageController::requestRemovalPlan(const QString &path)
+{
+    auto *w = new QFutureWatcher<QVariantMap>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w, path] {
+        const QVariantMap plan = w->result();
+        w->deleteLater();
+        Q_EMIT removalPlanReady(path, plan);
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this, path] { return planRemoval(path); })));
 }
 
 void AppImageController::setInMenu(const QString &path, bool on)
@@ -317,12 +358,23 @@ void AppImageController::remove(const QString &path, const QStringList &relatedC
     });
 }
 
-void AppImageController::fixIssue(int index)
+void AppImageController::fixIssue(const QString &path)
 {
-    if (index < 0 || index >= m_issueList.size()) {
-        return;
-    }
-    run(QStringLiteral("fix"), [mgr = m_manager, issue = m_issueList.at(index)] { return mgr.fix(issue); }, true);
+    run(
+        QStringLiteral("fix"),
+        [mgr = m_manager, path] {
+            // Look again: the problem may be gone, or the list may have been rebuilt since it was shown.
+            for (const HealthIssue &i : mgr.healthCheck()) {
+                if (i.path == path) {
+                    return mgr.fix(i);
+                }
+            }
+            OpResult r;
+            r.ok = true;
+            r.message = QObject::tr("That problem is no longer there");
+            return r;
+        },
+        true);
     // Re-check once the fix has run.
     connect(
         this, &AppImageController::operationFinished, this,

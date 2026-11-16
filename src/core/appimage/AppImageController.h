@@ -8,6 +8,7 @@
 #include "jobs/PendingWork.h"
 
 #include <QObject>
+#include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -51,7 +52,12 @@ class AppImageController : public QObject
     Q_INVOKABLE bool discardDuplicate(const QString &path); // moves a stray, already-imported copy to the trash
 
     // Integration
+    // Synchronous, and slow for an AppImage with no launchers (it is unpacked to read its name). The UI uses
+    // cachedState(), which answers at once from a cache and refreshes it in the background.
     Q_INVOKABLE QVariantMap state(const QString &path) const;
+    // As state(), plus "loading": true while the first answer for this path is still being worked out.
+    // revisionChanged() is emitted when a background answer arrives.
+    Q_INVOKABLE QVariantMap cachedState(const QString &path);
     Q_INVOKABLE void setInMenu(const QString &path, bool on);
     Q_INVOKABLE void setShortcut(const QString &path, bool on);
     Q_INVOKABLE void setAutostart(const QString &path, bool on);
@@ -60,10 +66,13 @@ class AppImageController : public QObject
 
     // Removal: review first, then confirm with the folders the user ticked.
     Q_INVOKABLE QVariantMap planRemoval(const QString &path) const;
+    // The same plan worked out in the background; answered by removalPlanReady().
+    Q_INVOKABLE void requestRemovalPlan(const QString &path);
     Q_INVOKABLE void remove(const QString &path, const QStringList &relatedChosen);
 
     // Health
-    Q_INVOKABLE void fixIssue(int index);
+    // By the issue's path, re-checked when the fix runs, so a list that changed meanwhile never fixes the wrong one.
+    Q_INVOKABLE void fixIssue(const QString &path);
     Q_INVOKABLE void fixAllIssues();
 
     // Updates (network only when these are called)
@@ -84,6 +93,7 @@ class AppImageController : public QObject
     void operationFinished(const QString &operation, bool ok, const QString &message, const QString &path);
     void updateChecked(const QString &path, const QVariantMap &result);
     void updateProgress(const QString &path, double received, double total);
+    void removalPlanReady(const QString &path, const QVariantMap &plan);
 
   private:
     void run(const QString &operation, std::function<OpResult()> work, bool inventoryChanged = true);
@@ -97,6 +107,12 @@ class AppImageController : public QObject
     QHash<QString, UpdateCheck> m_checks;
     int m_busy = 0;
     int m_revision = 0;
+    struct CachedState {
+        QVariantMap map;
+        int revision = -1; // m_revision when it was worked out
+    };
+    QHash<QString, CachedState> m_stateCache;
+    QSet<QString> m_stateLoading;
 
   private:
     // Last member: waits for background work that uses this object before the rest is destroyed.

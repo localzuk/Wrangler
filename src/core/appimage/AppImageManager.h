@@ -7,8 +7,8 @@
 #include "appimage/AppImagePaths.h"
 
 #include <QList>
-#include <functional>
 #include <QStringList>
+#include <functional>
 
 namespace Wrangler
 {
@@ -45,11 +45,11 @@ struct IntegrationState {
 struct LibraryMovePlan {
     bool ok = false;
     QString error;
-    QString folder;       // the new library, cleaned
-    QStringList files;    // AppImages in the current library that could be moved (file names)
-    qint64 bytes = 0;     // their total size
+    QString folder;         // the new library, cleaned
+    QStringList files;      // AppImages in the current library that could be moved (file names)
+    qint64 bytes = 0;       // their total size
     bool sameVolume = true; // false: moving means copying every byte first
-    QStringList clashes;  // names that already exist in the new folder; those would be renamed
+    QStringList clashes;    // names that already exist in the new folder; those would be renamed
 };
 
 struct RelatedDir {
@@ -128,7 +128,8 @@ class AppImageManager
     // What we last installed through an update, for the next check: {asset, size, tag}.
     QStringList installedAsset(const QString &path) const;
 
-    // Config group for an AppImage id, e.g. for tests.
+    // The id that names this AppImage's launchers, icons and settings group: the one its launchers already use,
+    // else a slug of its name that no other AppImage has claimed ("krita", then "krita-2", ...).
     QString idFor(const QString &path) const;
 
   private:
@@ -142,6 +143,8 @@ class AppImageManager
         bool ok = false;
     };
     Prepared prepare(const QString &path) const;
+    QString uniqueId(const QString &absPath, const QString &name) const;
+    bool idTakenByOther(const QString &id, const QString &absPath) const;
     QString installIcon(const QString &id, const AppImageInfo &info) const;
     void removeIcons(const QString &id) const;
     QString launcherFileName(const QString &id) const
