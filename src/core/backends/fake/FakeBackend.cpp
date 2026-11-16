@@ -3,6 +3,8 @@
 
 #include "backends/fake/FakeBackend.h"
 
+#include <QHash>
+
 #include <QFuture>
 
 namespace Wrangler
@@ -25,6 +27,24 @@ Item make(Source s, const char *id, const char *name, const char *ver, const cha
     i.explicitlyInstalled = expl;
     i.origin = QString::fromLatin1(origin);
     return i;
+}
+
+// Stock theme icons (present in every Breeze install), so screenshots and demos look the same everywhere.
+QString fakeIcon(const QString &id)
+{
+    static const QHash<QString, QString> icons = {
+        {QStringLiteral("krita"), QStringLiteral("applications-graphics")},
+        {QStringLiteral("org.kde.krita"), QStringLiteral("applications-graphics")},
+        {QStringLiteral("firefox"), QStringLiteral("internet-web-browser")},
+        {QStringLiteral("kate"), QStringLiteral("accessories-text-editor")},
+        {QStringLiteral("htop"), QStringLiteral("utilities-terminal")},
+        {QStringLiteral("org.videolan.VLC"), QStringLiteral("applications-multimedia")},
+        {QStringLiteral("spotify"), QStringLiteral("applications-multimedia")},
+        {QStringLiteral("curseforge"), QStringLiteral("applications-games")},
+        {QStringLiteral("GitHub-Copilot"), QStringLiteral("applications-development")},
+        {QStringLiteral("paru"), QStringLiteral("system-software-install")},
+    };
+    return icons.value(id);
 }
 
 void dep(Inventory &inv, Source fs, const char *from, Source ts, const char *to, EdgeType t = EdgeType::Depends)
@@ -80,6 +100,9 @@ Inventory FakeBackend::fixture()
         make(S::AppImage, "GitHub-Copilot", "GitHub Copilot", "0.9", "Copilot desktop client", 160, K::Application,
              true, "~/Applications"),
     };
+    for (Item &it : inv.items) {
+        it.icon = fakeIcon(it.ref.id);
+    }
     for (Item &i : inv.items) {
         i.category = i.kind == K::Application ? QStringLiteral("Apps") : QStringLiteral("Building blocks");
     }

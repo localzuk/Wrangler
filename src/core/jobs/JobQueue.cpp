@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaEnum>
+#include <QSaveFile>
 
 namespace Wrangler
 {
@@ -71,6 +72,15 @@ void JobQueue::setLogFile(const QString &path)
     }
     if (history.size() > MaxHistory) {
         history = history.mid(history.size() - MaxHistory);
+        f.close();
+        // The file is only ever appended to; keep it to what is shown, or it grows for as long as Wrangler is used.
+        QSaveFile out(path);
+        if (out.open(QIODevice::WriteOnly)) {
+            for (const Record &r : std::as_const(history)) {
+                out.write(recordLine(r));
+            }
+            out.commit();
+        }
     }
     if (history.isEmpty()) {
         return;
@@ -78,6 +88,20 @@ void JobQueue::setLogFile(const QString &path)
     beginInsertRows({}, 0, int(history.size()) - 1);
     m_records = history + m_records;
     endInsertRows();
+}
+
+QByteArray JobQueue::recordLine(const Record &r)
+{
+    QJsonObject o{{QStringLiteral("id"), r.id},
+                  {QStringLiteral("title"), r.title},
+                  {QStringLiteral("source"), int(r.source)},
+                  {QStringLiteral("state"), int(r.state)},
+                  {QStringLiteral("started"), r.started.toString(Qt::ISODate)},
+                  {QStringLiteral("finished"), r.finished.toString(Qt::ISODate)},
+                  {QStringLiteral("summary"), r.summary},
+                  {QStringLiteral("log"), QJsonArray::fromStringList(r.log)},
+                  {QStringLiteral("commands"), QJsonArray::fromStringList(r.commands)}};
+    return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
 }
 
 void JobQueue::persist(const Record &r) const
@@ -90,16 +114,7 @@ void JobQueue::persist(const Record &r) const
     if (!f.open(QIODevice::Append)) {
         return;
     }
-    QJsonObject o{{QStringLiteral("id"), r.id},
-                  {QStringLiteral("title"), r.title},
-                  {QStringLiteral("source"), int(r.source)},
-                  {QStringLiteral("state"), int(r.state)},
-                  {QStringLiteral("started"), r.started.toString(Qt::ISODate)},
-                  {QStringLiteral("finished"), r.finished.toString(Qt::ISODate)},
-                  {QStringLiteral("summary"), r.summary},
-                  {QStringLiteral("log"), QJsonArray::fromStringList(r.log)},
-                  {QStringLiteral("commands"), QJsonArray::fromStringList(r.commands)}};
-    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n');
+    f.write(recordLine(r));
 }
 
 int JobQueue::rowOf(int id) const
@@ -211,7 +226,7 @@ void JobQueue::finishRecord(int id, bool ok)
     if (r.state == Running || r.state == Failed) { // Failed: the factory could not even build the job
         if (r.job) {
             r.summary = r.job->summary();
-            if (r.state == Running && r.job->summary().isEmpty() == false && !ok && r.summary == tr("Cancelled")) {
+            if (r.state == Running && !ok && r.job->cancelRequested()) {
                 r.state = Cancelled;
             } else {
                 r.state = ok ? Succeeded : Failed;
@@ -258,6 +273,9 @@ void JobQueue::cancel(int id)
         Q_EMIT activeCountChanged();
         changed(row);
         persist(r);
+        // Whoever waits for this job (a follow-up notice, say) hears that it ended too.
+        const QString title = r.title, summary = r.summary;
+        Q_EMIT jobFinished(id, false, title, summary);
     } else if (r.state == Running && r.job) {
         r.job->cancel();
     }

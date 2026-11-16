@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "AlpmScratch.h"
 #include "backends/alpm/AlpmBackend.h"
 #include "graph/RemovalPlanner.h"
 #include "graph/SystemGraph.h"
@@ -8,6 +9,7 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QSet>
+#include <QStandardPaths>
 #include <QtTest>
 
 using namespace Wrangler;
@@ -28,6 +30,80 @@ Item node(int i, bool expl, qint64 size = 10)
 class RemovalPlannerTest : public QObject
 {
     Q_OBJECT
+  private:
+    // The cleanup page's default orphan selection for the database at root/dbPath must be exactly
+    // `pacman -Qdt`, and removing it all must match `pacman -Rsp`. Returns whether there were any orphans;
+    // `removed` gets the names the plan would remove. Failures are recorded with QVERIFY.
+    static bool compareOrphansWithPacman(const QString &root, const QString &dbPath, const QString &conf,
+                                         QStringList *removed)
+    {
+        AlpmBackend backend(root, dbPath, QString());
+        const SystemGraph g = SystemGraph::build(backend.readInventory());
+        QSet<QString> ours;
+        QList<int> heads;
+        for (int n = 0; n < g.nodeCount(); ++n) {
+            const Source src = g.item(n).ref.source;
+            if ((src != Source::Native && src != Source::Aur) || !g.isOrphan(n) || !g.hardIn(n).isEmpty()) {
+                continue;
+            }
+            bool optionalUse = false;
+            for (const auto &l : g.dependents(n)) {
+                optionalUse = optionalUse || l.type == EdgeType::OptDepends;
+            }
+            if (!optionalUse) {
+                ours.insert(g.item(n).name);
+                heads << n;
+            }
+        }
+        const QStringList where{QStringLiteral("--root"),   root, QStringLiteral("--dbpath"), dbPath,
+                                QStringLiteral("--config"), conf};
+        auto lines = [](QProcess &p) {
+            QSet<QString> out;
+            for (const QByteArray &l : p.readAllStandardOutput().split('\n')) {
+                if (!l.trimmed().isEmpty()) {
+                    out.insert(QString::fromUtf8(l.trimmed()));
+                }
+            }
+            return out;
+        };
+        QProcess p;
+        p.start(QStringLiteral("pacman"), where + QStringList{QStringLiteral("-Qdtq")});
+        [&] { QVERIFY(p.waitForFinished(30000)); }();
+        const QSet<QString> pacman = lines(p);
+        [&] {
+            QVERIFY2(ours == pacman,
+                     qPrintable(QStringList((ours - pacman).values()).join(QLatin1Char(',')) + QStringLiteral(" | ") +
+                                QStringList((pacman - ours).values()).join(QLatin1Char(','))));
+        }();
+        if (heads.isEmpty() || QTest::currentTestFailed()) {
+            return !heads.isEmpty();
+        }
+
+        const RemovalPreview all = planRemoval(g, heads, true, false);
+        QStringList args =
+            where + QStringList{QStringLiteral("-Rsp"), QStringLiteral("--print-format"), QStringLiteral("%n")};
+        for (int h : heads) {
+            args << g.item(h).name;
+        }
+        QProcess rs;
+        rs.start(QStringLiteral("pacman"), args);
+        QSet<QString> got;
+        for (int v : all.toRemove) {
+            got.insert(g.item(v).name);
+        }
+        [&] {
+            QVERIFY(!all.blocked());
+            QVERIFY(rs.waitForFinished(30000));
+            QVERIFY2(rs.exitCode() == 0, rs.readAllStandardError().constData());
+            const QSet<QString> expected = lines(rs);
+            QVERIFY2(got == expected,
+                     qPrintable(QStringList((got - expected).values()).join(QLatin1Char(',')) + QStringLiteral(" | ") +
+                                QStringList((expected - got).values()).join(QLatin1Char(','))));
+        }();
+        *removed = got.values();
+        return true;
+    }
+
   private Q_SLOTS:
     void removingOnlyTheTargetLeavesItsDependencies()
     {
@@ -111,69 +187,50 @@ class RemovalPlannerTest : public QObject
     }
 
     // Phase 4 acceptance: the orphans the cleanup page ticks by default are exactly `pacman -Qdt`, and removing them
-    // together is not blocked and frees only what `pacman -Rs` on them would.
+    // together is not blocked and frees only what `pacman -Rs` on them would. Checked on a scratch root with known
+    // orphans (always), and on this machine's own database when it has one.
     void defaultOrphanSelectionMatchesPacmanQdt()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
+            QSKIP("pacman is not installed");
+        }
+        ScratchRoot s;
+        using P = ScratchRoot::Pkg;
+        auto dep = [](const QString &name, const QStringList &depends = {}) {
+            P p;
+            p.name = name;
+            p.depends = depends;
+            p.explicitReason = false;
+            return p;
+        };
+        P app;
+        app.name = QStringLiteral("app");
+        app.depends = {QStringLiteral("liba")};
+        // top and lone are orphans; leaf goes with top; liba stays, because app still needs it.
+        QVERIFY(s.install({app, dep(QStringLiteral("liba")),
+                           dep(QStringLiteral("top"), {QStringLiteral("leaf"), QStringLiteral("liba")}),
+                           dep(QStringLiteral("leaf")), dep(QStringLiteral("lone"))}));
+        QStringList removed;
+        QVERIFY(compareOrphansWithPacman(s.ctx.root, s.ctx.dbPath, s.ctx.confFile, &removed));
+        removed.sort();
+        QCOMPARE(removed, (QStringList{QStringLiteral("leaf"), QStringLiteral("lone"), QStringLiteral("top")}));
+    }
+
+    void defaultOrphanSelectionMatchesPacmanQdtOnThisMachine()
     {
         if (!QFile::exists(QStringLiteral("/var/lib/pacman/local"))) {
             QSKIP("no pacman database");
         }
-        AlpmBackend backend(QStringLiteral("/"), QStringLiteral("/var/lib/pacman"), QString());
-        const SystemGraph g = SystemGraph::build(backend.readInventory());
-        QSet<QString> ours;
-        QList<int> heads;
-        for (int n = 0; n < g.nodeCount(); ++n) {
-            const Source src = g.item(n).ref.source;
-            if ((src != Source::Native && src != Source::Aur) || !g.isOrphan(n) || !g.hardIn(n).isEmpty()) {
-                continue;
-            }
-            bool optionalUse = false;
-            for (const auto &l : g.dependents(n)) {
-                optionalUse = optionalUse || l.type == EdgeType::OptDepends;
-            }
-            if (!optionalUse) {
-                ours.insert(g.item(n).name);
-                heads << n;
-            }
+        QStringList removed;
+        const bool hadOrphans = compareOrphansWithPacman(QStringLiteral("/"), QStringLiteral("/var/lib/pacman"),
+                                                         QStringLiteral("/etc/pacman.conf"), &removed);
+        if (QTest::currentTestFailed()) {
+            return;
         }
-        QProcess p;
-        p.start(QStringLiteral("pacman"), {QStringLiteral("-Qdtq")});
-        QVERIFY(p.waitForFinished(30000));
-        QSet<QString> pacman;
-        for (const QByteArray &l : p.readAllStandardOutput().split('\n')) {
-            if (!l.trimmed().isEmpty()) {
-                pacman.insert(QString::fromUtf8(l.trimmed()));
-            }
+        if (!hadOrphans) {
+            QSKIP("this machine has no orphans; the (empty) selection matched pacman -Qdt");
         }
-        QVERIFY2(ours == pacman,
-                 qPrintable(QStringList((ours - pacman).values()).join(QLatin1Char(',')) + QStringLiteral(" | ") +
-                            QStringList((pacman - ours).values()).join(QLatin1Char(','))));
-        QVERIFY(!heads.isEmpty());
-
-        const RemovalPreview all = planRemoval(g, heads, true, false);
-        QVERIFY(!all.blocked());
-        // pacman -Rs on the same list removes the same set.
-        QStringList args{QStringLiteral("-Rsp"), QStringLiteral("--print-format"), QStringLiteral("%n")};
-        for (int h : heads) {
-            args << g.item(h).name;
-        }
-        QProcess rs;
-        rs.start(QStringLiteral("pacman"), args);
-        QVERIFY(rs.waitForFinished(30000));
-        QCOMPARE(rs.exitCode(), 0);
-        QSet<QString> expected, got;
-        for (const QByteArray &l : rs.readAllStandardOutput().split('\n')) {
-            if (!l.trimmed().isEmpty()) {
-                expected.insert(QString::fromUtf8(l.trimmed()));
-            }
-        }
-        for (int v : all.toRemove) {
-            got.insert(g.item(v).name);
-        }
-        QVERIFY2(got == expected,
-                 qPrintable(QStringList((got - expected).values()).join(QLatin1Char(',')) + QStringLiteral(" | ") +
-                            QStringList((expected - got).values()).join(QLatin1Char(','))));
-        qInfo("default cleanup selection = pacman -Qdt (%d packages); removing them frees %d packages",
-              int(heads.size()), int(all.toRemove.size()));
+        qInfo("default cleanup selection = pacman -Qdt; removing it frees %d packages", int(removed.size()));
     }
 
     // `pacman -Rsp` is what the plan has to agree with, blocked or not.

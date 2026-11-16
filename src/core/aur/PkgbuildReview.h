@@ -34,6 +34,15 @@ struct Finding {
 QList<Finding> scanPkgbuild(const QString &pkgbuild, const SrcInfo &info = {});
 QList<Finding> scanInstallScript(const QString &script);
 
+// .SRCINFO is written by the uploader and is not checked against the PKGBUILD, so the review does not rely on it
+// alone. The install scripts the PKGBUILD itself names (install=..., with $pkgname/$pkgbase filled in from info);
+// a name that still holds a shell expansion is returned as it is, so the caller can flag it.
+QStringList pkgbuildInstallFiles(const QString &pkgbuild, const SrcInfo &info);
+// Sources that are files in the package's own git repository (patches, scripts, units), not downloads.
+QStringList localSourceFiles(const SrcInfo &info);
+// A plain file name at the top of the package repository: nothing that could point elsewhere.
+bool safeRepoFileName(const QString &name);
+
 // Unified-style line diff ("+", "-", " " prefixes, 3 lines of context) between the last recipe the user approved and
 // this one. Empty when they are identical.
 QString diffText(const QString &before, const QString &after);

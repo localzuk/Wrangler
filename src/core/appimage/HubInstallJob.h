@@ -33,6 +33,7 @@ class HubInstallJob : public Job
   private:
     void downloadAsset(const QString &name, const QString &url);
     void fail(const QString &why);
+    void writeChunk();
 
     AppImagePaths m_paths;
     AppImageManager m_manager;
@@ -42,5 +43,8 @@ class HubInstallJob : public Job
     QNetworkReply *m_reply = nullptr;
     QFile *m_file = nullptr;
     bool m_cancelled = false;
+    bool m_writeFailed = false;
+    qint64 m_expectedSize = 0; // from the release; 0 when it does not say
+    QString m_expectedSha256;  // from the release's asset "digest", when GitHub provides one
 };
 } // namespace Wrangler

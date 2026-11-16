@@ -259,7 +259,10 @@ class SystemGraphTest : public QObject
             }
         }
         qInfo("compared %d packages with pacman -Rsp, %d mismatches", checked, mismatches);
-        QCOMPARE(checked, 20);
+        // A minimal system (a CI container) may have fewer than 20 packages pacman is willing to remove.
+        if (checked == 0) {
+            QSKIP("no explicitly installed package that pacman would remove");
+        }
         QCOMPARE(mismatches, 0);
     }
 

@@ -88,7 +88,9 @@ const QList<Rule> &rules()
         {"base64\\s+(-d|--decode)", Finding::Danger, "Decodes hidden data: legitimate recipes rarely need to"},
         {"\\bsudo\\b|\\bdoas\\b|\\bsu\\s+-", Finding::Danger,
          "Asks for administrator rights inside a build; makepkg never needs that"},
-        {"rm\\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\\s+(/|~|\\$HOME|\\$\\{HOME\\}|/(usr|etc|bin|boot|var|home|opt))/?\\*?(\\s|$)", Finding::Danger, "Deletes from your home or the whole system"},
+        {"rm\\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\\s+(/|~|\\$HOME|\\$\\{HOME\\}|/"
+         "(usr|etc|bin|boot|var|home|opt))/?\\*?(\\s|$)",
+         Finding::Danger, "Deletes from your home or the whole system"},
         {"chmod\\s+(-R\\s+)?[0-7]*777", Finding::Warning, "Makes files writable by everybody"},
         {"\\.ssh|id_rsa|id_ed25519|\\.gnupg|\\.mozilla|\\.config/(chromium|google-chrome)|keyring|wallet",
          Finding::Danger, "Touches keys, browser profiles or password stores"},
@@ -108,12 +110,14 @@ QList<Finding> scanPkgbuild(const QString &text, const SrcInfo &info)
 {
     QList<Finding> out;
     const QStringList lines = text.split(QLatin1Char('\n'));
-    static QList<QRegularExpression> compiled;
-    if (compiled.isEmpty()) {
+    // Built once, thread-safely: plans for several packages are scanned on worker threads at the same time.
+    static const QList<QRegularExpression> compiled = [] {
+        QList<QRegularExpression> c;
         for (const Rule &r : rules()) {
-            compiled << QRegularExpression(QString::fromLatin1(r.pattern), QRegularExpression::MultilineOption);
+            c << QRegularExpression(QString::fromLatin1(r.pattern), QRegularExpression::MultilineOption);
         }
-    }
+        return c;
+    }();
     for (qsizetype li = 0; li < lines.size(); ++li) {
         const QString &line = lines.at(li);
         if (line.trimmed().startsWith(QLatin1Char('#'))) {
@@ -201,6 +205,46 @@ QList<Finding> scanInstallScript(const QString &script)
         }
     }
     return out;
+}
+
+QStringList pkgbuildInstallFiles(const QString &pkgbuild, const SrcInfo &info)
+{
+    // install=foo.install, install="$pkgname.install", install='${pkgbase}.install'; also inside package_x().
+    static const QRegularExpression re(QStringLiteral("^\\s*install\\s*=\\s*([\"']?)([^\"'\\s;#)]+)\\1"),
+                                       QRegularExpression::MultilineOption);
+    const QString pkgname = info.pkgname.isEmpty() ? info.pkgbase : info.pkgname;
+    const QString pkgbase = info.pkgbase.isEmpty() ? info.pkgname : info.pkgbase;
+    QStringList out;
+    for (auto it = re.globalMatch(pkgbuild); it.hasNext();) {
+        QString name = it.next().captured(2);
+        name.replace(QLatin1String("${pkgname}"), pkgname).replace(QLatin1String("$pkgname"), pkgname);
+        name.replace(QLatin1String("${pkgbase}"), pkgbase).replace(QLatin1String("$pkgbase"), pkgbase);
+        if (!name.isEmpty() && !out.contains(name)) {
+            out << name;
+        }
+    }
+    return out;
+}
+
+QStringList localSourceFiles(const SrcInfo &info)
+{
+    QStringList out;
+    for (const QString &src : info.sources) {
+        const QString target = src.contains(QLatin1String("::")) ? src.section(QLatin1String("::"), 1) : src;
+        if (target.contains(QLatin1String("://")) || target.contains(QLatin1Char('$'))) {
+            continue; // a download, or something only the shell can work out
+        }
+        if (safeRepoFileName(target) && !out.contains(target)) {
+            out << target;
+        }
+    }
+    return out;
+}
+
+bool safeRepoFileName(const QString &name)
+{
+    return !name.isEmpty() && name.size() <= 255 && name != QLatin1String(".") && name != QLatin1String("..") &&
+           !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\')) && !name.contains(QChar(0));
 }
 
 QString diffText(const QString &before, const QString &after)
@@ -292,22 +336,42 @@ bool ReviewStore::save(const QString &package, const QMap<QString, QString> &fil
     if (!validName(package)) {
         return false;
     }
+    // Written to a hidden folder next to it first and swapped in only when complete, so a failed save keeps the
+    // last approved recipe instead of leaving half of each. Package names never start with a dot, so the hidden
+    // names cannot clash with a package.
     const QString dir = m_dir + QLatin1Char('/') + package;
-    QDir().mkpath(dir);
-    for (const QString &old : QDir(dir).entryList(QDir::Files | QDir::Hidden)) {
-        QFile::remove(dir + QLatin1Char('/') + old);
+    const QString staging = m_dir + QStringLiteral("/.saving-") + package;
+    const QString retired = m_dir + QStringLiteral("/.old-") + package;
+    QDir(staging).removeRecursively();
+    QDir(retired).removeRecursively();
+    if (!QDir().mkpath(staging)) {
+        return false;
     }
     for (auto it = files.cbegin(); it != files.cend(); ++it) {
         // Only plain file names: nothing in a recipe decides where a file lands.
         if (it.key() != QFileInfo(it.key()).fileName() ||
-            it.key().startsWith(QLatin1Char('.')) && it.key() != QLatin1String(".SRCINFO")) {
+            (it.key().startsWith(QLatin1Char('.')) && it.key() != QLatin1String(".SRCINFO"))) {
             continue;
         }
-        QSaveFile f(dir + QLatin1Char('/') + it.key());
+        QSaveFile f(staging + QLatin1Char('/') + it.key());
         if (!f.open(QIODevice::WriteOnly) || f.write(it.value().toUtf8()) < 0 || !f.commit()) {
+            QDir(staging).removeRecursively();
             return false;
         }
     }
+    const bool hadOld = QFileInfo(dir).isDir();
+    if (hadOld && !QDir().rename(dir, retired)) {
+        QDir(staging).removeRecursively();
+        return false;
+    }
+    if (!QDir().rename(staging, dir)) {
+        if (hadOld) {
+            QDir().rename(retired, dir);
+        }
+        QDir(staging).removeRecursively();
+        return false;
+    }
+    QDir(retired).removeRecursively();
     return true;
 }
 } // namespace Wrangler

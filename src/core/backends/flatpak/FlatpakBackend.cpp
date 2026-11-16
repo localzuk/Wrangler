@@ -160,7 +160,7 @@ Inventory FlatpakBackend::readInventory() const
 
 QFuture<Inventory> FlatpakBackend::loadInstalled()
 {
-    return QtConcurrent::run([this] { return readInventory(); });
+    return m_work.track(QtConcurrent::run([this] { return readInventory(); }));
 }
 
 QFuture<QList<CatalogEntry>> FlatpakBackend::loadCatalog()

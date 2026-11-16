@@ -19,16 +19,18 @@
 // The Qt context (the class name) is not a gettext context; only an explicit disambiguation is.
 class CoreTranslator : public QTranslator
 {
-public:
+  public:
     // Looks for <dir>/<language>/LC_MESSAGES/<domain>.mo in the standard "locale" folders, for each language in turn;
     // the first language that has a catalogue wins.
-    explicit CoreTranslator(QObject *parent = nullptr, const QString &domain = QStringLiteral("wrangler")) : QTranslator(parent)
+    explicit CoreTranslator(QObject *parent = nullptr, const QString &domain = QStringLiteral("wrangler"))
+        : QTranslator(parent)
     {
-        const QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("locale"),
-                                                           QStandardPaths::LocateDirectory);
+        const QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation,
+                                                           QStringLiteral("locale"), QStandardPaths::LocateDirectory);
         for (const QString &lang : KLocalizedString::languages()) {
             for (const QString &dir : dirs) {
-                if (load(dir + QLatin1Char('/') + lang + QStringLiteral("/LC_MESSAGES/") + domain + QStringLiteral(".mo"))) {
+                if (load(dir + QLatin1Char('/') + lang + QStringLiteral("/LC_MESSAGES/") + domain +
+                         QStringLiteral(".mo"))) {
                     return;
                 }
             }
@@ -37,7 +39,8 @@ public:
 
     bool isEmpty() const override { return m_messages.isEmpty(); }
 
-    QString translate(const char *, const char *sourceText, const char *disambiguation = nullptr, int = -1) const override
+    QString translate(const char *, const char *sourceText, const char *disambiguation = nullptr,
+                      int = -1) const override
     {
         QByteArray key;
         if (disambiguation && *disambiguation) {
@@ -48,7 +51,7 @@ public:
         return it == m_messages.constEnd() ? QString() : QString::fromUtf8(it.value());
     }
 
-private:
+  private:
     static quint32 u32(const QByteArray &d, qsizetype off, bool swap)
     {
         if (off < 0 || off + 4 > d.size()) {

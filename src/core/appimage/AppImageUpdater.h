@@ -31,10 +31,23 @@ struct UpdateCheck {
     QString error;
     QString latestName; // release asset / file name
     QString downloadUrl;
-    qint64 size = 0;
+    qint64 size = 0; // expected size of the download; 0 when unknown
+    QString sha256;  // expected hex digest, from the release (GitHub's asset "digest"), if it gives one
+    QString sha1;    // expected hex digest, from the .zsync control file, if there is one
     QString tag;
     QString note; // how "available" was decided
 };
+
+// The header of a .zsync control file: what the full file must look like.
+struct ZsyncHeader {
+    bool ok = false;
+    QString fileName, url, sha1;
+    qint64 length = -1;
+};
+ZsyncHeader parseZsyncHeader(const QByteArray &data);
+
+// Checks a finished download against what the release said it would be. Empty when it matches.
+QString verifyDownload(const QString &file, const UpdateCheck &expected);
 
 // Checks and downloads updates over HTTPS. It only ever talks to the network when asked to.
 // The built-in checker understands GitHub releases and plain zsync URLs; appimageupdatetool is not required.
@@ -61,9 +74,12 @@ class AppImageUpdater : public QObject
         UpdateCheck check;
         QFile *file = nullptr;
         QNetworkReply *reply = nullptr;
+        bool writeFailed = false;
     };
     void finishCheckGitHub(const QString &path, const UpdateInfo &info, QNetworkReply *reply);
-    void finishCheckZsync(const QString &path, QNetworkReply *reply, const QString &imageUrl);
+    void finishCheckZsync(const QString &path, QNetworkReply *reply, const QString &imageUrl,
+                          const ZsyncHeader &header);
+    void checkZsyncImage(const QString &path, const QString &imageUrl, const ZsyncHeader &header);
     void emitFailure(const QString &path, const QString &error);
 
     AppImageManager m_manager;

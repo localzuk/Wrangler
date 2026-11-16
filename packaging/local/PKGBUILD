@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Builds and installs the source tree this file sits in. Nothing is downloaded.
+#   cd packaging/local && makepkg -si
+pkgname=wrangler-local
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='See, understand and control all software on a KDE Plasma machine (built from a local checkout)'
+arch=(x86_64)
+url='https://github.com/localzuk/Wrangler'
+license=(GPL-3.0-or-later)
+depends=(qt6-base qt6-declarative kirigami kirigami-addons ki18n kcoreaddons kcrash kparts qqc2-desktop-style breeze-icons pacman flatpak appstream-qt squashfs-tools libyaml graphviz kauth knotifications kstatusnotifieritem krunner polkit)
+optdepends=('konsole: show AUR builds inside the window instead of a separate terminal'
+            'paru: build AUR packages (yay also works)'
+            "flatpak-kcm: change a Flatpak app's permissions from System Settings"
+            'firejail: run AppImages in a sandbox'
+            'appimageupdatetool: update AppImages that carry update information'
+            'snapd: manage Snap packages')
+makedepends=(cmake extra-cmake-modules qt6-tools pkgconf gettext)
+provides=(wrangler)
+conflicts=(wrangler)
+options=(!debug)
+source=()
+
+# The checkout is two directories up from this file ($startdir is where makepkg was run).
+_src="$(realpath "$startdir/../..")"
+
+build() {
+  cmake -S "$_src" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

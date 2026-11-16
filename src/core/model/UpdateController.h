@@ -6,6 +6,7 @@
 #include "helper/AlpmOps.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
+#include "jobs/PendingWork.h"
 #include "model/HistoryModel.h"
 #include "model/Preferences.h"
 #include "updates/NewsFeed.h"
@@ -96,5 +97,9 @@ class UpdateController : public QObject
     QVariantList m_news;
     QStringList m_newsErrors;
     bool m_newsChecking = false;
+
+  private:
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler

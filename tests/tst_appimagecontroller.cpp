@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include <QUrl>
 #include "AppImageFixtures.h"
 #include "appimage/AppImageController.h"
+#include <QUrl>
 
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -89,6 +89,20 @@ class AppImageControllerTest : public QObject
         c.update(app); // no available check: refused
         QVERIFY(!next(done).at(1).toBool());
 
+        // The UI's view of the same state comes from a background worker, then from the cache.
+        c.cachedState(app); // starts the background read
+        QSignalSpy rev(&c, &AppImageController::revisionChanged);
+        QTRY_VERIFY_WITH_TIMEOUT(!c.cachedState(app).value(QStringLiteral("loading")).toBool(), 15000);
+        QCOMPARE(c.cachedState(app).value(QStringLiteral("args")).toString(), QStringLiteral("--fast"));
+        QVERIFY(rev.count() > 0);
+
+        // The removal plan can also be worked out in the background.
+        QSignalSpy planned(&c, &AppImageController::removalPlanReady);
+        c.requestRemovalPlan(app);
+        QVERIFY(planned.wait(15000));
+        QCOMPARE(planned.first().at(0).toString(), app);
+        QVERIFY(planned.first().at(1).toMap().value(QStringLiteral("files")).toStringList().contains(app));
+
         // Removal: review first, nothing is removed by planning.
         const QVariantMap plan = c.planRemoval(app);
         QVERIFY(plan.value(QStringLiteral("files")).toStringList().contains(app));
@@ -171,6 +185,39 @@ class AppImageControllerTest : public QObject
         QVERIFY(next(done).at(1).toBool());
         QVERIFY(QFileInfo(noexec).isExecutable());
         QTRY_COMPARE_WITH_TIMEOUT(c.issues().size(), 0, 15000);
+    }
+
+    void fixingAnIssueThatIsGoneDoesNothing()
+    {
+        const AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/h3"));
+        QDir().mkpath(paths.applications);
+        AppImageController c(paths);
+        QSignalSpy done(&c, &AppImageController::operationFinished);
+        c.fixIssue(paths.applications + QStringLiteral("/not-a-problem.desktop"));
+        QVERIFY(done.wait(15000));
+        QVERIFY(done.first().at(1).toBool());
+        QVERIFY(done.first().at(2).toString().contains(QStringLiteral("no longer")));
+    }
+
+    void fixAllNeverDeletesLaunchersSomeoneElseWrote()
+    {
+        const AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/h2"));
+        QDir().mkpath(paths.library);
+        QDir().mkpath(paths.applications);
+        const QString foreign = paths.applications + QStringLiteral("/mine.desktop");
+        QFile f(foreign);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[Desktop Entry]\nType=Application\nName=Mine\nExec=" + paths.library.toUtf8() + "/Gone.AppImage\n");
+        f.close();
+        AppImageController c(paths);
+        QSignalSpy issues(&c, &AppImageController::issuesChanged);
+        c.checkHealth();
+        QVERIFY(issues.wait(15000));
+        QCOMPARE(c.issues().size(), 1); // reported...
+        QSignalSpy done(&c, &AppImageController::operationFinished);
+        c.fixAllIssues();
+        QVERIFY(done.wait(15000));
+        QVERIFY(QFile::exists(foreign)); // ...but "fix all" leaves it for the user to decide
     }
 };
 

@@ -3,28 +3,30 @@
 
 #include "backends/flatpak/FlatpakPermissions.h"
 
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QFile>
 
 using namespace Wrangler;
 
 class FlatpakPermsTest : public QObject
 {
     Q_OBJECT
-private Q_SLOTS:
+  private Q_SLOTS:
     void onlyAppsHavePermissions()
     {
         QCOMPARE(FlatpakPermissions::appIdForItem(QStringLiteral("app/org.kde.krita/x86_64/stable@system")),
                  QStringLiteral("org.kde.krita"));
         QCOMPARE(FlatpakPermissions::appIdForItem(QStringLiteral("app/org.gimp.GIMP/x86_64/stable@user")),
                  QStringLiteral("org.gimp.GIMP"));
-        QVERIFY(FlatpakPermissions::appIdForItem(QStringLiteral("runtime/org.freedesktop.Platform/x86_64/24.08@system")).isEmpty());
+        QVERIFY(FlatpakPermissions::appIdForItem(QStringLiteral("runtime/org.freedesktop.Platform/x86_64/24.08@system"))
+                    .isEmpty());
         QVERIFY(FlatpakPermissions::appIdForItem(QStringLiteral("nonsense")).isEmpty());
     }
     void hostileIdsAreRefused()
     {
-        QVERIFY(FlatpakPermissions::appIdForItem(QStringLiteral("app/foo.bar;rm -rf ~/x86_64/stable@system")).isEmpty());
+        QVERIFY(
+            FlatpakPermissions::appIdForItem(QStringLiteral("app/foo.bar;rm -rf ~/x86_64/stable@system")).isEmpty());
         QVERIFY(FlatpakPermissions::appIdForItem(QStringLiteral("app/--help/x86_64/stable@system")).isEmpty());
         QVERIFY(!FlatpakPermissions::open(QStringLiteral("--evil")));
         QVERIFY(!FlatpakPermissions::open(QStringLiteral("a b.c")));

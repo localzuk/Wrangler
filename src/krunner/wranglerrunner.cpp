@@ -17,7 +17,7 @@ using namespace Qt::StringLiterals;
 class WranglerRunner : public KRunner::AbstractRunner
 {
     Q_OBJECT
-public:
+  public:
     WranglerRunner(QObject *parent, const KPluginMetaData &metaData) : KRunner::AbstractRunner(parent, metaData)
     {
         addSyntax(u":q:"_s, i18n("Find software to install or manage in Wrangler"));
@@ -25,7 +25,8 @@ public:
 
     void match(KRunner::RunnerContext &context) override
     {
-        const QString index = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/wrangler/catalog.sqlite"_s;
+        const QString index =
+            QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/wrangler/catalog.sqlite"_s;
         QList<KRunner::QueryMatch> matches;
         for (const Wrangler::RunnerHit &h : Wrangler::runnerSearch(index, context.query())) {
             KRunner::QueryMatch m(this);

@@ -10,6 +10,7 @@
 #include "helper/AlpmOps.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
+#include "jobs/PendingWork.h"
 #include "model/ItemListModel.h"
 #include "model/PlanGraphModel.h"
 #include "model/Preferences.h"
@@ -118,6 +119,7 @@ class InstallController : public QObject
         QString channel;
         bool classic = false;
         QMap<QString, QString> reviewFiles; // AUR: the recipe files shown, remembered once the user confirms
+        QString aurBase;                    // AUR: the package base the files came from
         QStringList aurCommand;
     };
     void applySearch(const QString &text, const QList<CatalogApp> &apps);
@@ -156,5 +158,9 @@ class InstallController : public QObject
     QHash<QString, CatalogApp> m_apps;
     QHash<QString, PlanBundle> m_plans;
     QHash<QString, QString> m_memberApp;
+
+  private:
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler

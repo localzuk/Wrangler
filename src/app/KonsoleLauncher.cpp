@@ -4,9 +4,9 @@
 #include "KonsoleLauncher.h"
 
 #include <KParts/ReadOnlyPart>
-#include <kde_terminal_interface.h>
 #include <KPluginFactory>
 #include <KPluginMetaData>
+#include <kde_terminal_interface.h>
 
 #include <QCloseEvent>
 #include <QPointer>
@@ -53,8 +53,12 @@ bool KonsoleLauncher::partAvailable()
 
 void KonsoleLauncher::launch(const QString &title, const QStringList &command)
 {
-    if (m_running || command.isEmpty()) {
-        return; // one build at a time: the job queue already serialises them
+    if (command.isEmpty()) {
+        Q_EMIT finished(); // nothing to run; the job's check reports that nothing was installed
+        return;
+    }
+    if (m_running) {
+        return; // one terminal at a time: AurTerminalJob checks isRunning() before it gets here
     }
     auto *window = new TerminalWindow;
     window->setAttribute(Qt::WA_DeleteOnClose);
@@ -94,8 +98,10 @@ void KonsoleLauncher::launchExternal(const QStringList &command)
     QString program;
     QStringList args;
     if (!QStandardPaths::findExecutable(QStringLiteral("konsole")).isEmpty()) {
+        // --separate: never hand the window to an already running Konsole, or this process would exit at once and
+        // the build would be judged before it has even started.
         program = QStringLiteral("konsole");
-        args = QStringList{QStringLiteral("-e")} + command;
+        args = QStringList{QStringLiteral("--separate"), QStringLiteral("-e")} + command;
     } else if (!QStandardPaths::findExecutable(QStringLiteral("xdg-terminal-exec")).isEmpty()) {
         program = QStringLiteral("xdg-terminal-exec");
         args = command;
@@ -105,10 +111,20 @@ void KonsoleLauncher::launchExternal(const QStringList &command)
     }
     m_running = true;
     auto *p = new QProcess(this);
-    connect(p, &QProcess::finished, this, [this, p] {
-        p->deleteLater();
-        m_running = false;
-        Q_EMIT finished();
+    auto done = [this, p] {
+        if (!p->property("reported").toBool()) {
+            p->setProperty("reported", true);
+            p->deleteLater();
+            m_running = false;
+            Q_EMIT finished();
+        }
+    };
+    connect(p, &QProcess::finished, this, done);
+    // A terminal that cannot be started never emits finished(); without this the job would wait forever.
+    connect(p, &QProcess::errorOccurred, this, [p, done](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart || p->state() == QProcess::NotRunning) {
+            done();
+        }
     });
     p->start(program, args);
 }

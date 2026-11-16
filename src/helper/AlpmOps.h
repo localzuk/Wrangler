@@ -119,7 +119,8 @@ Plan planUpgrade(const Context &ctx);
 Result upgradeSystem(const Context &ctx, const QStringList &expected);
 
 // Installs `targets` (always together with the system upgrade, never as a partial upgrade). `expected` is the list
-// of package names the user saw in the preview: if the recomputed plan differs, nothing is changed.
+// of package names the user saw in the preview: if the recomputed plan differs, or there is no list, nothing is
+// changed.
 Result installPackages(const Context &ctx, const QStringList &targets, const QStringList &expected);
 
 // Downloads fresh sync databases (pacman -Sy). Safe on its own only because installPackages always upgrades too.

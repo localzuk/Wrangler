@@ -4,6 +4,7 @@
 #include "AppImageFixtures.h"
 #include "appimage/AppImageUpdater.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -262,6 +263,89 @@ class AppImageUpdaterTest : public QObject
         QVERIFY(c.available);
         QCOMPARE(c.latestName, QStringLiteral("App.AppImage"));
         QVERIFY(srv.requested.contains(QStringLiteral("HEAD /App.AppImage")));
+    }
+
+    void zsyncHeaderGivesLengthAndChecksum()
+    {
+        const ZsyncHeader h = parseZsyncHeader("zsync: 0.6.2\nFilename: App.AppImage\nLength: 1234\nURL: "
+                                               "App-2.AppImage\nSHA-1: ABCDEF\n\n\x01\x02binary");
+        QVERIFY(h.ok);
+        QCOMPARE(h.length, 1234);
+        QCOMPARE(h.url, QStringLiteral("App-2.AppImage"));
+        QCOMPARE(h.sha1, QStringLiteral("abcdef"));
+        QVERIFY(!parseZsyncHeader("<html>not found</html>").ok);
+        QVERIFY(!parseZsyncHeader("zsync: 0.6.2\nLength: 12").ok); // header never ended
+    }
+
+    void aZsyncUpdateMustMatchItsChecksum()
+    {
+        FakeServer srv;
+        const QByteArray v1 = buildImage("zsync|" + srv.base().toUtf8() + "/App.AppImage.zsync", "one");
+        const QByteArray v2 = buildImage("zsync|" + srv.base().toUtf8() + "/App.AppImage.zsync", "two, longer");
+        AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/zsum"));
+        AppImageManager mgr(paths);
+        const QString app = install(paths.library, QStringLiteral("App.AppImage"), v1);
+        const QByteArray sha1 = QCryptographicHash::hash(v2, QCryptographicHash::Sha1).toHex();
+        srv.routes[QStringLiteral("/App.AppImage.zsync")] = {
+            200, "application/octet-stream",
+            "zsync: 0.6.2\nFilename: App.AppImage\nLength: " + QByteArray::number(v2.size()) + "\nSHA-1: " + sha1 +
+                "\n\nblocks"};
+        // The server hands out something else of the same length.
+        QByteArray tampered = v2;
+        tampered[tampered.size() - 1] = 'X';
+        srv.routes[QStringLiteral("/App.AppImage")] = {200, "application/octet-stream", tampered};
+
+        AppImageUpdater up(mgr);
+        QSignalSpy checked(&up, &AppImageUpdater::checked);
+        up.check(app);
+        QVERIFY(checked.wait(5000));
+        const auto c = checked.first().at(1).value<UpdateCheck>();
+        QVERIFY2(c.ok, qPrintable(c.error));
+        QCOMPARE(c.size, qint64(v2.size()));
+        QCOMPARE(c.sha1, QString::fromLatin1(sha1));
+
+        QSignalSpy done(&up, &AppImageUpdater::updated);
+        up.update(app, c);
+        QVERIFY(done.wait(10000));
+        const auto bad = done.first().at(1).value<OpResult>();
+        QVERIFY(!bad.ok);
+        QVERIFY(bad.message.contains(QStringLiteral("SHA-1")));
+        QVERIFY(QFile::exists(app));
+        QVERIFY(mgr.previousVersion(app).isEmpty());
+        QVERIFY(QDir(paths.updateDir()).entryList(QDir::Files).isEmpty());
+
+        // The real file goes through.
+        srv.routes[QStringLiteral("/App.AppImage")] = {200, "application/octet-stream", v2};
+        done.clear();
+        up.update(app, c);
+        QVERIFY(done.wait(10000));
+        const auto good = done.first().at(1).value<OpResult>();
+        QVERIFY2(good.ok, qPrintable(good.message));
+    }
+
+    void aShortDownloadIsNeverInstalled()
+    {
+        FakeServer srv;
+        const QByteArray upd = "gh-releases-zsync|me|proj|latest|Proj-*.AppImage.zsync";
+        AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/short"));
+        AppImageManager mgr(paths);
+        const QString app = install(paths.library, QStringLiteral("Proj-1.AppImage"), buildImage(upd, "v1"));
+        const QByteArray v2 = buildImage(upd, "version two");
+        srv.routes[QStringLiteral("/dl/Proj-2.AppImage")] = {200, "application/octet-stream", v2};
+        AppImageUpdater up(mgr);
+        UpdateCheck c;
+        c.ok = c.available = true;
+        c.latestName = QStringLiteral("Proj-2.AppImage");
+        c.downloadUrl = srv.base() + QStringLiteral("/dl/Proj-2.AppImage");
+        c.size = v2.size() + 100; // the release says it is bigger than what arrived
+        QSignalSpy done(&up, &AppImageUpdater::updated);
+        up.update(app, c);
+        QVERIFY(done.wait(10000));
+        const auto r = done.first().at(1).value<OpResult>();
+        QVERIFY(!r.ok);
+        QVERIFY(r.message.contains(QStringLiteral("incomplete")));
+        QVERIFY(QFile::exists(app));
+        QVERIFY(mgr.previousVersion(app).isEmpty());
     }
 
     void noUpdateInformationIsReportedPlainly()

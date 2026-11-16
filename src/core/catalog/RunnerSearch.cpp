@@ -39,7 +39,8 @@ QList<RunnerHit> runnerSearch(const QString &indexPath, const QString &query, in
         RunnerHit h;
         h.key = app.key;
         h.title = app.name;
-        h.subtitle = sources.join(QStringLiteral(", ")) + (app.summary.isEmpty() ? QString() : QStringLiteral(" · ") + app.summary);
+        h.subtitle = sources.join(QStringLiteral(", ")) +
+                     (app.summary.isEmpty() ? QString() : QStringLiteral(" · ") + app.summary);
         h.icon = app.icon.isEmpty() ? QStringLiteral("system-software-install") : app.icon;
         const bool exact = app.name.compare(q, Qt::CaseInsensitive) == 0;
         const bool prefix = app.name.startsWith(q, Qt::CaseInsensitive);

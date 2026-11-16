@@ -242,7 +242,7 @@ void UpdateController::check()
         Q_EMIT summaryChanged();
         Q_EMIT checked(m_count);
     });
-    w->setFuture(QtConcurrent::run([this] { return compute(); }));
+    w->setFuture(m_work.track(QtConcurrent::run([this] { return compute(); })));
 }
 
 int UpdateController::refreshDatabases()

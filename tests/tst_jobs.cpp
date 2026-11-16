@@ -26,7 +26,11 @@ class ManualJob : public Job
         }
         log(QStringLiteral("started"));
     }
-    void cancel() override { finish({false, tr("Cancelled")}); }
+    void cancel() override
+    {
+        Job::cancel();
+        finish({false, tr("Cancelled")});
+    }
     void done(bool ok, const QString &summary = QStringLiteral("ok")) { finish({ok, summary}); }
 
   private:
@@ -104,18 +108,82 @@ class JobsTest : public QObject
         QCOMPARE(again.rowCount(), 0);
     }
 
+    void theLogFileIsTrimmedToWhatIsKept()
+    {
+        QTemporaryDir dir;
+        const QString log = dir.filePath(QStringLiteral("jobs.jsonl"));
+        QFile f(log);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        for (int i = 1; i <= 250; ++i) {
+            f.write(QStringLiteral("{\"id\":%1,\"title\":\"job %1\",\"state\":2}\n").arg(i).toUtf8());
+        }
+        f.close();
+        JobQueue q;
+        q.setLogFile(log);
+        QCOMPARE(q.rowCount(), 200);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QList<QByteArray> lines = f.readAll().split('\n');
+        f.close();
+        QCOMPARE(lines.size() - 1, 200); // the trailing newline leaves one empty piece
+        QVERIFY(lines.first().contains("\"job 51\""));
+    }
+
     void aQueuedJobCanBeCancelledAndNeverStarts()
     {
         JobQueue q;
+        QSignalSpy finished(&q, &JobQueue::jobFinished);
         bool started2 = false;
         ManualJob *first = nullptr;
         q.enqueue(QStringLiteral("one"), Source::Native, [&] { return first = new ManualJob; });
         const int second = q.enqueue(QStringLiteral("two"), Source::Native, [&] { return new ManualJob(&started2); });
         q.cancel(second);
         QCOMPARE(q.stateOf(second), JobQueue::Cancelled);
+        QCOMPARE(finished.count(), 1); // listeners hear that it ended
+        QCOMPARE(finished.first().at(0).toInt(), second);
         first->done(true);
         QTRY_COMPARE(q.activeCount(), 0);
         QVERIFY(!started2);
+    }
+
+    void aRunningFunctionJobCanBeCancelledAndShowsAsCancelled()
+    {
+        JobQueue q;
+        std::atomic_bool handlerRan{false};
+        const int id = q.enqueue(QStringLiteral("long"), Source::Flatpak, [&handlerRan] {
+            return new FunctionJob([&handlerRan](Job &job) {
+                std::atomic_bool stop{false};
+                job.setCancelHandler([&] {
+                    handlerRan = true;
+                    stop = true;
+                });
+                for (int i = 0; i < 1000 && !stop; ++i) {
+                    QThread::msleep(10);
+                }
+                job.setCancelHandler({});
+                return JobOutcome{false, QStringLiteral("stopped")};
+            });
+        });
+        QTRY_COMPARE(q.stateOf(id), JobQueue::Running);
+        q.cancel(id);
+        QTRY_COMPARE_WITH_TIMEOUT(q.stateOf(id), JobQueue::Cancelled, 5000);
+        QVERIFY(handlerRan);
+        QCOMPARE(q.activeCount(), 0);
+    }
+
+    void deletingAFunctionJobWaitsForItsWork()
+    {
+        std::atomic_bool finished{false};
+        auto *job = new FunctionJob([&finished](Job &j) {
+            for (int i = 0; i < 300 && !j.cancelRequested(); ++i) {
+                QThread::msleep(10);
+            }
+            finished = true;
+            return JobOutcome{true, QString()};
+        });
+        job->start();
+        QThread::msleep(50);
+        delete job; // asks it to stop, then waits instead of leaving it with a dangling job
+        QVERIFY(finished);
     }
 
     void aFactoryThatFailsEndsTheJobInsteadOfBlockingTheQueue()

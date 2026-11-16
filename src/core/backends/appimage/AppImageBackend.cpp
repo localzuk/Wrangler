@@ -115,8 +115,8 @@ Inventory AppImageBackend::readInventory() const
         const QString stamp = QStringLiteral("%1|%2").arg(fi.size()).arg(fi.lastModified().toMSecsSinceEpoch());
         QJsonObject meta = cache.value(key).toObject();
         const QString cachedIcon = meta.value(QLatin1String("iconFile")).toString();
-        const bool iconMissing = !meta.contains(QLatin1String("iconChecked")) ||
-                                 (!cachedIcon.isEmpty() && !QFileInfo::exists(cachedIcon));
+        const bool iconMissing =
+            !meta.contains(QLatin1String("iconChecked")) || (!cachedIcon.isEmpty() && !QFileInfo::exists(cachedIcon));
         if (meta.value(QLatin1String("stamp")).toString() != stamp || iconMissing) {
             meta = {};
             meta[QLatin1String("stamp")] = stamp;
@@ -131,7 +131,8 @@ Inventory AppImageBackend::readInventory() const
                 const QString iconPath = dir + QLatin1Char('/') + meta.value(QLatin1String("sha256")).toString() +
                                          QLatin1Char('.') + info.iconSuffix;
                 QFile out(iconPath);
-                if (out.open(QIODevice::WriteOnly | QIODevice::Truncate) && out.write(info.iconData) == info.iconData.size()) {
+                if (out.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+                    out.write(info.iconData) == info.iconData.size()) {
                     meta[QLatin1String("iconFile")] = iconPath;
                 }
             }
@@ -215,7 +216,7 @@ Inventory AppImageBackend::readInventory() const
 
 QFuture<Inventory> AppImageBackend::loadInstalled()
 {
-    return QtConcurrent::run([this] { return readInventory(); });
+    return m_work.track(QtConcurrent::run([this] { return readInventory(); }));
 }
 
 QFuture<QList<CatalogEntry>> AppImageBackend::loadCatalog()

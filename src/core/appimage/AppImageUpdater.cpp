@@ -3,6 +3,7 @@
 
 #include "appimage/AppImageUpdater.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,6 +14,8 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QUrl>
+
+#include <memory>
 
 namespace Wrangler
 {
@@ -32,6 +35,69 @@ UpdateInfo parseUpdateInfo(const QString &raw)
         info.zsyncUrl = parts[1];
     }
     return info;
+}
+
+ZsyncHeader parseZsyncHeader(const QByteArray &data)
+{
+    ZsyncHeader h;
+    const qsizetype end = data.indexOf("\n\n");
+    if (!data.startsWith("zsync:") || end < 0) {
+        return h;
+    }
+    for (const QByteArray &line : data.left(end).split('\n')) {
+        const qsizetype colon = line.indexOf(':');
+        if (colon < 0) {
+            continue;
+        }
+        const QByteArray key = line.left(colon).trimmed(), value = line.mid(colon + 1).trimmed();
+        if (key == "Filename") {
+            h.fileName = QString::fromUtf8(value);
+        } else if (key == "URL") {
+            h.url = QString::fromUtf8(value);
+        } else if (key == "SHA-1") {
+            h.sha1 = QString::fromLatin1(value).toLower();
+        } else if (key == "Length") {
+            bool ok = false;
+            const qint64 n = value.toLongLong(&ok);
+            h.length = ok && n >= 0 ? n : -1;
+        }
+    }
+    h.ok = h.length >= 0;
+    return h;
+}
+
+QString verifyDownload(const QString &file, const UpdateCheck &expected)
+{
+    const qint64 size = QFileInfo(file).size();
+    if (expected.size > 0 && size != expected.size) {
+        return QObject::tr("The download is incomplete (%1 of %2 bytes); nothing was changed")
+            .arg(size)
+            .arg(expected.size);
+    }
+    if (expected.sha256.isEmpty() && expected.sha1.isEmpty()) {
+        return {};
+    }
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return QObject::tr("The download could not be read back to check it; nothing was changed");
+    }
+    QCryptographicHash h256(QCryptographicHash::Sha256), h1(QCryptographicHash::Sha1);
+    while (!f.atEnd()) {
+        const QByteArray chunk = f.read(1 << 20);
+        if (chunk.isEmpty()) {
+            return QObject::tr("The download could not be read back to check it; nothing was changed");
+        }
+        h256.addData(chunk);
+        h1.addData(chunk);
+    }
+    if (!expected.sha256.isEmpty() && QString::fromLatin1(h256.result().toHex()) != expected.sha256.toLower()) {
+        return QObject::tr("The download does not match the checksum the release publishes (SHA-256); nothing was "
+                           "changed");
+    }
+    if (!expected.sha1.isEmpty() && QString::fromLatin1(h1.result().toHex()) != expected.sha1.toLower()) {
+        return QObject::tr("The download does not match the checksum in its .zsync file (SHA-1); nothing was changed");
+    }
+    return {};
 }
 
 AppImageUpdater::AppImageUpdater(const AppImageManager &manager, QObject *parent) : QObject(parent), m_manager(manager)
@@ -95,14 +161,42 @@ void AppImageUpdater::check(const QString &path)
     if (image.endsWith(QLatin1String(".zsync"))) {
         image.chop(6);
     }
-    const QUrl url(image);
-    if (!allowedScheme(url)) {
+    const QUrl zsyncUrl(info.zsyncUrl);
+    if (!allowedScheme(QUrl(image)) || !allowedScheme(zsyncUrl)) {
         emitFailure(path, tr("Refusing to contact %1").arg(image));
         return;
     }
-    QNetworkReply *reply = m_net.head(request(url, false));
+    // The .zsync control file starts with the exact length and SHA-1 of the image: read just that header (the
+    // block checksums after it can be large), and fall back to a plain HEAD request if there is none.
+    QNetworkReply *z = m_net.get(request(zsyncUrl, false));
+    auto header = std::make_shared<QByteArray>();
+    connect(z, &QNetworkReply::readyRead, this, [z, header] {
+        *header += z->readAll();
+        if (header->contains("\n\n") || header->size() > 64 * 1024) {
+            z->abort();
+        }
+    });
+    connect(z, &QNetworkReply::finished, this, [this, path, z, header, image, zsyncUrl] {
+        z->deleteLater();
+        *header += z->readAll();
+        const int status = z->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        ZsyncHeader h = (status == 200 || status == 0) ? parseZsyncHeader(*header) : ZsyncHeader();
+        QString target = image;
+        if (h.ok && !h.url.isEmpty()) {
+            const QUrl resolved = zsyncUrl.resolved(QUrl(h.url));
+            if (allowedScheme(resolved)) {
+                target = resolved.toString();
+            }
+        }
+        checkZsyncImage(path, target, h);
+    });
+}
+
+void AppImageUpdater::checkZsyncImage(const QString &path, const QString &image, const ZsyncHeader &header)
+{
+    QNetworkReply *reply = m_net.head(request(QUrl(image), false));
     connect(reply, &QNetworkReply::finished, this,
-            [this, path, reply, image] { finishCheckZsync(path, reply, image); });
+            [this, path, reply, image, header] { finishCheckZsync(path, reply, image, header); });
 }
 
 void AppImageUpdater::finishCheckGitHub(const QString &path, const UpdateInfo &info, QNetworkReply *reply)
@@ -130,6 +224,10 @@ void AppImageUpdater::finishCheckGitHub(const QString &path, const UpdateInfo &i
         c.latestName = name;
         c.downloadUrl = a.value(QLatin1String("browser_download_url")).toString();
         c.size = a.value(QLatin1String("size")).toVariant().toLongLong();
+        const QString digest = a.value(QLatin1String("digest")).toString(); // "sha256:<hex>", newer releases
+        if (digest.startsWith(QLatin1String("sha256:"))) {
+            c.sha256 = digest.mid(7).toLower();
+        }
         break;
     }
     c.tag = tag;
@@ -156,7 +254,8 @@ void AppImageUpdater::finishCheckGitHub(const QString &path, const UpdateInfo &i
     Q_EMIT checked(path, c);
 }
 
-void AppImageUpdater::finishCheckZsync(const QString &path, QNetworkReply *reply, const QString &imageUrl)
+void AppImageUpdater::finishCheckZsync(const QString &path, QNetworkReply *reply, const QString &imageUrl,
+                                       const ZsyncHeader &header)
 {
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
@@ -167,12 +266,13 @@ void AppImageUpdater::finishCheckZsync(const QString &path, QNetworkReply *reply
     c.ok = true;
     c.downloadUrl = imageUrl;
     c.latestName = QUrl(imageUrl).fileName();
-    c.size = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+    c.size = header.ok ? header.length : reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+    c.sha1 = header.sha1;
     const QStringList installed = m_manager.installedAsset(path);
     const qint64 known =
         (!installed.isEmpty() && !installed.at(1).isEmpty()) ? installed.at(1).toLongLong() : QFileInfo(path).size();
     c.available = c.size > 0 && c.size != known;
-    c.note = tr("Compared by file size");
+    c.note = header.ok ? tr("Compared by file size (from its .zsync file)") : tr("Compared by file size");
     Q_EMIT checked(path, c);
 }
 
@@ -209,19 +309,36 @@ void AppImageUpdater::update(const QString &path, const UpdateCheck &check)
     d->reply->setReadBufferSize(1 << 20);
     m_active.insert(path, d);
 
-    connect(d->reply, &QNetworkReply::readyRead, this, [d] { d->file->write(d->reply->readAll()); });
+    auto write = [d] {
+        const QByteArray chunk = d->reply->readAll();
+        if (!d->writeFailed && d->file->write(chunk) != chunk.size()) {
+            d->writeFailed = true; // disk full, say: never install what we could not store
+            d->reply->abort();
+        }
+    };
+    connect(d->reply, &QNetworkReply::readyRead, this, write);
     connect(d->reply, &QNetworkReply::downloadProgress, this,
             [this, path](qint64 got, qint64 total) { Q_EMIT progress(path, got, total); });
-    connect(d->reply, &QNetworkReply::finished, this, [this, d, path, fileName] {
-        d->file->write(d->reply->readAll());
+    connect(d->reply, &QNetworkReply::finished, this, [this, d, path, fileName, write] {
+        write();
+        const bool flushed = d->file->flush();
         d->file->close();
         const bool netOk = d->reply->error() == QNetworkReply::NoError;
         const QString err = d->reply->errorString();
         d->reply->deleteLater();
         OpResult r;
-        if (!netOk) {
+        const QString mismatch =
+            netOk && !d->writeFailed && flushed ? verifyDownload(d->file->fileName(), d->check) : QString();
+        if (d->writeFailed || !flushed) {
+            QFile::remove(d->file->fileName());
+            r.message =
+                tr("The download could not be saved in %1; nothing was changed").arg(m_manager.paths().updateDir());
+        } else if (!netOk) {
             QFile::remove(d->file->fileName());
             r.message = tr("The download failed: %1").arg(err);
+        } else if (!mismatch.isEmpty()) {
+            QFile::remove(d->file->fileName());
+            r.message = mismatch;
         } else {
             // installUpdate checks the file really is an AppImage before touching anything.
             r = m_manager.installUpdate(path, d->file->fileName(), fileName, d->check.latestName, d->check.size,

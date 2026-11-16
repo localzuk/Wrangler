@@ -3,14 +3,14 @@
 
 #include "catalog/CatalogService.h"
 
-#include "catalog/CatalogCategories.h"
 #include "aur/AurRpc.h"
+#include "catalog/CatalogCategories.h"
 #include "catalog/SnapCatalog.h"
 
-#include <algorithm>
 #include <QFutureWatcher>
 #include <QSet>
 #include <QtConcurrent>
+#include <algorithm>
 
 namespace Wrangler
 {
@@ -188,7 +188,7 @@ void CatalogService::browseCategory(const QString &key, const QString &filter)
             Q_EMIT categoryFinished(key, filter, apps);
         }
     });
-    w->setFuture(QtConcurrent::run([this, key, filter] { return browseCategoryBlocking(key, filter); }));
+    w->setFuture(m_work.track(QtConcurrent::run([this, key, filter] { return browseCategoryBlocking(key, filter); })));
 }
 
 void CatalogService::search(const QString &text)
@@ -202,6 +202,6 @@ void CatalogService::search(const QString &text)
             Q_EMIT searchFinished(text, apps);
         }
     });
-    w->setFuture(QtConcurrent::run([this, text] { return searchBlocking(text); }));
+    w->setFuture(m_work.track(QtConcurrent::run([this, text] { return searchBlocking(text); })));
 }
 } // namespace Wrangler

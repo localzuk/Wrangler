@@ -3,8 +3,10 @@
 
 #include "aur/AurInstall.h"
 
+#include <QFutureWatcher>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QtConcurrent>
 
 namespace Wrangler
 {
@@ -51,6 +53,46 @@ void AurTerminalJob::start()
         finish({false, tr("No AUR helper (paru or yay) is installed")});
         return;
     }
+    if (m_launcher->isRunning()) {
+        finish({false, tr("A terminal from an earlier AUR build is still open; close it and try again")});
+        return;
+    }
+    if (!m_precheck) {
+        launchTerminal();
+        return;
+    }
+    log(tr("Checking that the recipe on the AUR is still the one you reviewed…"));
+    auto *w = new QFutureWatcher<QString>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w] {
+        const QString problem = w->result();
+        w->deleteLater();
+        if (cancelRequested()) {
+            finish({false, tr("Cancelled")});
+        } else if (!problem.isEmpty()) {
+            log(problem);
+            finish({false, problem});
+        } else {
+            launchTerminal();
+        }
+    });
+    w->setFuture(m_work.track(QtConcurrent::run(m_precheck)));
+}
+
+void AurTerminalJob::cancel()
+{
+    Job::cancel();
+    if (m_launched) {
+        log(tr("The build runs in its terminal window: close that window to stop it."));
+    }
+}
+
+void AurTerminalJob::launchTerminal()
+{
+    if (m_launcher->isRunning()) {
+        finish({false, tr("A terminal from an earlier AUR build is still open; close it and try again")});
+        return;
+    }
+    m_launched = true;
     log(tr("Opening a terminal for: %1").arg(m_command.join(QLatin1Char(' '))));
     log(tr("The build and any password prompt happen in that terminal, not in Wrangler."));
     connect(

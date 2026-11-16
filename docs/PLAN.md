@@ -113,6 +113,14 @@ Wrangler/
 - [x] Own application id: `net.tonyayre.wrangler`.
 - [ ] Push to GitHub, tag `v0.1.0`, run on a real session for the HIG review.
 
+## Phase 9: Review fixes
+A code review found 25 problems (security, correctness, memory); all are fixed, with tests:
+- [x] High: cancelling jobs (KAuth, Flatpak, Snap), worker lifetime on quit, AUR terminal hangs, AUR review not trusting `.SRCINFO` alone and re-checking before the build, verified AppImage downloads, "Fix all" sparing other programs' launchers.
+- [x] Medium: unique AppImage ids, escaped launcher values, `+` in AUR queries, complete snapd replies, health fixes by path, slow AppImage calls off the UI thread.
+- [x] Low: libalpm and Flatpak leaks, thread-safe PKGBUILD scanner, no install without a confirmed list, cancelled jobs signal their end, trimmed job history, safe AppImage update restore, atomic review store, icon size limit, `HoldPkg` via `pacman-conf`.
+- [x] Found on the way: `pacman-conf` values were parsed as `Key = value`, so the root helper got empty mirror URLs, GPGDir and per-repo signature levels.
+- [ ] Try the root helper, Konsole terminal and the reworked AppImage screens on a real session.
+
 ## Testing strategy
 - **Unit tests** against fixtures: recorded snapd JSON responses, a captured alpm local DB from this machine (sanitised), sample AppImages (tiny type-2 test images built in CI), and Flathub appstream excerpts.
 - **Graph tests**: dominator/footprint results compared with `pacman -Rsp` and `pactree -r` outputs.

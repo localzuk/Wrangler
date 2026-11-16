@@ -17,6 +17,7 @@ Kirigami.Page {
 
     property bool keepOriginals: false
     property var removing: null   // plan being reviewed in the dialog
+    property string pendingRemoval: "" // asked for a plan; open the dialog when it is this one
     property var libraryPlan: null // what changing the library folder would do, while the user decides
     property string libraryError: ""
     property string moveStatus: ""
@@ -87,6 +88,12 @@ Kirigami.Page {
         }
         function onOperationFinished(op, ok, message, path) {
             if (op === "library") { page.moveStatus = ""; if (!ok) page.libraryError = message; }
+        }
+        function onRemovalPlanReady(path, plan) {
+            if (path !== page.pendingRemoval) return; // an older request the user has moved on from
+            page.pendingRemoval = "";
+            page.removing = plan;
+            removeDialog.open();
         }
     }
 
@@ -203,7 +210,13 @@ Kirigami.Page {
                 contentItem: ColumnLayout {
                     RowLayout {
                         Kirigami.Heading { level: 3; text: i18np("%1 problem found", "%1 problems found", page.appImages.issues.length); Layout.fillWidth: true }
-                        QQC2.Button { text: i18n("Fix all"); icon.name: "dialog-ok-apply"; onClicked: page.appImages.fixAllIssues() }
+                        QQC2.Button {
+                            text: i18n("Fix all")
+                            icon.name: "dialog-ok-apply"
+                            onClicked: page.appImages.fixAllIssues()
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.text: i18n("Fixes what Wrangler created. Launchers made by other programs are only removed with their own Fix button.")
+                        }
                     }
                     Repeater {
                         model: page.appImages.issues
@@ -215,7 +228,7 @@ Kirigami.Page {
                             QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: modelData.message + (modelData.managed ? "" : " " + i18n("(not created by Wrangler)")) }
                             QQC2.Button {
                                 text: modelData.kind === 0 ? i18n("Remove launcher") : i18n("Make executable")
-                                onClicked: page.appImages.fixIssue(index)
+                                onClicked: page.appImages.fixIssue(modelData.path)
                             }
                         }
                     }
@@ -289,8 +302,8 @@ Kirigami.Page {
                     appImages: page.appImages
                     item: modelData
                     onRemoveRequested: path => {
-                        page.removing = page.appImages.planRemoval(path);
-                        removeDialog.open();
+                        page.pendingRemoval = path;
+                        page.appImages.requestRemovalPlan(path); // opens the dialog when the plan is ready
                     }
                 }
             }

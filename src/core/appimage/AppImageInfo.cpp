@@ -23,6 +23,9 @@ quint64 le(const QByteArray &b, int off, int n)
     return v;
 }
 
+// Real application icons are a few hundred kilobytes at most.
+constexpr qint64 MaxIconBytes = 4 * 1024 * 1024;
+
 bool isElf64(const QByteArray &h)
 {
     return h.size() >= 64 &&
@@ -170,6 +173,9 @@ AppImageInfo readAppImageInfo(const QString &path, bool withIcon)
         const QString p = ic.next();
         const QString suffix = QFileInfo(p).suffix().toLower();
         const qint64 sz = QFileInfo(p).size();
+        if (sz > MaxIconBytes) {
+            continue; // an "icon" this big is not one; it would only be copied into the icon theme folder
+        }
         const bool isSvg = suffix == QLatin1String("svg");
         // Prefer scalable icons, otherwise the biggest raster image.
         if (isSvg || (best.isEmpty() || (!best.endsWith(QLatin1String(".svg")) && sz > bestSize))) {

@@ -192,6 +192,9 @@ Job *Executors::removeSnaps(const QList<SnapRemoval> &snaps) const
         JobOutcome last{true, QObject::tr("Removed %1 snaps").arg(snaps.size())};
         int done = 0;
         for (const SnapRemoval &s : snaps) {
+            if (job.cancelRequested()) {
+                return JobOutcome{false, QObject::tr("Cancelled")};
+            }
             const JobOutcome o = SnapOps::remove(socket, s.name, s.revision, false, job);
             if (!o.ok) {
                 return o; // stop at the first failure; later snaps may depend on this one

@@ -92,6 +92,29 @@ class AurTest : public QObject
         QCOMPARE(infos.size(), 6);
     }
 
+    void plusSignsInNamesSurviveTheQuery()
+    {
+        fakes::FakeServer srv;
+        srv.routes[QStringLiteral("/rpc/v5/info*")] = {200, "application/json", kRpc};
+        srv.routes[QStringLiteral("/cgit/aur.git/plain/PKGBUILD?h=gtk%2B-extra")] = {200, "text/plain", "ok\n"};
+        QByteArray got;
+        QFutureWatcher<int> w;
+        QSignalSpy done(&w, &QFutureWatcherBase::finished);
+        w.setFuture(QtConcurrent::run([&] {
+            aurInfoBlocking({QStringLiteral("libc++")}, nullptr, srv.base());
+            got = aurFetchFileBlocking(QStringLiteral("gtk+-extra"), QStringLiteral("PKGBUILD"), nullptr, srv.base());
+            return 0;
+        }));
+        QVERIFY(done.wait(15000));
+        bool encoded = false;
+        for (const QString &r : srv.requested) {
+            encoded = encoded ||
+                      (r.startsWith(QStringLiteral("GET /rpc/v5/info")) && r.contains(QStringLiteral("libc%2B%2B")));
+        }
+        QVERIFY2(encoded, qPrintable(srv.requested.join(QLatin1Char('\n'))));
+        QCOMPARE(got, QByteArray("ok\n"));
+    }
+
     void fetchesRecipeFilesFromTheGitInterface()
     {
         fakes::FakeServer srv;
@@ -238,6 +261,13 @@ class AurTest : public QObject
                                                      {QStringLiteral("PKGBUILD"), QStringLiteral("y")}}));
         QVERIFY(!QFile::exists(dir.path() + QStringLiteral("/../evil")));
         QCOMPARE(store.load(QStringLiteral("tool2")).keys(), QStringList{QStringLiteral("PKGBUILD")});
+
+        // A save that cannot finish keeps the last approved review whole.
+        QFile blocker(dir.path() + QStringLiteral("/.saving-tool"));
+        QVERIFY(blocker.open(QIODevice::WriteOnly)); // a file where the staging folder would go
+        blocker.close();
+        QVERIFY(!store.save(QStringLiteral("tool"), {{QStringLiteral("PKGBUILD"), QStringLiteral("new")}}));
+        QCOMPARE(store.load(QStringLiteral("tool")).value(QStringLiteral("PKGBUILD")), QStringLiteral("x"));
     }
 };
 

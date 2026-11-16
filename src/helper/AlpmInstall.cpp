@@ -3,6 +3,8 @@
 
 #include "helper/AlpmOps.h"
 
+#include "helper/AlpmInternal.h"
+
 #include <QDir>
 #include <QProcess>
 #include <QRegularExpression>
@@ -179,14 +181,29 @@ int parseSigLevel(const QStringList &tokens, int inherited)
     return level;
 }
 
-QStringList confLines(const QStringList &args)
+// The values pacman-conf prints for one directive. Asked for a single directive it prints bare values, one per
+// line; with --verbose (or several directives) it prints "Key = value". Both are accepted.
+QStringList confValues(const QString &confFile, const QStringList &args)
 {
     QProcess p;
-    p.start(QStringLiteral("pacman-conf"), args);
-    if (!p.waitForFinished(10000) || p.exitCode() != 0) {
+    p.start(QStringLiteral("pacman-conf"), QStringList{QStringLiteral("--config"), confFile} + args);
+    if (!p.waitForFinished(10000) || p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+        if (p.state() != QProcess::NotRunning) {
+            p.kill();
+            p.waitForFinished(1000);
+        }
         return {};
     }
-    return QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QStringList out;
+    for (const QString &line :
+         QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QString v =
+            (line.contains(QLatin1String(" = ")) ? line.section(QLatin1String(" = "), 1) : line).trimmed();
+        if (!v.isEmpty()) {
+            out << v;
+        }
+    }
+    return out;
 }
 
 struct Handle {
@@ -381,20 +398,18 @@ QStringList Plan::names() const
 
 bool loadFromPacmanConf(Context &ctx)
 {
-    const QStringList repos = confLines({QStringLiteral("--repo-list")});
+    const QString conf = ctx.confFile.isEmpty() ? QStringLiteral("/etc/pacman.conf") : ctx.confFile;
+    const QStringList repos = confValues(conf, {QStringLiteral("--repo-list")});
     if (repos.isEmpty()) {
         return false;
     }
-    ctx.architectures =
-        confLines({QStringLiteral("Architecture")}).replaceInStrings(QStringLiteral("Architecture = "), QString());
-    ctx.ignorePkgs =
-        confLines({QStringLiteral("IgnorePkg")}).replaceInStrings(QStringLiteral("IgnorePkg = "), QString());
-    const QStringList gpg = confLines({QStringLiteral("GPGDir")});
-    ctx.gpgDir = gpg.isEmpty() ? QString() : gpg.first().section(QLatin1String(" = "), 1);
-    auto levelOf = [](const QStringList &args, int inherited) {
+    ctx.architectures = confValues(conf, {QStringLiteral("Architecture")});
+    ctx.ignorePkgs = confValues(conf, {QStringLiteral("IgnorePkg")});
+    ctx.gpgDir = confValues(conf, {QStringLiteral("GPGDir")}).value(0);
+    auto levelOf = [&conf](const QStringList &args, int inherited) {
         QStringList tokens;
-        for (const QString &l : confLines(args)) {
-            tokens << l.section(QLatin1String(" = "), 1).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        for (const QString &v : confValues(conf, args)) {
+            tokens << v.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         }
         return parseSigLevel(tokens, inherited);
     };
@@ -406,9 +421,7 @@ bool loadFromPacmanConf(Context &ctx)
     for (const QString &name : repos) {
         RepoSpec r;
         r.name = name;
-        for (const QString &l : confLines({QStringLiteral("--repo"), name, QStringLiteral("Server")})) {
-            r.servers << l.section(QLatin1String(" = "), 1);
-        }
+        r.servers = confValues(conf, {QStringLiteral("--repo"), name, QStringLiteral("Server")});
         r.sigLevel = levelOf({QStringLiteral("--repo"), name, QStringLiteral("SigLevel")}, global);
         ctx.repos.append(r);
     }
@@ -455,6 +468,7 @@ Plan planInstall(const Context &in, const QStringList &targets, SystemUpgrade up
     alpm_list_t *data = nullptr;
     if (alpm_trans_prepare(handle.h, &data) != 0) {
         const QString msg = failureText(handle.h, data);
+        freeTransData(alpm_errno(handle.h), data);
         alpm_trans_release(handle.h);
         return fail(msg);
     }
@@ -556,6 +570,10 @@ Result runTransaction(const Context &in, const QStringList &targets, const QStri
     if ((targets.isEmpty() && !upgradeOnly) || targets.size() > 200) {
         return fail(QStringLiteral("Nothing to install, or too many targets"));
     }
+    // Every change must be checked against the list the user saw; without one there is nothing to check.
+    if (expected.isEmpty()) {
+        return fail(QStringLiteral("There is no confirmed list of packages to install"));
+    }
     for (const QString &t : targets) {
         if (!validPackageName(t)) {
             return fail(QStringLiteral("\"%1\" is not a valid package name").arg(t));
@@ -589,11 +607,12 @@ Result runTransaction(const Context &in, const QStringList &targets, const QStri
     alpm_list_t *data = nullptr;
     if (alpm_trans_prepare(handle.h, &data) != 0) {
         const QString msg = failureText(handle.h, data);
+        freeTransData(alpm_errno(handle.h), data);
         alpm_trans_release(handle.h);
         return fail(msg);
     }
     const Plan now = readPlan(handle.h, Plan());
-    if (!expected.isEmpty()) {
+    {
         const QSet<QString> want(expected.begin(), expected.end());
         const QStringList nowNames = now.names();
         const QSet<QString> have(nowNames.begin(), nowNames.end());
@@ -611,6 +630,7 @@ Result runTransaction(const Context &in, const QStringList &targets, const QStri
     note(QStringLiteral("installing %1 package(s)").arg(now.install.size() + now.upgrade.size()));
     if (alpm_trans_commit(handle.h, &data) != 0) {
         const QString msg = QStringLiteral("The installation failed: %1").arg(failureText(handle.h, data));
+        freeTransData(alpm_errno(handle.h), data);
         alpm_trans_release(handle.h);
         return fail(msg);
     }

@@ -62,7 +62,8 @@ void KAuthJob::start()
 
 void KAuthJob::attempt()
 {
-    if (m_cancelled) {
+    if (cancelRequested()) {
+        m_wait->stop();
         finish({false, tr("Cancelled")});
         return;
     }
@@ -121,9 +122,14 @@ void KAuthJob::execute()
 
 void KAuthJob::cancel()
 {
-    m_cancelled = true;
     if (m_exec) {
-        m_exec->kill();
+        // The request has gone to the helper, which runs one libalpm transaction as root and has no safe point to
+        // stop at. Killing the KAuth job would only stop us listening (and, quietly, never report a result), so
+        // the job keeps waiting for the real outcome.
+        log(tr("This change is already running with administrator rights and cannot be stopped safely. "
+               "It will finish on its own."));
+        return;
     }
+    Job::cancel(); // still waiting for another package manager: stop at the next check
 }
 } // namespace Wrangler

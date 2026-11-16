@@ -32,18 +32,23 @@ class BrowseCategoryTest : public QObject
     QTemporaryDir dir;
     QString path() const { return dir.filePath(QStringLiteral("catalog.sqlite")); }
 
-private Q_SLOTS:
+  private Q_SLOTS:
     void initTestCase()
     {
         CatalogIndex::BuildOptions o;
         o.readPacman = false;
         o.readAppStream = false;
         o.extra = {
-            app(Source::Native, "krita", "Krita", "org.kde.krita", {QStringLiteral("Qt"), QStringLiteral("KDE"), QStringLiteral("2DGraphics")}, "painting"),
-            app(Source::Flatpak, "app/org.kde.krita/x86_64/stable", "Krita", "org.kde.krita", {QStringLiteral("Graphics"), QStringLiteral("2DGraphics")}),
-            app(Source::Native, "gimp", "GIMP", "org.gimp.GIMP", {QStringLiteral("Graphics"), QStringLiteral("RasterGraphics")}, "photo"),
-            app(Source::Flatpak, "app/org.mozilla.firefox/x86_64/stable", "Firefox", "org.mozilla.firefox", {QStringLiteral("Network"), QStringLiteral("WebBrowser")}),
-            app(Source::Native, "kate", "Kate", "org.kde.kate", {QStringLiteral("Utility"), QStringLiteral("TextEditor"), QStringLiteral("Development")}),
+            app(Source::Native, "krita", "Krita", "org.kde.krita",
+                {QStringLiteral("Qt"), QStringLiteral("KDE"), QStringLiteral("2DGraphics")}, "painting"),
+            app(Source::Flatpak, "app/org.kde.krita/x86_64/stable", "Krita", "org.kde.krita",
+                {QStringLiteral("Graphics"), QStringLiteral("2DGraphics")}),
+            app(Source::Native, "gimp", "GIMP", "org.gimp.GIMP",
+                {QStringLiteral("Graphics"), QStringLiteral("RasterGraphics")}, "photo"),
+            app(Source::Flatpak, "app/org.mozilla.firefox/x86_64/stable", "Firefox", "org.mozilla.firefox",
+                {QStringLiteral("Network"), QStringLiteral("WebBrowser")}),
+            app(Source::Native, "kate", "Kate", "org.kde.kate",
+                {QStringLiteral("Utility"), QStringLiteral("TextEditor"), QStringLiteral("Development")}),
             app(Source::Snap, "somegame", "Some Game", "", {QStringLiteral("Game"), QStringLiteral("StrategyGame")}),
         };
         // A plain package carries no category: it belongs to "Packages & libraries", never to a real category.
@@ -57,7 +62,8 @@ private Q_SLOTS:
         hub.hasAppData = false;
         o.extra.append(hub);
         // Categories nobody explores (Qt, KDE) put an app in "other".
-        o.extra.append(app(Source::Native, "kdeonly", "KdeOnly", "org.kde.only", {QStringLiteral("Qt"), QStringLiteral("KDE")}));
+        o.extra.append(
+            app(Source::Native, "kdeonly", "KdeOnly", "org.kde.only", {QStringLiteral("Qt"), QStringLiteral("KDE")}));
         QVERIFY(CatalogIndex::rebuild(path(), o));
     }
 

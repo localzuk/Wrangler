@@ -15,6 +15,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <unistd.h>
+
 using namespace Wrangler;
 
 namespace
@@ -103,6 +105,54 @@ class AppImageManagerTest : public QObject
         QCOMPARE(AppImageManager::execQuote(QStringLiteral("/a b/c.AppImage")), QStringLiteral("\"/a b/c.AppImage\""));
         QVERIFY(AppImageManager::execQuote(QStringLiteral("/a\"b/c")).startsWith(QLatin1Char('"')));
         QCOMPARE(AppImageManager::slug(QStringLiteral("GitHub Copilot!")), QStringLiteral("github-copilot"));
+        // A percent sign is never read as a field code; a newline never ends the Exec line.
+        QCOMPARE(AppImageManager::execQuote(QStringLiteral("/a/App%20x.AppImage")),
+                 QStringLiteral("/a/App%%20x.AppImage"));
+        QVERIFY(!AppImageManager::execQuote(QStringLiteral("/a/b\nExec=evil")).contains(QLatin1Char('\n')));
+    }
+
+    void twoAppImagesWithTheSameNameKeepTheirOwnLaunchers()
+    {
+        AppImageManager m(AppImagePaths::sandbox(m_root.path() + QStringLiteral("/twins")));
+        const QString a = makeAppImage(m.paths().library, QStringLiteral("TwinA.AppImage"), QStringLiteral("Twin"));
+        const QString b = makeAppImage(m.paths().library, QStringLiteral("TwinB.AppImage"), QStringLiteral("Twin"),
+                                       QStringLiteral("2.0"), "different");
+        QVERIFY(m.addToMenu(a).ok);
+        QVERIFY(m.addToMenu(b).ok);
+        const QString idA = m.state(a).id, idB = m.state(b).id;
+        QCOMPARE(idA, QStringLiteral("twin"));
+        QCOMPARE(idB, QStringLiteral("twin-2"));
+        QVERIFY(m.state(a).inMenu && m.state(b).inMenu);
+
+        // Settings and removal stay with their own app.
+        AppSettings s;
+        s.args = QStringLiteral("--only-b");
+        QVERIFY(m.setSettings(b, s).ok);
+        QVERIFY(m.settings(a).args.isEmpty());
+        QVERIFY(m.remove(m.planRemoval(b), {}).ok);
+        QVERIFY(m.state(a).inMenu);
+        QVERIFY(m.settings(a).args.isEmpty());
+        QDirIterator icons(m.paths().icons, {QStringLiteral("wrangler-appimage-twin.*")}, QDir::Files,
+                           QDirIterator::Subdirectories);
+        QVERIFY(icons.hasNext()); // A's icon is still there
+    }
+
+    void aFileNameWithANewlineCannotAddLinesToALauncher()
+    {
+        AppImageManager m(AppImagePaths::sandbox(m_root.path() + QStringLiteral("/newline")));
+        const QString img =
+            makeAppImage(m.paths().library, QStringLiteral("Odd\nExec=evil.AppImage"), QStringLiteral("Odd"));
+        const OpResult r = m.addToMenu(img);
+        QVERIFY2(r.ok, qPrintable(r.message));
+        QFile f(r.path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        int execLines = 0;
+        for (const QString &l : lines) {
+            execLines += l.startsWith(QLatin1String("Exec="));
+        }
+        QCOMPARE(execLines, 1);
+        QVERIFY(m.state(img).inMenu); // and it is still recognised as this AppImage's launcher
     }
 
     void readsUpdateInformationFromTheElfSection()
@@ -272,8 +322,14 @@ class AppImageManagerTest : public QObject
         const QString foreign = m.paths().applications + QStringLiteral("/someone-else.desktop");
         QFile f(foreign);
         f.open(QIODevice::WriteOnly);
-        f.write("[Desktop Entry]\nType=Application\nName=Other\nExec=/nowhere/Other.AppImage %U\n");
+        f.write("[Desktop Entry]\nType=Application\nName=Other\nExec=" + m.paths().library.toUtf8() +
+                "/Other.AppImage %U\n");
         f.close();
+        // And one pointing into a folder that is not there at all, like an unplugged drive: not reported.
+        QFile offline(m.paths().applications + QStringLiteral("/on-usb-stick.desktop"));
+        offline.open(QIODevice::WriteOnly);
+        offline.write("[Desktop Entry]\nType=Application\nName=Usb\nExec=/run/media/nobody/STICK/Usb.AppImage %U\n");
+        offline.close();
         // And an AppImage that lost its executable bit.
         const QString noexec =
             makeAppImage(m.paths().library, QStringLiteral("noexec.AppImage"), QStringLiteral("NoExec"));
@@ -290,6 +346,7 @@ class AppImageManagerTest : public QObject
         QCOMPARE(broken, 1);
         QCOMPARE(brokenForeign, 1);
         QCOMPARE(notExec, 1);
+        QCOMPARE(issues.size(), 3); // the launcher on the missing drive is left alone
 
         for (const HealthIssue &i : issues) {
             QVERIFY(m.fix(i).ok);
@@ -353,7 +410,8 @@ class AppImageManagerTest : public QObject
         const QString dl = makeAppImage(m.paths().updateDir(), QStringLiteral("App-2.AppImage.part"),
                                         QStringLiteral("Mover"), QStringLiteral("2"), "two");
         QVERIFY(m.installUpdate(a1, dl, QStringLiteral("App-2.AppImage"), QStringLiteral("App-2.AppImage"), 1,
-                                QStringLiteral("v2")).ok);
+                                QStringLiteral("v2"))
+                    .ok);
 
         const QString target = root.filePath(QStringLiteral("elsewhere/Apps"));
         const LibraryMovePlan plan = m.planLibraryMove(target);
@@ -420,12 +478,12 @@ class AppImageManagerTest : public QObject
         AppImageManager m(AppImagePaths::sandbox(root.path()));
         QVERIFY(!m.planLibraryMove(QString()).ok);
         QVERIFY(!m.planLibraryMove(QStringLiteral("relative/dir")).ok);
-        QVERIFY(!m.planLibraryMove(m.paths().library).ok);                                  // already the library
-        QVERIFY(!m.planLibraryMove(m.paths().previousDir() + QStringLiteral("/x")).ok);     // inside our own workspace
+        QVERIFY(!m.planLibraryMove(m.paths().library).ok);                              // already the library
+        QVERIFY(!m.planLibraryMove(m.paths().previousDir() + QStringLiteral("/x")).ok); // inside our own workspace
         QFile f(root.filePath(QStringLiteral("afile")));
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.close();
-        QVERIFY(!m.planLibraryMove(f.fileName()).ok);                                       // a file
+        QVERIFY(!m.planLibraryMove(f.fileName()).ok); // a file
         QVERIFY(!m.changeLibrary(QStringLiteral("relative"), true).ok);
         // A refused change saves nothing.
         AppImagePaths after = AppImagePaths::sandbox(root.path());
@@ -442,7 +500,11 @@ class AppImageManagerTest : public QObject
         const QString target = root.filePath(QStringLiteral("Target"));
         const QString theirs = makeAppImage(target, QStringLiteral("Same.AppImage"), QStringLiteral("Theirs"),
                                             QStringLiteral("1"), "theirs");
-        const QByteArray theirsBytes = [&] { QFile f(theirs); f.open(QIODevice::ReadOnly); return f.readAll(); }();
+        const QByteArray theirsBytes = [&] {
+            QFile f(theirs);
+            f.open(QIODevice::ReadOnly);
+            return f.readAll();
+        }();
         const LibraryMovePlan plan = m.planLibraryMove(target);
         QCOMPARE(plan.clashes, QStringList{QStringLiteral("Same.AppImage")});
         QVERIFY(m.changeLibrary(target, true).ok);
@@ -451,6 +513,36 @@ class AppImageManagerTest : public QObject
         QCOMPARE(f.readAll(), theirsBytes); // untouched
         QVERIFY(!QFile::exists(mine));
         QCOMPARE(QDir(target).entryList({QStringLiteral("*.AppImage")}, QDir::Files).size(), 2);
+    }
+
+    void aFailedUpdateKeepsTheVersionYouCouldRollBackTo()
+    {
+        if (geteuid() == 0) {
+            QSKIP("root ignores the read-only folder this test relies on");
+        }
+        AppImageManager m(AppImagePaths::sandbox(m_root.path() + QStringLiteral("/failupd")));
+        const QString v1 = makeAppImage(m.paths().library, QStringLiteral("Keep-1.AppImage"), QStringLiteral("Keep"),
+                                        QStringLiteral("1"), "one");
+        const QString d2 = makeAppImage(m.paths().updateDir(), QStringLiteral("Keep-2.part"), QStringLiteral("Keep"),
+                                        QStringLiteral("2"), "two");
+        QVERIFY(
+            m.installUpdate(v1, d2, QStringLiteral("Keep-2.AppImage"), QStringLiteral("a"), 1, QStringLiteral("2")).ok);
+        const QString v2 = m.paths().library + QStringLiteral("/Keep-2.AppImage");
+        const QString prev = m.previousVersion(v2);
+        QVERIFY(!prev.isEmpty());
+
+        // The library cannot be written: the next update must fail without touching what is there.
+        const QString d3 = makeAppImage(m.paths().updateDir(), QStringLiteral("Keep-3.part"), QStringLiteral("Keep"),
+                                        QStringLiteral("3"), "three");
+        const QFile::Permissions was = QFile::permissions(m.paths().library);
+        QVERIFY(QFile::setPermissions(m.paths().library, QFile::ReadOwner | QFile::ExeOwner));
+        const OpResult r =
+            m.installUpdate(v2, d3, QStringLiteral("Keep-3.AppImage"), QStringLiteral("b"), 1, QStringLiteral("3"));
+        QFile::setPermissions(m.paths().library, was);
+        QVERIFY(!r.ok);
+        QVERIFY(QFile::exists(v2));
+        QCOMPARE(m.previousVersion(v2), prev); // the copy to roll back to is still there
+        QVERIFY(QFile::exists(prev));
     }
 
     void aBadDownloadChangesNothing()

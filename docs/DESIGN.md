@@ -157,7 +157,8 @@ Search results show **one card per AppEntity**, with a badge for each available 
   - Actions: `net.tonyayre.wrangler.alpm.{install,remove,upgrade,refresh,cleancache}`. Default polkit rule is `auth_admin_keep`.
   - Uses libalpm transactions directly (`alpm_trans_init/prepare/commit`) and streams progress, questions (provider choice, conflicts, key import) and hook output back over D-Bus. Pacman hooks still run because libalpm runs them.
   - **No partial upgrades, ever.** Installing a repo package requires the system to be in sync with the sync DBs Wrangler refreshes. If the refreshed DBs are newer than the installed system, the plan becomes **"Update system + install X"**, shown as one combined preview. That's the Arch-safe behaviour pacman users expect.
-  - Respects `/etc/pacman.conf` (CachyOS v3 repos, IgnorePkg, HoldPkg) by parsing it with libalpm-compatible logic. It never writes the config.
+  - Respects `/etc/pacman.conf` (CachyOS v3 repos, IgnorePkg, HoldPkg) by reading it through `pacman-conf`, which applies pacman's own parsing (`Include=`, mirrorlists, SigLevel inheritance). `pacman-conf` prints bare values when asked for one directive, and `Key = value` with `--verbose`; both are accepted. `HoldPkg` is also read straight from the file, so a failing `pacman-conf` can only add protection. It never writes the config.
+  - The helper refuses an install or upgrade without the list of package names the user confirmed, and stops if the recomputed plan differs from it.
   - The helper takes the alpm lock. If `pacman`/`paru` is already running, the UI says so and waits instead of failing.
 - **Flatpak**: a `FlatpakTransaction` with the `ready` signal gives the exact operation list (runtimes and extensions to add) *before* commit. That list becomes the preview. Commit only after the user confirms. System installs use flatpak's own polkit helper.
 - **Snap**: `POST /v2/snaps/{name}` with `X-Allow-Interaction: true`. Progress comes from polling `/v2/changes/{id}`. Plans include the base snap and default content providers from `snap info` data.
@@ -196,7 +197,8 @@ A Kirigami `ApplicationWindow` with a sidebar (GlobalDrawer, collapsible to icon
 6. **AppImages** (§6.4)
 7. **Cleanup**: orphans, unused runtimes and bases, old snap revisions (`refresh.retain`), the pacman cache (`paccache`-style keep-N), duplicate AppImages, stray `.desktop` entries pointing at missing files. Each line explains why it's safe and has its own preview.
 8. **Updates**: grouped by source, with "Update all" producing a single combined preview. Pacman updates are always a full `-Syu` set. A CachyOS news check warns before big updates (parsed from the CachyOS news feed / `arch-announce`).
-9. **Activity**: the job queue with live logs, plus history.
+9. **Activity**: the job queue with live logs, plus history (the last 200 jobs; the log file is trimmed to match).
+   - **Cancelling.** Flatpak transactions are cancelled through a `GCancellable`, Snap changes through snapd's `abort`, and downloads by aborting the request. A libalpm transaction already running in the root helper has no safe stopping point, so its job keeps waiting for the real result and says so. An AUR build is stopped by closing its terminal. Background work that refers to a job or controller is waited for before that object is destroyed (`PendingWork`), so quitting mid-job cannot crash.
 
 ### 5.2 Dependency graph view
 
@@ -257,16 +259,20 @@ AppImages get a proper lifecycle.
 - **Metadata without executing anything**: parse the ELF header to find the squashfs offset, then `unsquashfs -o <offset>` only the `.desktop`, `.DirIcon`/icon and `usr/share/metainfo/*.xml`. Read the `.upd_info` ELF section for update information and `.sha256_sig`/`.sig_key` for signatures. Type-1 AppImages fall back to a reduced metadata mode.
 - **Integration**:
   - **Add to menu** writes `~/.local/share/applications/wrangler-appimage-<id>.desktop` (with `TryExec`, `X-Wrangler-Managed=true`, and the original `Categories`) and installs icons into `~/.local/share/icons/hicolor/...`. It then runs `kbuildsycoca6` so Kickoff sees it immediately.
+  - The `<id>` is a slug of the app's name, unique per AppImage: an id already claimed by another AppImage's launchers or settings gets a suffix (`krita`, `krita-2`). Launcher values are escaped for the desktop-entry format: `%` becomes `%%` in `Exec`, paths use `\n`-style escapes, and names taken from inside an AppImage stay on one line, so a file name cannot add keys to a launcher.
   - **Desktop shortcut** copies the launcher to `$(xdg-user-dir DESKTOP)`. Plasma 6 requires the executable bit to trust it, so Wrangler sets that.
   - **Pin to panel / Autostart** (`~/.config/autostart/`), **custom launch arguments**, environment variables, and **"run in Firejail"** if firejail is installed.
 - **Updates**: when update info exists (zsync / GitHub releases), check with `appimageupdatetool` if present or a built-in GitHub-releases checker. Keep the previous version until the new one launches successfully, so rollback is one click.
+  - A download only replaces anything once it is complete: every write succeeded, the size matches the release (or the `.zsync` header's `Length`), and the checksum matches where one is published (GitHub's `digest`, or the `.zsync` header's `SHA-1`). If moving the new file into place fails, the old one is put back (across file systems too), and the older kept copy is only deleted once the update has worked.
 - **"Dependencies"** for AppImages: they're mostly self-contained. The graph shows the host requirements that do exist: `fuse2`/`fuse3` (type-2 runtime), and any libraries the AppImage expects from the host (via an `ldd`-style check on the extracted main binary). A missing one gets a warning.
 - **Removal** deletes the file, `.desktop`, icons, desktop shortcut and autostart entry, and offers to remove `~/.config/<app>` with an explicit "these settings folders look related" list. It never deletes them automatically.
-- **Health check**: launchers pointing at moved or deleted AppImages, and AppImages not executable.
+- **Health check**: launchers pointing at moved or deleted AppImages, and AppImages not executable. A launcher is only "broken" when its folder exists and the file does not; a missing folder is usually a drive that is not mounted. "Fix all" only touches Wrangler's own launchers; another program's launcher is removed only from its own Fix button, and each fix re-checks the problem by path first.
 
 ### 6.5 AUR (optional, phase 7)
 - Foreign packages (`pacman -Qm`) are already in the graph from phase 1, badged "AUR / local".
 - Installing from the AUR shows the PKGBUILD diff and review screen, then hands off to the user's helper (`paru`, which is detected) in an embedded Konsole part. AUR builds should not run as root, and reviewing PKGBUILDs is part of the safety model. Wrangler doesn't hide that step.
+- `.SRCINFO` is the uploader's own summary and nothing checks it against the PKGBUILD, so the review also fetches every `install=` script the PKGBUILD names (a mismatch is a serious finding) and the local source files from the package's repository (patches, scripts; up to 30, binaries shown by hash). Each is scanned and included in the diff.
+- Right before the terminal opens, every reviewed file is fetched again and compared; any change stops the build. The helper clones the recipe once more a few seconds later and shows its own review, which covers that last gap.
 
 ## 7. Integration with Plasma
 - KNotifications for finished jobs and available updates. An optional KStatusNotifierItem shows the update count, a lightweight `wrangler --tray` mode.

@@ -33,7 +33,7 @@ class SourceColorsQml : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(SourceColors)
     QML_SINGLETON
-public:
+  public:
     using QObject::QObject;
     Q_INVOKABLE QColor source(int s) const { return Wrangler::sourceColor(s); }
     Q_PROPERTY(QColor added READ added CONSTANT)

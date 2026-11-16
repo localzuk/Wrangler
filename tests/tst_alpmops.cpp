@@ -4,6 +4,7 @@
 #include "AlpmScratch.h"
 
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QtTest>
 
 using namespace Wrangler::Alpm;
@@ -66,6 +67,29 @@ class AlpmOpsTest : public QObject
         const Result both = removePackages(s.ctx, {QStringLiteral("app"), QStringLiteral("libdep")}, false);
         QVERIFY2(both.ok, qPrintable(both.error));
         QVERIFY(!s.installed(QStringLiteral("app")) && !s.installed(QStringLiteral("libdep")));
+    }
+
+    void holdPackagesFromAnIncludedFileAreRespected()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("pacman-conf")).isEmpty()) {
+            QSKIP("pacman-conf is not installed");
+        }
+        ScratchRoot s;
+        QVERIFY(s.install({{QStringLiteral("app")}}));
+        const QString extra = QFileInfo(s.ctx.confFile).absolutePath() + QStringLiteral("/hold.conf");
+        QFile inc(extra);
+        QVERIFY(inc.open(QIODevice::WriteOnly));
+        inc.write("HoldPkg = app\n");
+        inc.close();
+        QFile conf(s.ctx.confFile);
+        QVERIFY(conf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        conf.write("[options]\nHoldPkg = pacman glibc\nInclude = " + extra.toUtf8() + "\n");
+        conf.close();
+        QVERIFY(holdPackages(s.ctx).contains(QStringLiteral("app")));
+        const Result r = removePackages(s.ctx, {QStringLiteral("app")}, false);
+        QVERIFY(!r.ok);
+        QVERIFY(r.error.contains(QStringLiteral("HoldPkg")));
+        QVERIFY(s.installed(QStringLiteral("app")));
     }
 
     void refusesHoldPackagesUnknownNamesAndBadInput()

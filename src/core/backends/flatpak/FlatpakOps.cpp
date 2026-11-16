@@ -43,6 +43,24 @@ bool sameInstallation(const QString &id, const QString &wanted)
     return norm(id) == norm(wanted);
 }
 
+// Lets the job's Cancel button interrupt a running transaction, for as long as this object lives.
+struct CancelScope {
+    GCancellable *cancellable = g_cancellable_new();
+    Job &job;
+    explicit CancelScope(Job &j) : job(j)
+    {
+        GCancellable *c = cancellable;
+        job.setCancelHandler([c] { g_cancellable_cancel(c); });
+    }
+    ~CancelScope()
+    {
+        job.setCancelHandler({});
+        g_object_unref(cancellable);
+    }
+    CancelScope(const CancelScope &) = delete;
+    CancelScope &operator=(const CancelScope &) = delete;
+};
+
 QString scopeOption(const QString &installation)
 {
     if (installation == QLatin1String("user")) {
@@ -131,7 +149,9 @@ QString kindOfRef(const QString &ref)
 gboolean onReady(FlatpakTransaction *t, gpointer data)
 {
     auto *st = static_cast<PlanState *>(data);
-    for (GList *l = flatpak_transaction_get_operations(t); l; l = l->next) {
+    // The list and its operations belong to us (transfer full).
+    GList *ops = flatpak_transaction_get_operations(t);
+    for (GList *l = ops; l; l = l->next) {
         auto *op = static_cast<FlatpakTransactionOperation *>(l->data);
         FlatpakOperation o;
         o.ref = str(flatpak_transaction_operation_get_ref(op));
@@ -165,6 +185,7 @@ gboolean onReady(FlatpakTransaction *t, gpointer data)
             }
         }
     }
+    g_list_free_full(ops, g_object_unref);
     return FALSE; // enough to know what would happen; do not commit
 }
 } // namespace
@@ -319,8 +340,12 @@ JobOutcome update(const QList<FlatpakRefId> &refs, Job &job)
             flatpak_transaction_add_update(t, r.full().toUtf8().constData(), nullptr, nullptr, &err);
             g_clear_error(&err);
         }
-        if (!flatpak_transaction_run(t, nullptr, &err)) {
-            outcome = {false, QObject::tr("The update failed: %1").arg(str(err ? err->message : nullptr))};
+        CancelScope cancel(job);
+        if (!flatpak_transaction_run(t, cancel.cancellable, &err)) {
+            outcome =
+                job.cancelRequested()
+                    ? JobOutcome{false, QObject::tr("Cancelled")}
+                    : JobOutcome{false, QObject::tr("The update failed: %1").arg(str(err ? err->message : nullptr))};
             g_clear_error(&err);
         }
         g_object_unref(t);
@@ -421,10 +446,15 @@ JobOutcome install(const QString &installation, const QString &remote, const QSt
                        QObject::tr("Could not start a Flatpak transaction: %1").arg(str(err ? err->message : nullptr))};
         } else {
             job.log(QObject::tr("installing %1 from %2").arg(ref, remote));
+            CancelScope cancel(job);
             if (!flatpak_transaction_add_install(t, remote.toUtf8().constData(), ref.toUtf8().constData(), nullptr,
                                                  &err) ||
-                !flatpak_transaction_run(t, nullptr, &err)) {
-                outcome = {false, QObject::tr("The install failed: %1").arg(str(err ? err->message : nullptr))};
+                !flatpak_transaction_run(t, cancel.cancellable, &err)) {
+                outcome =
+                    job.cancelRequested()
+                        ? JobOutcome{false, QObject::tr("Cancelled")}
+                        : JobOutcome{false,
+                                     QObject::tr("The install failed: %1").arg(str(err ? err->message : nullptr))};
             }
             g_object_unref(t);
         }
@@ -475,9 +505,16 @@ JobOutcome uninstall(const QList<FlatpakRefId> &refs, Job &job)
             }
             job.log(QObject::tr("uninstalling %1").arg(r.full()));
         }
-        if (outcome.ok && !flatpak_transaction_run(t, nullptr, &err)) {
-            outcome = {false, QObject::tr("The uninstall failed: %1").arg(str(err ? err->message : nullptr))};
-            g_clear_error(&err);
+        if (outcome.ok) {
+            CancelScope cancel(job);
+            if (!flatpak_transaction_run(t, cancel.cancellable, &err)) {
+                outcome =
+                    job.cancelRequested()
+                        ? JobOutcome{false, QObject::tr("Cancelled")}
+                        : JobOutcome{false,
+                                     QObject::tr("The uninstall failed: %1").arg(str(err ? err->message : nullptr))};
+                g_clear_error(&err);
+            }
         }
         g_object_unref(t);
         done += it.value().size();

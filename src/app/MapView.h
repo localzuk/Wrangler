@@ -55,8 +55,8 @@ class MapView : public QQuickPaintedItem
     void focusChanged();
     void colorsChanged();
     void itemActivated(const QString &refKey);
-    // Clicking a block with children asks to zoom into it, and clicking the way-back centre asks to zoom out. The map does
-    // not change its own focus for these: the page stack does, so Back works like everywhere else.
+    // Clicking a block with children asks to zoom into it, and clicking the way-back centre asks to zoom out. The map
+    // does not change its own focus for these: the page stack does, so Back works like everywhere else.
     void zoomRequested(const QStringList &names);
     void zoomOutRequested();
 

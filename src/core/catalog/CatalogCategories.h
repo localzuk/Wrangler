@@ -13,9 +13,9 @@ namespace Wrangler
 // AppStream uses (a Flatpak is "Network;WebBrowser;", a KDE app "Qt;KDE;Graphics;2DGraphics;"), so people see ten
 // sensible groups rather than a hundred raw tags.
 struct BrowseCategory {
-    QString key;   // stable id, e.g. "graphics"
-    QString name;  // translated by the UI through the key; this is the English name
-    QString icon;  // theme icon
+    QString key;     // stable id, e.g. "graphics"
+    QString name;    // translated by the UI through the key; this is the English name
+    QString icon;    // theme icon
     QStringList raw; // freedesktop categories that belong to it
 };
 

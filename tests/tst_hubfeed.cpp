@@ -11,7 +11,7 @@ using namespace Wrangler;
 class HubFeedTest : public QObject
 {
     Q_OBJECT
-private Q_SLOTS:
+  private Q_SLOTS:
     void iconAddressesAreBuiltFromPlainRelativePaths()
     {
         QCOMPARE(hubIconUrl(QStringLiteral("Foo/icons/512x512/foo.png")),
