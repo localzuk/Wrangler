@@ -13,6 +13,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <unistd.h>
+
 using namespace Wrangler;
 
 namespace
@@ -259,6 +261,10 @@ class AurFlowTest : public QObject
 
     void buildingNeedsAConfirmedReviewAndRunsInTheTerminal()
     {
+        if (geteuid() == 0) {
+            QSKIP("AUR builds refuse to run as root (CI containers run tests as root); see "
+                  "withoutAHelperOrAsRootNothingIsStarted");
+        }
         Env e;
         e.init(Executors::Direct);
         QString key;
@@ -319,6 +325,10 @@ class AurFlowTest : public QObject
 
     void aRecipeChangedAfterTheReviewIsNotBuilt()
     {
+        if (geteuid() == 0) {
+            QSKIP("AUR builds refuse to run as root (CI containers run tests as root); see "
+                  "withoutAHelperOrAsRootNothingIsStarted");
+        }
         Env e;
         e.init(Executors::Direct);
         QString key;
