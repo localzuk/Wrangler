@@ -313,6 +313,36 @@ class InstallTest : public QObject
         QVERIFY(e.root.installed(QStringLiteral("newtool")));
     }
 
+    void aSwitchThatCannotRemoveTheOldOneSaysSo()
+    {
+        Env e;
+        e.entries = {native("newtool", "New Tool", "Replacement")};
+        // oldtool is needed by another installed package, so it cannot go.
+        ScratchRoot::Pkg needsOld;
+        needsOld.name = QStringLiteral("needsold");
+        needsOld.depends = {QStringLiteral("oldtool")};
+        e.init(Executors::Direct, {{QStringLiteral("oldtool")}, needsOld}, {{QStringLiteral("newtool")}});
+        e.install->search(QStringLiteral("new tool"));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.install->results().isEmpty(), 10000);
+        const QVariantMap app = findApp(e.install->results(), QStringLiteral("New Tool"));
+        QSignalSpy ready(e.install, &InstallController::planReady);
+        e.install->planApp(app.value(QStringLiteral("key")).toString());
+        QVERIFY(ready.wait(20000));
+
+        QSignalSpy notices(e.install, &InstallController::notice);
+        const int id =
+            e.install->switchSource(memberKey(app, int(Source::Native)),
+                                    ItemListModel::refKey({Source::Native, QStringLiteral("oldtool")}), false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Failed);
+        QVERIFY(e.root.installed(QStringLiteral("newtool")));
+        QVERIFY(e.root.installed(QStringLiteral("oldtool")));
+        const QString log = e.queue.logOf(id).join(QLatin1Char('\n'));
+        QVERIFY2(log.contains(QStringLiteral("needsold")), qPrintable(log));
+        QVERIFY(log.contains(QStringLiteral("Step 2 of 2")));
+        QVERIFY(!notices.isEmpty());
+    }
+
     void aFailedInstallLeavesTheOldVersionInPlace()
     {
         Env e;

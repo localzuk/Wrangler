@@ -875,12 +875,12 @@ void InstallController::showPlanGraph(const QString &memberKey)
 
 // ---------------------------------------------------------------- install
 
-int InstallController::queueInstall(const CatalogEntry &e, bool acceptClassic, bool addToMenu)
+std::optional<JobSpec> InstallController::installSpec(const CatalogEntry &e, bool acceptClassic, bool addToMenu)
 {
     const auto it = m_plans.constFind(e.key());
     if (it == m_plans.constEnd() || !it->map.value(QStringLiteral("ok")).toBool()) {
         Q_EMIT notice(tr("Review the plan first; there is nothing valid to install yet."));
-        return 0;
+        return std::nullopt;
     }
     const PlanBundle b = *it;
     const Executors ex = m_exec;
@@ -888,49 +888,52 @@ int InstallController::queueInstall(const CatalogEntry &e, bool acceptClassic, b
     switch (e.ref.source) {
     case Source::Aur:
         Q_EMIT notice(tr("AUR packages are installed from their review screen."));
-        return 0;
+        return std::nullopt;
     case Source::Native: {
         const QStringList targets{e.ref.id}, expected = b.expected;
-        return m_queue->enqueue(
-            title, Source::Native, [ex, targets, expected] { return ex.installPackages(targets, expected); },
-            b.map.value(QStringLiteral("commands")).toStringList());
+        return JobSpec{title, Source::Native, [ex, targets, expected] { return ex.installPackages(targets, expected); },
+                       b.map.value(QStringLiteral("commands")).toStringList()};
     }
     case Source::Flatpak: {
         const QString inst = b.installation, remote = b.remote, ref = b.ref;
-        return m_queue->enqueue(
-            title, Source::Flatpak, [ex, inst, remote, ref] { return ex.installFlatpak(inst, remote, ref); },
-            b.map.value(QStringLiteral("commands")).toStringList());
+        return JobSpec{title, Source::Flatpak, [ex, inst, remote, ref] { return ex.installFlatpak(inst, remote, ref); },
+                       b.map.value(QStringLiteral("commands")).toStringList()};
     }
     case Source::Snap: {
         if (b.classic && !acceptClassic) {
             Q_EMIT notice(tr("This snap is not sandboxed. Confirm that you want to install it anyway."));
-            return 0;
+            return std::nullopt;
         }
         const QString name = e.ref.id, channel = b.channel;
         const bool classic = b.classic;
-        return m_queue->enqueue(
-            title, Source::Snap, [ex, name, channel, classic] { return ex.installSnap(name, channel, classic); },
-            b.map.value(QStringLiteral("commands")).toStringList());
+        return JobSpec{title, Source::Snap,
+                       [ex, name, channel, classic] { return ex.installSnap(name, channel, classic); },
+                       b.map.value(QStringLiteral("commands")).toStringList()};
     }
     case Source::AppImage: {
         const AppImagePaths paths = m_appImagePaths;
         const QString repo = e.url, name = e.name, api = m_githubApi;
         const bool dry = m_exec.mode() == Executors::DryRun;
         const QStringList cmds = b.map.value(QStringLiteral("commands")).toStringList();
-        return m_queue->enqueue(
-            title, Source::AppImage,
-            [paths, repo, name, addToMenu, api, dry, cmds]() -> Job * {
-                if (dry) {
-                    return new DryRunJob(cmds);
-                }
-                auto *job = new HubInstallJob(paths, repo, name, addToMenu);
-                job->setApiBase(api);
-                return job;
-            },
-            cmds);
+        return JobSpec{title, Source::AppImage,
+                       [paths, repo, name, addToMenu, api, dry, cmds]() -> Job * {
+                           if (dry) {
+                               return new DryRunJob(cmds);
+                           }
+                           auto *job = new HubInstallJob(paths, repo, name, addToMenu);
+                           job->setApiBase(api);
+                           return job;
+                       },
+                       cmds};
     }
     }
-    return 0;
+    return std::nullopt;
+}
+
+int InstallController::queueInstall(const CatalogEntry &e, bool acceptClassic, bool addToMenu)
+{
+    const std::optional<JobSpec> spec = installSpec(e, acceptClassic, addToMenu);
+    return spec ? m_queue->enqueue(spec->title, spec->source, spec->factory, spec->commands) : 0;
 }
 
 int InstallController::install(const QString &memberKey, bool acceptClassic, bool addToMenu)
@@ -997,25 +1000,63 @@ QVariantMap InstallController::previewSwitch(const QString &installedKey) const
 
 int InstallController::switchSource(const QString &toMemberKey, const QString &installedKey, bool acceptClassic)
 {
-    const int installId = install(toMemberKey, acceptClassic, true);
-    if (installId == 0) {
+    const auto member = m_members.constFind(toMemberKey);
+    if (member == m_members.constEnd()) {
         return 0;
     }
-    // The old version goes only after the new one is installed, so a failed install never leaves you with neither.
+    const std::optional<JobSpec> install = installSpec(*member, acceptClassic, true);
+    if (!install) {
+        return 0;
+    }
+    // One task with two steps, so the page that follows it shows both and says plainly how it ended. The old
+    // version goes only after the new one is installed, so a failed install never leaves you with neither.
+    const QString oldName = m_inventory->details(installedKey).value(QStringLiteral("name")).toString();
+    const QString shown = oldName.isEmpty() ? member->name : oldName;
+    RemovalController *removal = m_removal;
+    QList<SequenceJob::Step> steps;
+    steps.append({install->title, install->factory});
+    steps.append({tr("Remove the old %1").arg(shown), [removal, installedKey, shown]() -> Job * {
+                      // Planned now, from what is installed now: the install has changed the system since the click.
+                      QString problem;
+                      const QList<JobSpec> specs = removal->removalSpecs({installedKey}, true, false, &problem);
+                      if (specs.isEmpty()) {
+                          return new FunctionJob([problem, shown](Job &job) {
+                              job.log(
+                                  QObject::tr("The new version is installed, but the old %1 could not be removed: %2")
+                                      .arg(shown, problem));
+                              job.log(QObject::tr("It is still installed; remove it from the Installed page."));
+                              return JobOutcome{false, problem};
+                          });
+                      }
+                      if (specs.size() == 1) {
+                          return specs.first().factory();
+                      }
+                      QList<SequenceJob::Step> parts;
+                      for (const JobSpec &s : specs) {
+                          parts.append({s.title, s.factory});
+                      }
+                      return new SequenceJob(parts);
+                  }});
+    QStringList commands = install->commands;
+    QString ignored;
+    for (const JobSpec &s : removal->removalSpecs({installedKey}, true, false, &ignored)) {
+        commands << s.commands;
+    }
+    const int id = m_queue->enqueue(
+        tr("Switch %1 to %2").arg(shown, sourceName(member->ref.source)), install->source,
+        [steps] { return new SequenceJob(steps); }, commands);
     auto conn = std::make_shared<QMetaObject::Connection>();
     *conn = connect(m_queue, &JobQueue::jobFinished, this,
-                    [this, conn, installId, installedKey](int id, bool ok, const QString &, const QString &) {
-                        if (id != installId) {
+                    [this, conn, id](int done, bool ok, const QString &, const QString &summary) {
+                        if (done != id) {
                             return;
                         }
                         disconnect(*conn);
-                        if (ok) {
-                            m_removal->remove({installedKey}, true, false);
-                        } else {
-                            Q_EMIT notice(tr("The new version did not install, so the old one was left in place."));
+                        if (!ok) {
+                            Q_EMIT notice(tr("Switching did not finish: %1").arg(summary));
                         }
                     });
-    return installId;
+    return id;
 }
 
 // ---------------------------------------------------------------- matching

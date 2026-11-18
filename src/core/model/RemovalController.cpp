@@ -172,9 +172,45 @@ QVariantMap RemovalController::preview(const QStringList &refKeys, bool withDeps
 
 int RemovalController::queueRemoval(const QList<int> &targets, bool withDeps, bool alsoConfig, const QString &title)
 {
+    const QList<JobSpec> specs = specsFor(targets, withDeps, alsoConfig, title, nullptr);
+    for (const JobSpec &s : specs) {
+        m_queue->enqueue(s.title, s.source, s.factory, s.commands);
+    }
+    return int(specs.size());
+}
+
+QList<JobSpec> RemovalController::removalSpecs(const QStringList &refKeys, bool withDeps, bool alsoConfig,
+                                               QString *problem) const
+{
+    const auto graph = m_inventory->graph();
+    QList<int> targets;
+    QString title = tr("Remove");
+    if (graph) {
+        for (const QString &k : refKeys) {
+            const int n = graph->indexOf(m_inventory->itemRef(k));
+            if (n >= 0) {
+                targets << n;
+            }
+        }
+        if (targets.size() == 1) {
+            title = graph->item(targets.first()).name;
+        }
+    }
+    return specsFor(targets, withDeps, alsoConfig, title, problem);
+}
+
+QList<JobSpec> RemovalController::specsFor(const QList<int> &targets, bool withDeps, bool alsoConfig,
+                                           const QString &title, QString *problem) const
+{
+    auto fail = [problem](const QString &why) {
+        if (problem) {
+            *problem = why;
+        }
+        return QList<JobSpec>{};
+    };
     const auto graph = m_inventory->graph();
     if (!graph) {
-        return 0;
+        return fail(tr("The list of installed software is not loaded yet."));
     }
     QList<int> supported;
     for (int t : targets) {
@@ -184,8 +220,11 @@ int RemovalController::queueRemoval(const QList<int> &targets, bool withDeps, bo
     }
     // Recomputed here, from the current graph: what the user confirmed is a request, not a plan.
     const RemovalPreview plan = planRemoval(*graph, supported, withDeps, alsoConfig);
-    if (plan.toRemove.isEmpty() || plan.blocked()) {
-        return 0;
+    if (plan.toRemove.isEmpty()) {
+        return fail(tr("It is no longer installed, or Wrangler cannot remove this kind of item."));
+    }
+    if (plan.blocked()) {
+        return fail(tr("%1 still needs it, so it cannot be removed.").arg(graph->item(plan.blockedBy.first()).name));
     }
     QStringList pacmanNames;
     QList<FlatpakRefId> flatpaks;
@@ -200,20 +239,18 @@ int RemovalController::queueRemoval(const QList<int> &targets, bool withDeps, bo
             (it.kind == Kind::Application ? apps : bases).append({it.ref.id, {}});
         }
     }
-    int queued = 0;
+    QList<JobSpec> out;
     const Executors ex = m_exec;
     if (!pacmanNames.isEmpty()) {
-        m_queue->enqueue(
-            tr("%1: remove %2").arg(title, tr("%n package(s)", nullptr, int(pacmanNames.size()))), Source::Native,
-            [ex, pacmanNames, alsoConfig] { return ex.removePackages(pacmanNames, alsoConfig); },
-            Executors::commandsForPackages(pacmanNames, alsoConfig));
-        ++queued;
+        out.append({tr("%1: remove %2").arg(title, tr("%n package(s)", nullptr, int(pacmanNames.size()))),
+                    Source::Native,
+                    [ex, pacmanNames, alsoConfig] { return ex.removePackages(pacmanNames, alsoConfig); },
+                    Executors::commandsForPackages(pacmanNames, alsoConfig)});
     }
     if (!flatpaks.isEmpty()) {
-        m_queue->enqueue(
-            tr("%1: uninstall %2").arg(title, tr("%n Flatpak item(s)", nullptr, int(flatpaks.size()))), Source::Flatpak,
-            [ex, flatpaks] { return ex.removeFlatpaks(flatpaks); }, FlatpakOps::commandLines(flatpaks));
-        ++queued;
+        out.append({tr("%1: uninstall %2").arg(title, tr("%n Flatpak item(s)", nullptr, int(flatpaks.size()))),
+                    Source::Flatpak, [ex, flatpaks] { return ex.removeFlatpaks(flatpaks); },
+                    FlatpakOps::commandLines(flatpaks)});
     }
     if (!apps.isEmpty() || !bases.isEmpty()) {
         const QList<SnapRemoval> snaps = apps + bases; // apps first, then the bases they ran on
@@ -221,12 +258,10 @@ int RemovalController::queueRemoval(const QList<int> &targets, bool withDeps, bo
         for (const SnapRemoval &s : snaps) {
             cmds << SnapOps::commandLines(s.name, s.revision, false);
         }
-        m_queue->enqueue(
-            tr("%1: remove %2").arg(title, tr("%n snap(s)", nullptr, int(snaps.size()))), Source::Snap,
-            [ex, snaps] { return ex.removeSnaps(snaps); }, cmds);
-        ++queued;
+        out.append({tr("%1: remove %2").arg(title, tr("%n snap(s)", nullptr, int(snaps.size()))), Source::Snap,
+                    [ex, snaps] { return ex.removeSnaps(snaps); }, cmds});
     }
-    return queued;
+    return out;
 }
 
 int RemovalController::remove(const QStringList &refKeys, bool withDeps, bool alsoConfig)

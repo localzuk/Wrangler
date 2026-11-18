@@ -38,6 +38,10 @@ class RemovalController : public QObject
     // Queues the removal. Returns how many jobs were queued (0: blocked, empty or unsupported).
     Q_INVOKABLE int remove(const QStringList &refKeys, bool withDeps, bool alsoConfig);
 
+    // The jobs a removal would run, in order, without queueing them (so a bigger task can include it). When nothing
+    // can be removed the list is empty and `problem` says why.
+    QList<JobSpec> removalSpecs(const QStringList &refKeys, bool withDeps, bool alsoConfig, QString *problem) const;
+
     Q_INVOKABLE void scan();
     Q_INVOKABLE QVariantMap previewSection(const QString &sectionId, const QStringList &selectedKeys) const;
     Q_INVOKABLE int cleanSection(const QString &sectionId, const QStringList &selectedKeys);
@@ -53,6 +57,8 @@ class RemovalController : public QObject
     };
     QVariantMap previewFor(const QList<int> &targets, bool withDeps, bool alsoConfig) const;
     int queueRemoval(const QList<int> &targets, bool withDeps, bool alsoConfig, const QString &title);
+    QList<JobSpec> specsFor(const QList<int> &targets, bool withDeps, bool alsoConfig, const QString &title,
+                            QString *problem) const;
 
     ItemListModel *m_inventory;
     JobQueue *m_queue;

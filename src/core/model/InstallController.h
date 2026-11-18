@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "appimage/AppImagePaths.h"
 #include "aur/AurInstall.h"
 #include "aur/PkgbuildReview.h"
@@ -128,6 +130,8 @@ class InstallController : public QObject
     QString installedKeyFor(const CatalogEntry &e) const;
     PlanBundle computePlan(const CatalogEntry &e) const;
     int queueInstall(const CatalogEntry &e, bool acceptClassic, bool addToMenu);
+    // What installing `e` would run, or nothing (with a notice) when it cannot be installed from here.
+    std::optional<JobSpec> installSpec(const CatalogEntry &e, bool acceptClassic, bool addToMenu);
     QString appKeyOf(const QString &memberKey) const;
     Alpm::Context nativeContext() const;
     QString configFile() const { return m_configFile; }

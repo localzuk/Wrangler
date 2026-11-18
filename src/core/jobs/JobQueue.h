@@ -14,6 +14,15 @@
 
 namespace Wrangler
 {
+// What to run: a title, which package manager's turn it takes, how to make the job when its turn comes, and the
+// equivalent command lines for the log.
+struct JobSpec {
+    QString title;
+    Source source = Source::Native;
+    std::function<Job *()> factory;
+    QStringList commands;
+};
+
 // Runs jobs one at a time per package manager (pacman and the AUR share one) and in parallel across managers.
 // Every finished job is appended to a log file, so Activity survives a restart. It is also the model behind the
 // Activity page.
