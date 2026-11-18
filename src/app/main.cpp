@@ -7,6 +7,7 @@
 #include "backends/CompositeBackend.h"
 #include "backends/alpm/AlpmBackend.h"
 #include "backends/appimage/AppImageBackend.h"
+#include "backends/containers/ContainerBackend.h"
 #include "backends/fake/FakeBackend.h"
 #include "backends/flatpak/FlatpakBackend.h"
 #include "backends/games/GamesBackend.h"
@@ -15,6 +16,7 @@
 #include "graph/SystemGraph.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
+#include "model/ContainerController.h"
 #include "model/GamesController.h"
 #include "model/HistoryModel.h"
 #include "model/InstallController.h"
@@ -175,6 +177,7 @@ int main(int argc, char *argv[])
         composite->addBackend(appImageBackend);
         gamesBackend = new Wrangler::GamesBackend;
         composite->addBackend(gamesBackend);
+        composite->addBackend(new Wrangler::ContainerBackend);
         backend = composite;
     }
 
@@ -303,6 +306,8 @@ int main(int argc, char *argv[])
 
     // Games: what Steam, Lutris and Heroic have installed, and a way to open the launcher that manages each.
     Wrangler::GamesController gamesModel(currentGamePaths());
+    // Removing one image, container or volume, after saying exactly what that would do.
+    Wrangler::ContainerController containerModel(&inventory, &jobs, removal.executors());
 
     // "Get more sources": what this machine is ready for, and switching Flatpak, Snap, AUR and AppImage support on.
     Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs,
@@ -400,6 +405,7 @@ int main(int argc, char *argv[])
                                  {u"jobs"_s, QVariant::fromValue(&jobs)},
                                  {u"sourceSetup"_s, QVariant::fromValue(&sourceSetup)},
                                  {u"gamesModel"_s, QVariant::fromValue(&gamesModel)},
+                                 {u"containerModel"_s, QVariant::fromValue(&containerModel)},
                                  {u"openAppImage"_s, parser.value(appImageOpt)}});
     engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty()) {

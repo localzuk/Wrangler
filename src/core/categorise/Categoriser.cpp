@@ -220,6 +220,15 @@ void Categoriser::classify(Item &item) const
         return;
     }
 
+    // Images, containers and volumes: the backend named the category.
+    if (item.ref.source == Source::Container) {
+        if (item.category.isEmpty()) {
+            item.category = QStringLiteral("Containers");
+        }
+        item.categoryReason = QStringLiteral("from the container engine");
+        return;
+    }
+
     // 2. AppStream
     const AppStreamHit *hit = nullptr;
     if (!item.appstreamId.isEmpty()) {

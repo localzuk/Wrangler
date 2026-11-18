@@ -3,6 +3,7 @@
 
 #include "model/ItemListModel.h"
 
+#include "backends/containers/ContainerBackend.h"
 #include "backends/flatpak/FlatpakPermissions.h"
 #include "backends/games/GamesBackend.h"
 #include "categorise/Categoriser.h"
@@ -21,7 +22,9 @@ namespace
 // A game is labelled with the launcher that manages it ("Steam"), not with the generic "Games".
 QString shownSource(const Item &i)
 {
-    return i.ref.source == Source::Game && !i.origin.isEmpty() ? i.origin : sourceName(i.ref.source);
+    return (i.ref.source == Source::Game || i.ref.source == Source::Container) && !i.origin.isEmpty()
+               ? i.origin
+               : sourceName(i.ref.source);
 }
 } // namespace
 
@@ -249,6 +252,12 @@ QVariantMap ItemListModel::details(const QString &key) const
         base.insert(QStringLiteral("launcherVariant"), g.flatpak ? QStringLiteral("flatpak")
                                                        : g.snap  ? QStringLiteral("snap")
                                                                  : QString());
+    }
+    if (i.ref.source == Source::Container) {
+        // What the Remove button needs: which kind of thing this is.
+        const ContainerBackend::Parsed c = ContainerBackend::parseItemId(i.ref.id);
+        base.insert(QStringLiteral("containerKind"), c.kind);
+        base.insert(QStringLiteral("containerEngine"), c.engine);
     }
     QVariantList others;
     for (const ItemRef &o : i.duplicateOthers) {

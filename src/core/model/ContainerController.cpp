@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "model/ContainerController.h"
+
+#include "backends/containers/ContainerBackend.h"
+#include "containers/ContainerJobs.h"
+
+#include <QLocale>
+
+namespace Wrangler
+{
+ContainerController::ContainerController(ItemListModel *inventory, JobQueue *queue, const Executors &executors,
+                                         const ContainerEngine &engine, QObject *parent)
+    : QObject(parent), m_inventory(inventory), m_queue(queue), m_exec(executors), m_engine(engine)
+{
+}
+
+QVariantMap ContainerController::preview(const QString &refKey) const
+{
+    QVariantMap out{
+        {QStringLiteral("ok"), false}, {QStringLiteral("blocked"), false}, {QStringLiteral("danger"), false}};
+    const ItemRef ref = m_inventory->itemRef(refKey);
+    if (ref.source != Source::Container) {
+        out[QStringLiteral("body")] = tr("This is not something a container engine holds.");
+        return out;
+    }
+    const ContainerBackend::Parsed p = ContainerBackend::parseItemId(ref.id);
+    const ContainerObject::Type type = ContainerBackend::typeOf(p.kind);
+    const QVariantMap d = m_inventory->details(refKey);
+    const QString name = d.value(QStringLiteral("name")).toString();
+    const QString size = QLocale().formattedDataSize(d.value(QStringLiteral("installedSize")).toLongLong());
+    QStringList blockers;
+    QString title, body;
+    switch (type) {
+    case ContainerObject::Image: {
+        title = tr("Remove the image %1?").arg(name);
+        const QStringList users = m_engine.containersUsingImage(p.id);
+        if (!users.isEmpty()) {
+            blockers << tr("It is used by %n container(s): %1. Remove those first.", nullptr, int(users.size()))
+                            .arg(users.join(QStringLiteral(", ")));
+        }
+        body =
+            tr("Removes the image, freeing about %1. Anything that needs it later is pulled or built again.").arg(size);
+        break;
+    }
+    case ContainerObject::Container: {
+        title = tr("Remove the container %1?").arg(name);
+        const QString state = QString::fromUtf8(m_engine.run({QStringLiteral("inspect"), QStringLiteral("--format"),
+                                                              QStringLiteral("{{.State.Status}}"), p.id}))
+                                  .trimmed();
+        if (state == QLatin1String("running") || state == QLatin1String("paused")) {
+            blockers << tr("It is %1. Stop it first.").arg(state);
+        }
+        body = tr("Removes the container and anything it wrote inside itself (%1). Its volumes and its image stay.")
+                   .arg(size);
+        break;
+    }
+    case ContainerObject::Volume: {
+        title = tr("Remove the volume %1?").arg(name);
+        const QStringList users = m_engine.containersUsingVolume(p.id);
+        if (!users.isEmpty()) {
+            blockers << tr("It is used by %n container(s): %1. Remove those first.", nullptr, int(users.size()))
+                            .arg(users.join(QStringLiteral(", ")));
+        }
+        body = tr("Deletes the volume and all the data in it (%1). This cannot be undone.").arg(size);
+        out[QStringLiteral("danger")] = true;
+        break;
+    }
+    }
+    out[QStringLiteral("ok")] = true;
+    out[QStringLiteral("title")] = title;
+    out[QStringLiteral("kind")] = p.kind;
+    out[QStringLiteral("name")] = name;
+    out[QStringLiteral("body")] = body;
+    out[QStringLiteral("blockers")] = blockers;
+    out[QStringLiteral("blocked")] = !blockers.isEmpty();
+    out[QStringLiteral("command")] = m_engine.removeCommandLine(type, {p.id});
+    out[QStringLiteral("size")] = d.value(QStringLiteral("installedSize"));
+    return out;
+}
+
+int ContainerController::remove(const QString &refKey)
+{
+    const QVariantMap pv = preview(refKey); // asked again now: what stood in the way a minute ago may have changed
+    if (!pv.value(QStringLiteral("ok")).toBool()) {
+        Q_EMIT notice(pv.value(QStringLiteral("body")).toString());
+        return 0;
+    }
+    if (pv.value(QStringLiteral("blocked")).toBool()) {
+        Q_EMIT notice(pv.value(QStringLiteral("blockers")).toStringList().join(QLatin1Char(' ')));
+        return 0;
+    }
+    const ContainerBackend::Parsed p = ContainerBackend::parseItemId(m_inventory->itemRef(refKey).id);
+    const ContainerObject::Type type = ContainerBackend::typeOf(p.kind);
+    const ContainerEngine engine = m_engine;
+    const bool dry = m_exec.mode() == Executors::DryRun;
+    return m_queue->enqueue(tr("Remove %1 %2").arg(p.kind, pv.value(QStringLiteral("name")).toString()),
+                            Source::Container,
+                            [engine, type, id = p.id, dry] { return makeContainerRemovalJob(engine, type, {id}, dry); },
+                            {pv.value(QStringLiteral("command")).toString()});
+}
+} // namespace Wrangler

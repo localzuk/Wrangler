@@ -3,6 +3,9 @@
 
 #include "model/RemovalController.h"
 
+#include "containers/ContainerEngine.h"
+#include "containers/ContainerJobs.h"
+
 #include "appimage/AppImageManager.h"
 #include "backends/snap/SnapOps.h"
 #include "graph/RemovalPlanner.h"
@@ -81,6 +84,9 @@ QVariantMap RemovalController::previewFor(const QList<int> &targets, bool withDe
             warnings << tr("%1 is an AppImage; remove it from the AppImages page.").arg(graph->item(t).name);
         } else if (graph->item(t).ref.source == Source::Game) {
             warnings << tr("%1 is managed by %2; use its Modify button to open it there.")
+                            .arg(graph->item(t).name, graph->item(t).origin);
+        } else if (graph->item(t).ref.source == Source::Container) {
+            warnings << tr("%1 is held by %2; use the Remove button on its own page.")
                             .arg(graph->item(t).name, graph->item(t).origin);
         } else {
             supported << t;
@@ -217,7 +223,8 @@ QList<JobSpec> RemovalController::specsFor(const QList<int> &targets, bool withD
     }
     QList<int> supported;
     for (int t : targets) {
-        if (graph->item(t).ref.source != Source::AppImage && graph->item(t).ref.source != Source::Game) {
+        const Source src = graph->item(t).ref.source;
+        if (src != Source::AppImage && src != Source::Game && src != Source::Container) {
             supported << t;
         }
     }
@@ -312,7 +319,8 @@ void RemovalController::scan()
     const AppImagePaths paths = m_appImagePaths;
     const QString snapSocket = QStringLiteral("/run/snapd.socket");
     const bool real = m_exec.mode() != Executors::Direct;
-    w->setFuture(QtConcurrent::run([graph, paths, snapSocket, real] {
+    const ContainerEngine engine = m_containerEngine;
+    w->setFuture(QtConcurrent::run([graph, paths, snapSocket, real, engine] {
         Result res;
         auto add = [&](const QString &id, const QString &title, const QString &desc, const QVariantList &items,
                        const QString &empty, const QHash<QString, QVariantMap> &byKey, const QStringList &files = {}) {
@@ -486,6 +494,34 @@ void RemovalController::scan()
                 tr("Menu, desktop and autostart entries that point at an AppImage which is gone."), items,
                 tr("No broken launchers."), by);
         }
+
+        // 7. Container images with no name that no container uses: usually left over from rebuilding an image.
+        {
+            QVariantList items;
+            QHash<QString, QVariantMap> by;
+            if (engine.available()) {
+                for (const ContainerObject &o : engine.scanImages()) {
+                    if (!o.dangling || o.usedBy > 0) {
+                        continue;
+                    }
+                    QVariantMap m{{QStringLiteral("key"), QString(QStringLiteral("image:") + o.id)},
+                                  {QStringLiteral("name"), tr("Untagged image %1").arg(o.id.left(12))},
+                                  {QStringLiteral("version"), QString()},
+                                  {QStringLiteral("size"), o.size},
+                                  {QStringLiteral("detail"),
+                                   tr("%1 image with no name, not used by any container").arg(engine.displayName())},
+                                  {QStringLiteral("selected"), true},
+                                  {QStringLiteral("sourceName"), sourceName(Source::Container)},
+                                  {QStringLiteral("source"), int(Source::Container)}};
+                    items.append(m);
+                    by.insert(m.value(QStringLiteral("key")).toString(), m);
+                }
+            }
+            add(QStringLiteral("container-images"), tr("Unused container images"),
+                tr("Images with no name that no container uses, usually left behind when an image is rebuilt. "
+                   "Removing them frees the space, and a rebuild recreates anything you still need."),
+                items, tr("No unused container images."), by);
+        }
         return res;
     }));
 }
@@ -536,6 +572,12 @@ QVariantMap RemovalController::previewSection(const QString &id, const QStringLi
         for (const QString &k : keys) {
             commands << QStringLiteral("rm -- %1").arg(k.mid(9));
         }
+    } else if (id == QLatin1String("container-images") && !keys.isEmpty()) {
+        QStringList ids;
+        for (const QString &k : keys) {
+            ids << k.mid(6);
+        }
+        commands << m_containerEngine.removeCommandLine(ContainerObject::Image, ids);
     }
     out[QStringLiteral("ok")] = !items.isEmpty();
     out[QStringLiteral("items")] = items;
@@ -600,6 +642,19 @@ int RemovalController::cleanSection(const QString &id, const QStringList &select
         m_queue->enqueue(tr("Clean the package cache (%n file(s))", nullptr, int(files.size())), Source::Native,
                          [ex, files] { return ex.cleanPacmanCache(files); },
                          {tr("delete %n old package file(s)", nullptr, int(files.size()))});
+        return 1;
+    }
+    if (id == QLatin1String("container-images")) {
+        QStringList ids;
+        for (const QString &k : keys) {
+            ids << k.mid(6);
+        }
+        const ContainerEngine engine = m_containerEngine;
+        const bool dry = dryRun();
+        m_queue->enqueue(
+            tr("Remove %n unused container image(s)", nullptr, int(ids.size())), Source::Container,
+            [engine, ids, dry] { return makeContainerRemovalJob(engine, ContainerObject::Image, ids, dry); },
+            {engine.removeCommandLine(ContainerObject::Image, ids)});
         return 1;
     }
     if (id == QLatin1String("launchers")) {

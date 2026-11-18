@@ -20,6 +20,7 @@ Kirigami.ApplicationWindow {
     required property QtObject jobs
     required property QtObject sourceSetup
     required property QtObject gamesModel
+    required property QtObject containerModel
     property string openAppImage: ""
 
     title: i18n("Wrangler")
@@ -176,6 +177,7 @@ Kirigami.ApplicationWindow {
     Connections { target: root.updates; function onNotice(message) { root.showPassiveNotification(message); } }
     Connections { target: root.sourceSetup; function onNotice(message) { root.showPassiveNotification(message); } }
     Connections { target: root.gamesModel; function onNotice(message) { root.showPassiveNotification(message); } }
+    Connections { target: root.containerModel; function onNotice(message) { root.showPassiveNotification(message); } }
 
     Component {
         id: overviewPage

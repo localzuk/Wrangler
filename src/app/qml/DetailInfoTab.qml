@@ -29,6 +29,7 @@ QQC2.ScrollView {
         function onOverridesChanged() { page.refresh(); }
         function onCountChanged() { page.refresh(); }
     }
+    property var containerPlan: ({})
     property var fileList: []
     property bool filesLoaded: false
 
@@ -156,8 +157,17 @@ QQC2.ScrollView {
             QQC2.Button {
                 text: i18n("Remove…")
                 icon.name: "edit-delete"
-                visible: page.d.source !== 4 && page.d.source !== 5 // AppImages have their own page; games belong to a launcher
+                visible: page.d.source !== 4 && page.d.source !== 5 && page.d.source !== 6 // AppImages have their own page; games belong to a launcher; containers have their own button
                 onClicked: removalDialog.openFor([page.refKey], page.d.name)
+            }
+            QQC2.Button {
+                visible: page.d.source === 6
+                text: i18n("Remove…")
+                icon.name: "edit-delete"
+                onClicked: {
+                    page.containerPlan = applicationWindow().containerModel.preview(page.refKey);
+                    containerDialog.open();
+                }
             }
             QQC2.Button {
                 visible: page.d.source === 5
@@ -175,6 +185,13 @@ QQC2.ScrollView {
                 icon.name: "document-open-folder"
                 enabled: (page.d.path ?? "") !== ""
                 onClicked: applicationWindow().gamesModel.showFolder(page.d.path)
+            }
+            QQC2.Label {
+                visible: page.d.source === 6
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: i18n("Held by %1. Removing it asks you first, says what stands in the way, and never forces anything.", page.d.sourceName)
             }
             QQC2.Label {
                 visible: page.d.source === 5
@@ -198,6 +215,57 @@ QQC2.ScrollView {
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: enabled ? i18n("Open this app's permissions in System Settings")
                                            : i18n("Install flatpak-kcm to change this app's permissions from System Settings")
+            }
+        }
+        Kirigami.PromptDialog {
+            id: containerDialog
+            title: page.containerPlan.title ?? i18n("Remove?")
+            subtitle: page.containerPlan.ok === true ? page.containerPlan.body : (page.containerPlan.body ?? "")
+            standardButtons: Kirigami.Dialog.NoButton
+            customFooterActions: [
+                Kirigami.Action {
+                    text: page.containerPlan.danger === true ? i18n("Delete the data") : i18n("Remove")
+                    icon.name: "edit-delete"
+                    enabled: page.containerPlan.ok === true && page.containerPlan.blocked !== true
+                    onTriggered: {
+                        const id = applicationWindow().containerModel.remove(page.refKey);
+                        containerDialog.close();
+                        if (id > 0) applicationWindow().showJob(id);
+                    }
+                },
+                Kirigami.Action {
+                    text: i18n("Cancel")
+                    icon.name: "dialog-cancel"
+                    onTriggered: containerDialog.close()
+                }
+            ]
+            ColumnLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: page.containerPlan.blockers ?? []
+                    delegate: Kirigami.InlineMessage {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        visible: true
+                        type: Kirigami.MessageType.Warning
+                        text: modelData
+                    }
+                }
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: page.containerPlan.danger === true && page.containerPlan.blocked !== true
+                    type: Kirigami.MessageType.Error
+                    text: i18n("Volumes hold data that lives nowhere else, such as a database. Make sure you do not need it.")
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    visible: (page.containerPlan.command ?? "") !== ""
+                    wrapMode: Text.WrapAnywhere
+                    opacity: 0.7
+                    font.family: "monospace"
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    text: page.containerPlan.command ?? ""
+                }
             }
         }
         Component.onCompleted: if (page.autoRemove) Qt.callLater(() => removalDialog.openFor([page.refKey], page.d.name))

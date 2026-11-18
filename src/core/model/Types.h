@@ -10,8 +10,9 @@ namespace Wrangler
 {
 Q_NAMESPACE
 
+// Container is what a container engine (Podman) holds: images, containers and volumes.
 // Game is not a package manager: it is what Steam, Lutris and Heroic report (read-only; the launcher manages them).
-enum class Source { Native, Aur, Flatpak, Snap, AppImage, Game };
+enum class Source { Native, Aur, Flatpak, Snap, AppImage, Game, Container };
 Q_ENUM_NS(Source)
 
 enum class Kind {
