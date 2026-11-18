@@ -306,6 +306,9 @@ int main(int argc, char *argv[])
     Wrangler::HistoryModel history;
     Wrangler::UpdateController updates(&jobs, removal.executors(), &prefs, &history);
     if (!parser.isSet(fakeOpt)) {
+        updates.setGamePaths(Wrangler::GamePaths::system()); // so the Updates page can list what Steam has waiting
+    }
+    if (!parser.isSet(fakeOpt)) {
         history.reload();
     }
 

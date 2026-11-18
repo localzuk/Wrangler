@@ -29,6 +29,8 @@ struct GameEntry {
     QString icon;     // a picture file the launcher already has on disk, or empty
     qint64 size = -1; // bytes on disk; -1 until measured or when unknown
     int inside = 0;   // how many other entries are installed inside this one's folder (their size is not counted here)
+    qint64 updateBytes =
+        -1;                // Steam says an update is waiting: how much is still to download (0 if unknown); -1 if none
     bool measured = false; // size was measured from disk, not read from the launcher
     bool runtime = false;
     bool flatpak = false; // the launcher is the Flatpak one
@@ -45,6 +47,10 @@ struct GamePaths {
 QList<GameEntry> scanGames(const GamePaths &paths);
 void measureSizes(QList<GameEntry> &entries);
 qint64 directorySize(const QString &path);
+
+// Only Steam's side of scanGames(): fast (it reads small manifest files), for the Updates page. Entries whose
+// updateBytes is not -1 are the ones Steam has recorded an update for.
+QList<GameEntry> scanSteamGames(const GamePaths &paths);
 
 // "34.85 GiB" and the like, as Heroic writes them; -1 when it is not a size.
 qint64 parseHumanSize(const QString &text);

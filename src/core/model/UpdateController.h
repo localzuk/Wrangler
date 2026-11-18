@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "games/GameScanner.h"
 #include "helper/AlpmOps.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
@@ -38,6 +39,9 @@ class UpdateController : public QObject
     void setSnapSocket(const QString &path) { m_snapSocket = path; }
     void setAurBase(const QString &base) { m_aurBase = base; }
     void setNewsFeeds(const QList<NewsClient::Feed> &feeds) { m_feeds = feeds; }
+    // Where to look for Steam's records of waiting updates. Empty (the default) means not looking: tests and demos
+    // must not read the real home folder.
+    void setGamePaths(const GamePaths &paths) { m_gamePaths = paths; }
 
     QVariantMap summary() const { return m_summary; }
     bool checking() const { return m_checking; }
@@ -90,6 +94,7 @@ class UpdateController : public QObject
     bool m_rebootAdvised = false;
     bool m_checking = false;
     int m_count = 0;
+    GamePaths m_gamePaths;
     QString m_snapSocket = QStringLiteral("/run/snapd.socket");
     QString m_aurBase = QStringLiteral("https://aur.archlinux.org");
     bool m_hasNativeOverride = false;

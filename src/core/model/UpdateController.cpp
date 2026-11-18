@@ -213,6 +213,31 @@ UpdateController::Result UpdateController::compute() const
     }
     s[QStringLiteral("aur")] = aur;
 
+    // ---- Steam: listed, never part of "update everything". Steam updates its own games; this is what it recorded.
+    QVariantMap steam{{QStringLiteral("enabled"), false}};
+    if (!m_gamePaths.home.isEmpty()) {
+        const QList<GameEntry> games = scanSteamGames(m_gamePaths);
+        QVariantList items;
+        qint64 bytes = 0;
+        for (const GameEntry &g : games) {
+            if (g.updateBytes < 0) {
+                continue;
+            }
+            items.append(QVariantMap{{QStringLiteral("key"), QString(QStringLiteral("steam:") + g.id)},
+                                     {QStringLiteral("id"), g.id},
+                                     {QStringLiteral("name"), g.title},
+                                     {QStringLiteral("bytes"), double(g.updateBytes)},
+                                     {QStringLiteral("runtime"), g.runtime},
+                                     {QStringLiteral("flatpak"), g.flatpak}});
+            bytes += g.updateBytes;
+            ++count;
+        }
+        steam[QStringLiteral("enabled")] = !games.isEmpty();
+        steam[QStringLiteral("items")] = items;
+        steam[QStringLiteral("downloadBytes")] = double(bytes);
+    }
+    s[QStringLiteral("steam")] = steam;
+
     s[QStringLiteral("total")] =
         QVariantMap{{QStringLiteral("count"), count}, {QStringLiteral("downloadBytes"), download}};
     s[QStringLiteral("checkedAt")] = QLocale().toString(QDateTime::currentDateTime(), QLocale::ShortFormat);

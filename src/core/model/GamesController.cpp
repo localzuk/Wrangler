@@ -90,7 +90,9 @@ bool GamesController::modify(const QString &launcher, const QString &id, bool fl
         bool numeric = false;
         id.toLongLong(&numeric);
         // The game's own page in Steam has Properties and Uninstall under the gear menu.
-        args << (numeric ? QStringLiteral("steam://nav/games/details/") + id : QStringLiteral("steam://open/main"));
+        args << (numeric                            ? QStringLiteral("steam://nav/games/details/") + id
+                 : id == QLatin1String("downloads") ? QStringLiteral("steam://open/downloads")
+                                                    : QStringLiteral("steam://open/main"));
     }
     const bool ok = useFlatpak ? m_start(QStringLiteral("flatpak"),
                                          QStringList{QStringLiteral("run"), QString::fromLatin1(l->flatpakId)} + args)

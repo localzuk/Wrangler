@@ -15,6 +15,7 @@ Kirigami.Page {
     signal openAppImages()
     signal reviewAur(string name)
     readonly property var aurSection: s.aur ?? ({})
+    readonly property var steamSection: s.steam ?? ({})
 
     title: i18n("Updates")
     padding: 0
@@ -256,6 +257,34 @@ Kirigami.Page {
                             QQC2.Label { text: modelData.old + " → " + modelData.new; opacity: 0.7 }
                             QQC2.Label { visible: modelData.flagged; text: i18n("flagged out of date"); color: Kirigami.Theme.neutralTextColor; font: Kirigami.Theme.smallFont }
                             QQC2.Button { text: i18n("Review and update…"); icon.name: "document-edit"; onClicked: page.reviewAur(modelData.name) }
+                        }
+                    }
+                }
+            }
+
+            // ---- Steam: what Steam itself has recorded as waiting. Steam does the updating.
+            Kirigami.AbstractCard {
+                Layout.fillWidth: true
+                visible: page.steamSection.enabled === true && (page.steamSection.items ?? []).length > 0
+                contentItem: ColumnLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    RowLayout {
+                        SourceBadge { source: -1; text: i18n("Steam") }
+                        QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.8; text: i18n("Steam updates its own games, usually when it is running. This is what Steam recorded as waiting the last time it checked, so it can be out of date if Steam has not been open lately. Wrangler cannot start these updates.") }
+                        QQC2.Button {
+                            text: i18n("Open Steam's downloads")
+                            icon.name: "folder-download"
+                            onClicked: applicationWindow().gamesModel.modify("steam", "downloads", false)
+                        }
+                    }
+                    Repeater {
+                        model: page.steamSection.items ?? []
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            QQC2.Label { Layout.fillWidth: true; text: modelData.name; font.bold: true; elide: Text.ElideRight }
+                            QQC2.Label { visible: modelData.runtime; text: i18n("runtime"); opacity: 0.6; font: Kirigami.Theme.smallFont }
+                            QQC2.Label { text: modelData.bytes > 0 ? i18n("%1 to download", Qt.locale().formattedDataSize(modelData.bytes)) : i18n("size not recorded"); opacity: 0.7 }
                         }
                     }
                 }

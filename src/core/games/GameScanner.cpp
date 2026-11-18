@@ -305,6 +305,13 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
                 e.icon = steamIcon(canon, id);
                 e.runtime = isSteamRuntimeName(name);
                 e.detail = e.runtime ? QObject::tr("Steam runtime or compatibility tool") : QString();
+                // StateFlags bit 2: an update is required. Steam writes this when it has seen a newer build, so it is
+                // only as fresh as the last time Steam was running.
+                if (flags & 2) {
+                    const qint64 todo = st->text(QStringLiteral("BytesToDownload")).toLongLong();
+                    const qint64 done = st->text(QStringLiteral("BytesDownloaded")).toLongLong();
+                    e.updateBytes = qMax<qint64>(0, todo - done);
+                }
                 const QString dir = st->text(QStringLiteral("installdir"));
                 if (!dir.isEmpty()) {
                     e.path = apps + QStringLiteral("/common/") + dir;
@@ -680,6 +687,13 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
     }
 }
 } // namespace
+
+QList<GameEntry> scanSteamGames(const GamePaths &paths)
+{
+    QList<GameEntry> out;
+    scanSteam(paths, out);
+    return out;
+}
 
 QList<GameEntry> scanGames(const GamePaths &paths)
 {

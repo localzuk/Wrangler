@@ -123,6 +123,55 @@ class UpdatesTest : public QObject
         QVERIFY(s.value(QStringLiteral("total")).toMap().value(QStringLiteral("downloadBytes")).toLongLong() > 5000);
     }
 
+    void steamUpdatesAreListedFromItsOwnRecordsButNeverRunByWrangler()
+    {
+        Env e;
+        e.init(Executors::DryRun, {{QStringLiteral("alpha"), QStringLiteral("1.0-1")}},
+               {{QStringLiteral("alpha"), QStringLiteral("1.0-1")}});
+        e.scriptSnap();
+        // A made-up home with Steam's manifests: one fully up to date, one with an update waiting.
+        const QString apps = e.state.filePath(QStringLiteral("home/.local/share/Steam/steamapps"));
+        QVERIFY(QDir().mkpath(apps));
+        auto manifest = [&](const char *id, const char *name, int flags, qint64 todo, qint64 done) {
+            QFile f(apps + QStringLiteral("/appmanifest_") + QLatin1String(id) + QStringLiteral(".acf"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(
+                QStringLiteral(
+                    "\"AppState\"\n{\n\t\"appid\"\t\t\"%1\"\n\t\"name\"\t\t\"%2\"\n\t\"StateFlags\"\t\t\"%3\"\n"
+                    "\t\"installdir\"\t\t\"x\"\n\t\"BytesToDownload\"\t\t\"%4\"\n\t\"BytesDownloaded\"\t\t\"%5\"\n}\n")
+                    .arg(QLatin1String(id), QLatin1String(name))
+                    .arg(flags)
+                    .arg(todo)
+                    .arg(done)
+                    .toUtf8());
+        };
+        manifest("1", "Current Game", 4, 0, 0);
+        manifest("2", "Waiting Game", 6, 1000, 0);
+        manifest("3", "Half Downloaded", 6, 1000, 400);
+        // Without a home to look in, Steam is not consulted at all.
+        QVERIFY(!e.checkNow().value(QStringLiteral("steam")).toMap().value(QStringLiteral("enabled")).toBool());
+
+        e.updates->setGamePaths({e.state.filePath(QStringLiteral("home"))});
+        const QVariantMap s = e.checkNow();
+        const QVariantMap steam = s.value(QStringLiteral("steam")).toMap();
+        QVERIFY(steam.value(QStringLiteral("enabled")).toBool());
+        const QVariantList items = steam.value(QStringLiteral("items")).toList();
+        QCOMPARE(items.size(), 2); // only the games Steam says need an update
+        QMap<QString, double> bytes;
+        for (const QVariant &i : items) {
+            bytes.insert(i.toMap().value(QStringLiteral("name")).toString(),
+                         i.toMap().value(QStringLiteral("bytes")).toDouble());
+        }
+        QCOMPARE(bytes.value(QStringLiteral("Waiting Game")), 1000.0);
+        QCOMPARE(bytes.value(QStringLiteral("Half Downloaded")), 600.0); // what is still to come
+        QCOMPARE(steam.value(QStringLiteral("downloadBytes")).toDouble(), 1600.0);
+        // They count as waiting updates (with the one snap), but "update everything" does not download them.
+        QCOMPARE(s.value(QStringLiteral("total")).toMap().value(QStringLiteral("count")).toInt(), 3);
+        QCOMPARE(e.updates->updateCount(), 3);
+        QCOMPARE(s.value(QStringLiteral("total")).toMap().value(QStringLiteral("downloadBytes")).toLongLong(),
+                 qint64(5000)); // the snap only
+    }
+
     void updatingRunsOneWholeSystemUpgradeAndTheSelectedRest()
     {
         Env e;

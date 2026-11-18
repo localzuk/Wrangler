@@ -72,6 +72,9 @@ class GamesTest : public QObject
                        QStringLiteral("Proton - Experimental")));
         write(steam + QStringLiteral("/steamapps/appmanifest_300.acf"),
               manifest(QStringLiteral("300"), QStringLiteral("Downloading Game"), 1026, 5, QStringLiteral("DG")));
+        // An update Steam has recorded as waiting (StateFlags 6 = installed + update required).
+        write(steam + QStringLiteral("/steamapps/appmanifest_400.acf"),
+              manifest(QStringLiteral("400"), QStringLiteral("Needs Update"), 6, 10, QStringLiteral("NU")));
         write(second + QStringLiteral("/steamapps/appmanifest_200.acf"),
               manifest(QStringLiteral("200"), QStringLiteral("Baldur's Gate 3"), 4, 3000, QStringLiteral("BG3")));
         write(steam + QStringLiteral("/compatibilitytools.d/GE-Proton10-27/compatibilitytool.vdf"), "x");
@@ -175,6 +178,16 @@ class GamesTest : public QObject
             const GameEntry *e = find(all, QStringLiteral("steam"), rt);
             QVERIFY2(e, qPrintable(rt));
             QVERIFY(e->runtime);
+        }
+    }
+
+    void steamRecordsWhichGamesAreWaitingForAnUpdate()
+    {
+        const QList<GameEntry> all = scanSteamGames({home.path()});
+        QVERIFY(!all.isEmpty());
+        for (const GameEntry &e : all) {
+            QCOMPARE(e.launcher, QStringLiteral("steam")); // this scan is Steam only
+            QCOMPARE(e.updateBytes >= 0, e.title == QLatin1String("Needs Update"));
         }
     }
 
