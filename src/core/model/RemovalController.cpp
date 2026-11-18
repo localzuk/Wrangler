@@ -79,6 +79,9 @@ QVariantMap RemovalController::previewFor(const QList<int> &targets, bool withDe
     for (int t : targets) {
         if (graph->item(t).ref.source == Source::AppImage) {
             warnings << tr("%1 is an AppImage; remove it from the AppImages page.").arg(graph->item(t).name);
+        } else if (graph->item(t).ref.source == Source::Game) {
+            warnings << tr("%1 is managed by %2; use its Modify button to open it there.")
+                            .arg(graph->item(t).name, graph->item(t).origin);
         } else {
             supported << t;
         }
@@ -214,7 +217,7 @@ QList<JobSpec> RemovalController::specsFor(const QList<int> &targets, bool withD
     }
     QList<int> supported;
     for (int t : targets) {
-        if (graph->item(t).ref.source != Source::AppImage) {
+        if (graph->item(t).ref.source != Source::AppImage && graph->item(t).ref.source != Source::Game) {
             supported << t;
         }
     }

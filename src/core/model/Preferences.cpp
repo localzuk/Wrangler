@@ -32,6 +32,8 @@ QString Preferences::nameOf(Source s)
         return QStringLiteral("Snap");
     case Source::AppImage:
         return QStringLiteral("AppImage");
+    case Source::Game:
+        return QStringLiteral("Games");
     }
     return {};
 }

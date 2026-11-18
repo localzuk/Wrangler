@@ -26,6 +26,7 @@ struct GameEntry {
     QString title;
     QString detail;   // what it runs on: the Lutris runner, the Heroic store, "Proton"...
     QString path;     // where it is on disk, when known
+    QString icon;     // a picture file the launcher already has on disk, or empty
     qint64 size = -1; // bytes on disk; -1 until measured or when unknown
     bool runtime = false;
     bool flatpak = false; // the launcher is the Flatpak one

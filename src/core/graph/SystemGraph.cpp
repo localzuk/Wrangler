@@ -11,6 +11,16 @@ namespace Wrangler
 {
 namespace
 {
+// Items the user chose, plus everything a game launcher manages: its games, and the runtimes behind them. Those are
+// needed by games in ways Wrangler cannot see, so they are never offered as orphans.
+bool isRoot(const Item &it)
+{
+    return it.explicitlyInstalled || it.ref.source == Source::Game;
+}
+} // namespace
+
+namespace
+{
 bool isHard(EdgeType t)
 {
     return t != EdgeType::OptDepends && t != EdgeType::MakeDepends && t != EdgeType::Provides;
@@ -44,7 +54,7 @@ SystemGraph SystemGraph::build(const Inventory &inv)
         }
     }
     for (int i = 0; i < n; ++i) {
-        if (g.m_items.at(i).explicitlyInstalled) {
+        if (isRoot(g.m_items.at(i))) {
             g.m_out[n].append(i);
             g.m_in[i].append(n);
         }
@@ -86,7 +96,7 @@ void SystemGraph::rebuildDominators()
         }
     }
     for (int v = 0; v < n; ++v) {
-        if (m_items.at(v).explicitlyInstalled || (m_dist.at(v) < 0 && m_in.at(v).isEmpty())) {
+        if (isRoot(m_items.at(v)) || (m_dist.at(v) < 0 && m_in.at(v).isEmpty())) {
             dout[R].append(v);
             din[v].append(R);
         }

@@ -206,6 +206,18 @@ Kirigami.Page {
                                 HoverHandler { id: dupHover }
                             }
                             QQC2.Label { text: row.kindName; opacity: 0.7 }
+                            QQC2.ToolButton {
+                                visible: row.source === 5
+                                icon.name: "configure"
+                                text: i18n("Modify")
+                                display: QQC2.AbstractButton.TextBesideIcon
+                                onClicked: {
+                                    const d = page.inventory.details(row.refKey);
+                                    applicationWindow().gamesModel.modify(d.launcher, d.gameId, d.flatpakLauncher === true);
+                                }
+                                QQC2.ToolTip.text: i18n("Opens the launcher that manages this")
+                                QQC2.ToolTip.visible: hovered
+                            }
                             Kirigami.Icon {
                                 visible: row.orphan
                                 source: "edit-delete-shred"

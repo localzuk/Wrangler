@@ -58,6 +58,7 @@ add_library(wrangler-core STATIC
     backends/flatpak/FlatpakOps.h backends/flatpak/FlatpakOps.cpp
     backends/flatpak/FlatpakPermissions.h backends/flatpak/FlatpakPermissions.cpp
     backends/appimage/AppImageBackend.h backends/appimage/AppImageBackend.cpp
+    backends/games/GamesBackend.h backends/games/GamesBackend.cpp
     jobs/Job.h jobs/PendingWork.h
     backends/Backend.h
     backends/fake/FakeBackend.h backends/fake/FakeBackend.cpp

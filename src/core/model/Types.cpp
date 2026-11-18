@@ -20,6 +20,8 @@ QString sourceName(Source source)
         return i18nc("package source", "Snap");
     case Source::AppImage:
         return i18nc("package source", "AppImage");
+    case Source::Game:
+        return i18nc("package source", "Games");
     }
     return {};
 }

@@ -116,7 +116,6 @@ Kirigami.ApplicationWindow {
         }
         else if (kind === "settings") show("settings", settingsPage);
         else if (kind === "sources") show("sources", sourcesPage);
-        else if (kind === "games") show("games", gamesPage);
         else if (kind === "activity") show("activity", activityPage);
         else if (kind === "detail" || kind === "deps" || kind === "why" || kind === "remove") {
             const key = inventory.findKeyByName(name ?? "");
@@ -130,7 +129,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         if (startup !== "" && inventory.count > 0) Qt.callLater(applyStartup);
         if (openAppImage !== "") importPrompt.open();
-        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "games", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
+        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
     }
 
     // The service menu / MIME handler starts us with `--appimage <file>`.
@@ -228,13 +227,6 @@ Kirigami.ApplicationWindow {
             inventory: root.inventory
             removal: root.removal
             onOpenSettings: root.show("settings", settingsPage)
-        }
-    }
-    Component {
-        id: gamesPage
-        GamesPage {
-            games: root.gamesModel
-            onOpenSources: root.show("sources", sourcesPage)
         }
     }
     Component {
@@ -356,12 +348,6 @@ Kirigami.ApplicationWindow {
                 icon.name: "edit-clear-all"
                 checked: root.currentPage === "cleanup"
                 onTriggered: root.show("cleanup", cleanupPage)
-            },
-            Kirigami.Action {
-                text: i18n("Games")
-                icon.name: "applications-games"
-                checked: root.currentPage === "games"
-                onTriggered: root.show("games", gamesPage)
             },
             Kirigami.Action {
                 text: i18n("Get more sources")

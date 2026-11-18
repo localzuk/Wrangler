@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "backends/games/GamesBackend.h"
 #include "games/GameScanner.h"
+#include "graph/SystemGraph.h"
 #include "model/GamesController.h"
 
 #include <QSignalSpy>
@@ -73,6 +75,10 @@ class GamesTest : public QObject
         write(second + QStringLiteral("/steamapps/appmanifest_200.acf"),
               manifest(QStringLiteral("200"), QStringLiteral("Baldur's Gate 3"), 4, 3000, QStringLiteral("BG3")));
         write(steam + QStringLiteral("/compatibilitytools.d/GE-Proton10-27/compatibilitytool.vdf"), "x");
+        // Library art: a small hashed icon for Factorio, only the big cover for Baldur's Gate 3.
+        write(steam + QStringLiteral("/appcache/librarycache/100/d866cae7ea1e471fdbc206287111f1b642373bd9.jpg"), "i");
+        write(steam + QStringLiteral("/appcache/librarycache/100/library_600x900.jpg"), "c");
+        write(steam + QStringLiteral("/appcache/librarycache/200/library_600x900.jpg"), "c");
 
         // ---- Lutris: a Wine game, a game it runs through Steam (listed under Steam only), a runner.
         const QString lutris = p(QStringLiteral(".local/share/lutris"));
@@ -83,13 +89,14 @@ class GamesTest : public QObject
             QVERIFY(db.open());
             QSqlQuery q(db);
             QVERIFY(q.exec(QStringLiteral("CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, runner TEXT, "
-                                          "directory TEXT, installed INTEGER, service TEXT)")));
-            q.prepare(QStringLiteral("INSERT INTO games VALUES (?,?,?,?,?,?)"));
+                                          "directory TEXT, installed INTEGER, service TEXT, slug TEXT)")));
+            q.prepare(QStringLiteral("INSERT INTO games VALUES (?,?,?,?,?,?,?)"));
             const QList<QVariantList> rows{
                 {4, QStringLiteral("Ubisoft Connect"), QStringLiteral("wine"), p(QStringLiteral("Games/ubisoft")), 1,
-                 QString()},
-                {1, QStringLiteral("Cyberpunk 2077"), QStringLiteral("steam"), QString(), 1, QStringLiteral("steam")},
-                {9, QStringLiteral("Not Installed"), QStringLiteral("linux"), QString(), 0, QString()}};
+                 QString(), QStringLiteral("ubisoft-connect")},
+                {1, QStringLiteral("Cyberpunk 2077"), QStringLiteral("steam"), QString(), 1, QStringLiteral("steam"),
+                 QStringLiteral("cyberpunk-2077")},
+                {9, QStringLiteral("Not Installed"), QStringLiteral("linux"), QString(), 0, QString(), QString()}};
             for (const QVariantList &r : rows) {
                 for (const QVariant &v : r) {
                     q.addBindValue(v);
@@ -99,6 +106,7 @@ class GamesTest : public QObject
         }
         QSqlDatabase::removeDatabase(QStringLiteral("fixture"));
         write(p(QStringLiteral("Games/ubisoft/game.bin")), QByteArray(2048, 'x'));
+        write(p(QStringLiteral(".local/share/icons/hicolor/128x128/apps/lutris_ubisoft-connect.png")), "png");
         write(lutris + QStringLiteral("/runners/wine/lutris-7.2-2-x86_64/bin/wine"), "w");
 
         // ---- Heroic: GOG (size as text, title from the library cache), Epic, a sideloaded app, a tool.
@@ -118,6 +126,7 @@ class GamesTest : public QObject
                   {"app_name":"def","title":"Gone","folder_name":"/s/Gone","is_installed":false}]})");
         write(heroic + QStringLiteral("/tools/proton/GE-Proton9-1/proton"), "p");
         write(heroic + QStringLiteral("/tools/winetricks"), "a file, not a build");
+        write(heroic + QStringLiteral("/icons/abc.png"), "png");
     }
 
     void parsesKeyValues()
@@ -152,6 +161,26 @@ class GamesTest : public QObject
             const GameEntry *e = find(all, QStringLiteral("steam"), rt);
             QVERIFY2(e, qPrintable(rt));
             QVERIFY(e->runtime);
+        }
+    }
+
+    void iconsComeFromWhatTheLaunchersAlreadyKeep()
+    {
+        const QList<GameEntry> all = scanGames({home.path()});
+        // Steam: the small hashed icon wins over the big cover; with only the cover, the cover is used.
+        QVERIFY(find(all, QStringLiteral("steam"), QStringLiteral("Factorio"))
+                    ->icon.endsWith(QStringLiteral("d866cae7ea1e471fdbc206287111f1b642373bd9.jpg")));
+        QVERIFY(find(all, QStringLiteral("steam"), QStringLiteral("Baldur's Gate 3"))
+                    ->icon.endsWith(QStringLiteral("library_600x900.jpg")));
+        QVERIFY(
+            find(all, QStringLiteral("steam"), QStringLiteral("Proton Experimental"))->icon.isEmpty()); // none cached
+        QVERIFY(find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect"))
+                    ->icon.endsWith(QStringLiteral("lutris_ubisoft-connect.png")));
+        QVERIFY(find(all, QStringLiteral("heroic"), QStringLiteral("Vortex Mod Manager"))
+                    ->icon.endsWith(QStringLiteral("/icons/abc.png")));
+        QVERIFY(find(all, QStringLiteral("heroic"), QStringLiteral("Fortnite"))->icon.isEmpty());
+        for (const GameEntry &e : all) {
+            QVERIFY(e.icon.isEmpty() || QFileInfo(e.icon).isFile());
         }
     }
 
@@ -194,7 +223,60 @@ class GamesTest : public QObject
                  qint64(1000)); // kept as recorded
     }
 
-    void theControllerSplitsGamesFromRuntimesAndOpensTheLauncher()
+    void theInventoryHoldsGamesAsApplicationsAndRuntimesAsRuntimes()
+    {
+        GamesBackend backend({home.path()});
+        const Inventory inv = backend.readInventory();
+        QVERIFY(!inv.items.isEmpty());
+        auto find = [&](const QString &name) -> const Item * {
+            for (const Item &i : inv.items) {
+                if (i.name == name) {
+                    return &i;
+                }
+            }
+            return nullptr;
+        };
+        const Item *factorio = find(QStringLiteral("Factorio"));
+        QVERIFY(factorio);
+        QCOMPARE(factorio->ref.source, Source::Game);
+        QCOMPARE(factorio->kind, Kind::Application);
+        QVERIFY(factorio->explicitlyInstalled);
+        QCOMPARE(factorio->origin, QStringLiteral("Steam"));
+        QCOMPARE(factorio->installedSize, qint64(1000));
+        QVERIFY(factorio->icon.startsWith(QStringLiteral("file://")));
+        const GamesBackend::Parsed id = GamesBackend::parseItemId(factorio->ref.id);
+        QCOMPARE(id.launcher, QStringLiteral("steam"));
+        QCOMPARE(id.id, QStringLiteral("100"));
+        QVERIFY(!id.flatpak);
+
+        const Item *proton = find(QStringLiteral("Proton Experimental"));
+        QVERIFY(proton);
+        QCOMPARE(proton->kind, Kind::Runtime);
+        QVERIFY(!proton->explicitlyInstalled);
+
+        // The ids round-trip, including the Flatpak launcher's.
+        GameEntry fp;
+        fp.launcher = QStringLiteral("lutris");
+        fp.id = QStringLiteral("runner:wine/x");
+        fp.flatpak = true;
+        const GamesBackend::Parsed back = GamesBackend::parseItemId(GamesBackend::itemId(fp));
+        QCOMPARE(back.launcher, QStringLiteral("lutris"));
+        QCOMPARE(back.id, QStringLiteral("runner:wine/x"));
+        QVERIFY(back.flatpak);
+    }
+
+    void gamesAndRuntimesAreNeverOrphansAndNeverRemovable()
+    {
+        GamesBackend backend({home.path()});
+        const Inventory inv = backend.readInventory();
+        const SystemGraph graph = SystemGraph::build(inv);
+        for (int i = 0; i < graph.nodeCount(); ++i) {
+            QVERIFY2(!graph.isOrphan(i), qPrintable(graph.item(i).name)); // a runtime is not "needed by nothing"
+        }
+        QVERIFY(graph.orphans().isEmpty());
+    }
+
+    void theControllerOpensTheLauncher()
     {
         GamesController c({home.path()});
         QStringList started;
@@ -204,25 +286,10 @@ class GamesTest : public QObject
             started << prog + QLatin1Char(' ') + args.join(QLatin1Char(' '));
             return true;
         });
-        QSignalSpy changed(&c, &GamesController::changed);
-        c.refresh();
-        QVERIFY(changed.wait(10000));
-        QVERIFY(!c.scanning());
-
-        QStringList gameTitles, runtimeTitles;
-        for (const QVariant &v : c.games()) {
-            QVERIFY(!v.toMap().value(QStringLiteral("runtime")).toBool());
-            gameTitles << v.toMap().value(QStringLiteral("title")).toString();
-        }
-        for (const QVariant &v : c.runtimes()) {
-            runtimeTitles << v.toMap().value(QStringLiteral("title")).toString();
-        }
-        QVERIFY(gameTitles.contains(QStringLiteral("Factorio")));
-        QVERIFY(!gameTitles.contains(QStringLiteral("Proton Experimental")));
-        QVERIFY(runtimeTitles.contains(QStringLiteral("Proton Experimental")));
-
         QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("100"), false));
         QCOMPARE(started.last(), QStringLiteral("steam steam://nav/games/details/100"));
+        QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("tool:GE-Proton10-27"), false));
+        QCOMPARE(started.last(), QStringLiteral("steam steam://open/main")); // a tool has no page of its own
         QVERIFY(c.modify(QStringLiteral("lutris"), QStringLiteral("4"), false));
         QCOMPARE(started.last(), QStringLiteral("lutris "));
 

@@ -10,7 +10,8 @@ namespace Wrangler
 {
 Q_NAMESPACE
 
-enum class Source { Native, Aur, Flatpak, Snap, AppImage };
+// Game is not a package manager: it is what Steam, Lutris and Heroic report (read-only; the launcher manages them).
+enum class Source { Native, Aur, Flatpak, Snap, AppImage, Game };
 Q_ENUM_NS(Source)
 
 enum class Kind {

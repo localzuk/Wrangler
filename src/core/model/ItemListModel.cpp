@@ -4,6 +4,7 @@
 #include "model/ItemListModel.h"
 
 #include "backends/flatpak/FlatpakPermissions.h"
+#include "backends/games/GamesBackend.h"
 #include "categorise/Categoriser.h"
 #include "graph/AppEntities.h"
 
@@ -15,6 +16,15 @@
 
 namespace Wrangler
 {
+namespace
+{
+// A game is labelled with the launcher that manages it ("Steam"), not with the generic "Games".
+QString shownSource(const Item &i)
+{
+    return i.ref.source == Source::Game && !i.origin.isEmpty() ? i.origin : sourceName(i.ref.source);
+}
+} // namespace
+
 ItemListModel::ItemListModel(QObject *parent) : QAbstractListModel(parent) {}
 
 void ItemListModel::setBackend(Backend *backend)
@@ -70,7 +80,7 @@ QVariant ItemListModel::data(const QModelIndex &index, int role) const
     case SourceRole:
         return int(i.ref.source);
     case SourceNameRole:
-        return sourceName(i.ref.source);
+        return shownSource(i);
     case KindRole:
         return int(i.kind);
     case KindNameRole:
@@ -211,7 +221,7 @@ QVariantMap ItemListModel::details(const QString &key) const
                         {QStringLiteral("icon"), i.icon},
                         {QStringLiteral("kind"), int(i.kind)},
                         {QStringLiteral("source"), int(i.ref.source)},
-                        {QStringLiteral("sourceName"), sourceName(i.ref.source)},
+                        {QStringLiteral("sourceName"), shownSource(i)},
                         {QStringLiteral("kindName"), kindName(i.kind)},
                         {QStringLiteral("kindKey"), Categoriser::kindKey(i.kind)},
                         {QStringLiteral("category"), i.category},
@@ -228,6 +238,13 @@ QVariantMap ItemListModel::details(const QString &key) const
                         {QStringLiteral("duplicateNote"), i.duplicateNote}};
     for (auto f = fp.cbegin(); f != fp.cend(); ++f) {
         base.insert(f.key(), f.value());
+    }
+    if (i.ref.source == Source::Game) {
+        // What the Modify button needs to open the launcher that manages this one.
+        const GamesBackend::Parsed g = GamesBackend::parseItemId(i.ref.id);
+        base.insert(QStringLiteral("launcher"), g.launcher);
+        base.insert(QStringLiteral("gameId"), g.id);
+        base.insert(QStringLiteral("flatpakLauncher"), g.flatpak);
     }
     QVariantList others;
     for (const ItemRef &o : i.duplicateOthers) {
@@ -340,7 +357,7 @@ QVariantMap ItemListModel::linkMap(const SystemGraph::Link &l) const
             {QStringLiteral("name"), t.name},
             {QStringLiteral("version"), t.version},
             {QStringLiteral("source"), int(t.ref.source)},
-            {QStringLiteral("sourceName"), sourceName(t.ref.source)},
+            {QStringLiteral("sourceName"), shownSource(t)},
             {QStringLiteral("kindName"), kindName(t.kind)},
             {QStringLiteral("size"), t.installedSize},
             {QStringLiteral("optional"), l.type == EdgeType::OptDepends},

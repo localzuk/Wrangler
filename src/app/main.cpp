@@ -9,6 +9,7 @@
 #include "backends/appimage/AppImageBackend.h"
 #include "backends/fake/FakeBackend.h"
 #include "backends/flatpak/FlatpakBackend.h"
+#include "backends/games/GamesBackend.h"
 #include "backends/snap/SnapBackend.h"
 #include "catalog/CatalogService.h"
 #include "graph/SystemGraph.h"
@@ -170,6 +171,7 @@ int main(int argc, char *argv[])
         composite->addBackend(new Wrangler::SnapBackend);
         appImageBackend = new Wrangler::AppImageBackend(appPaths.scanFolders, appPaths.cacheFile);
         composite->addBackend(appImageBackend);
+        composite->addBackend(new Wrangler::GamesBackend);
         backend = composite;
     }
 

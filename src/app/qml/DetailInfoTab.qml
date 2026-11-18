@@ -156,8 +156,32 @@ QQC2.ScrollView {
             QQC2.Button {
                 text: i18n("Remove…")
                 icon.name: "edit-delete"
-                visible: page.d.source !== 4 // AppImages have their own page
+                visible: page.d.source !== 4 && page.d.source !== 5 // AppImages have their own page; games belong to a launcher
                 onClicked: removalDialog.openFor([page.refKey], page.d.name)
+            }
+            QQC2.Button {
+                visible: page.d.source === 5
+                text: i18n("Modify…")
+                icon.name: "configure"
+                onClicked: applicationWindow().gamesModel.modify(page.d.launcher, page.d.gameId, page.d.flatpakLauncher === true)
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: page.d.launcher === "steam" && page.d.kind !== 2
+                    ? i18n("Opens this game's page in Steam: Properties and Uninstall are under the gear.")
+                    : i18n("Opens %1. Manage it there.", page.d.sourceName)
+            }
+            QQC2.Button {
+                visible: page.d.source === 5
+                text: i18n("Show folder")
+                icon.name: "document-open-folder"
+                enabled: (page.d.path ?? "") !== ""
+                onClicked: applicationWindow().gamesModel.showFolder(page.d.path)
+            }
+            QQC2.Label {
+                visible: page.d.source === 5
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: i18n("Managed by %1. Wrangler shows it and its size but changes nothing: use Modify to uninstall or adjust it there.", page.d.sourceName)
             }
             QQC2.Label {
                 visible: page.d.source === 4

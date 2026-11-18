@@ -194,7 +194,33 @@ QList<QString> subdirs(const QString &dir)
     return out;
 }
 
+// The first of `names` that exists in `dir`, as a path; empty when none does.
+QString firstExisting(const QString &dir, const QStringList &names)
+{
+    for (const QString &n : names) {
+        if (QFileInfo(dir + QLatin1Char('/') + n).isFile()) {
+            return dir + QLatin1Char('/') + n;
+        }
+    }
+    return {};
+}
+
 // ---------------------------------------------------------------- Steam
+
+// Steam keeps a small icon (named by its hash) and bigger art for each game in its library cache.
+QString steamIcon(const QString &root, const QString &appid)
+{
+    const QString dir = root + QStringLiteral("/appcache/librarycache/") + appid;
+    static const QRegularExpression hashed(QStringLiteral("^[0-9a-f]{40}\\.(jpg|png)$"));
+    const QStringList files = QDir(dir).entryList(QDir::Files, QDir::Name);
+    for (const QString &f : files) {
+        if (hashed.match(f).hasMatch()) {
+            return dir + QLatin1Char('/') + f;
+        }
+    }
+    return firstExisting(
+        dir, {QStringLiteral("library_600x900.jpg"), QStringLiteral("logo.png"), QStringLiteral("header.jpg")});
+}
 
 bool isSteamRuntimeName(const QString &name)
 {
@@ -255,6 +281,7 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
                 e.id = id;
                 e.title = name;
                 e.flatpak = r.flatpak;
+                e.icon = steamIcon(canon, id);
                 e.runtime = isSteamRuntimeName(name);
                 e.detail = e.runtime ? QObject::tr("Steam runtime or compatibility tool") : QString();
                 const QString dir = st->text(QStringLiteral("installdir"));
@@ -305,8 +332,9 @@ void scanLutris(const GamePaths &p, QList<GameEntry> &out)
                 if (db.open()) {
                     QSqlQuery q(db);
                     // Games Lutris runs through Steam are Steam's games, listed once there.
-                    if (q.exec(QStringLiteral("SELECT id, name, runner, directory FROM games WHERE installed = 1 AND "
-                                              "IFNULL(runner, '') != 'steam' AND IFNULL(service, '') != 'steam'"))) {
+                    if (q.exec(QStringLiteral(
+                            "SELECT id, name, runner, directory, slug FROM games WHERE installed = 1 AND "
+                            "IFNULL(runner, '') != 'steam' AND IFNULL(service, '') != 'steam'"))) {
                         while (q.next()) {
                             GameEntry e;
                             e.launcher = QStringLiteral("lutris");
@@ -315,6 +343,24 @@ void scanLutris(const GamePaths &p, QList<GameEntry> &out)
                             e.detail = q.value(2).toString();
                             e.path = q.value(3).toString();
                             e.flatpak = r.second;
+                            const QString slug = q.value(4).toString();
+                            if (!slug.isEmpty()) {
+                                // The desktop icon Lutris extracted, else its cover art.
+                                for (const QString &iconDir :
+                                     {p.home + QStringLiteral("/.local/share/icons/hicolor/128x128/apps"),
+                                      p.home + QStringLiteral("/.local/share/icons/hicolor/64x64/apps")}) {
+                                    e.icon = firstExisting(iconDir,
+                                                           {QStringLiteral("lutris_") + slug + QStringLiteral(".png")});
+                                    if (!e.icon.isEmpty()) {
+                                        break;
+                                    }
+                                }
+                                if (e.icon.isEmpty()) {
+                                    e.icon =
+                                        firstExisting(canon + QStringLiteral("/coverart"),
+                                                      {slug + QStringLiteral(".jpg"), slug + QStringLiteral(".png")});
+                                }
+                            }
                             if (!e.title.isEmpty()) {
                                 out.append(e);
                             }
@@ -419,6 +465,9 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
             e.path = path;
             e.size = size;
             e.flatpak = r.second;
+            e.icon =
+                firstExisting(canon + QStringLiteral("/icons"),
+                              {id + QStringLiteral(".png"), id + QStringLiteral(".jpg"), id + QStringLiteral(".webp")});
             out.append(e);
         };
         auto sizeOf = [](const QJsonValue &v) -> qint64 {

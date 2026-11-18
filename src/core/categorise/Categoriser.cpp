@@ -213,6 +213,13 @@ void Categoriser::classify(Item &item) const
         }
     }
 
+    // Games and the runtimes behind them: the launcher decided what they are.
+    if (item.ref.source == Source::Game) {
+        item.category = item.kind == Kind::Runtime ? QStringLiteral("Game runtimes") : QStringLiteral("Games");
+        item.categoryReason = QStringLiteral("from the game launcher");
+        return;
+    }
+
     // 2. AppStream
     const AppStreamHit *hit = nullptr;
     if (!item.appstreamId.isEmpty()) {

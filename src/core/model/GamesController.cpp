@@ -6,13 +6,9 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
-#include <QFutureWatcher>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QUrl>
-#include <QtConcurrent>
-
-#include <algorithm>
 
 namespace Wrangler
 {
@@ -75,57 +71,6 @@ QVariantList GamesController::launchers() const
                                {QStringLiteral("flatpak"), fp}});
     }
     return out;
-}
-
-QVariantMap GamesController::toMap(const GameEntry &e)
-{
-    const LauncherInfo *l = find(e.launcher);
-    return {{QStringLiteral("key"), QString(e.launcher + QLatin1Char(':') + e.id)},
-            {QStringLiteral("launcher"), e.launcher},
-            {QStringLiteral("launcherName"), QString((l ? QString::fromLatin1(l->name) : e.launcher) +
-                                                     (e.flatpak ? QStringLiteral(" (Flatpak)") : QString()))},
-            {QStringLiteral("id"), e.id},
-            {QStringLiteral("title"), e.title},
-            {QStringLiteral("detail"), e.detail},
-            {QStringLiteral("path"), e.path},
-            {QStringLiteral("size"), double(e.size)},
-            {QStringLiteral("sizeKnown"), e.size >= 0},
-            {QStringLiteral("runtime"), e.runtime},
-            {QStringLiteral("flatpak"), e.flatpak}};
-}
-
-void GamesController::refresh()
-{
-    const int gen = ++m_generation;
-    m_scanning = true;
-    Q_EMIT scanningChanged();
-    const GamePaths paths = m_paths;
-    auto *w = new QFutureWatcher<QList<GameEntry>>(this);
-    connect(w, &QFutureWatcherBase::finished, this, [this, w, gen] {
-        const QList<GameEntry> all = w->result();
-        w->deleteLater();
-        if (gen != m_generation) {
-            return; // a newer scan is on its way
-        }
-        QVariantList games, runtimes;
-        QList<GameEntry> sorted = all;
-        std::sort(sorted.begin(), sorted.end(), [](const GameEntry &a, const GameEntry &b) {
-            return a.title.compare(b.title, Qt::CaseInsensitive) < 0;
-        });
-        for (const GameEntry &e : sorted) {
-            (e.runtime ? runtimes : games).append(toMap(e));
-        }
-        m_games = games;
-        m_runtimes = runtimes;
-        m_scanning = false;
-        Q_EMIT scanningChanged();
-        Q_EMIT changed();
-    });
-    w->setFuture(QtConcurrent::run([paths] {
-        QList<GameEntry> all = scanGames(paths);
-        measureSizes(all); // walks directories: slow for a big library, so it is off the main thread
-        return all;
-    }));
 }
 
 bool GamesController::modify(const QString &launcher, const QString &id, bool flatpak)

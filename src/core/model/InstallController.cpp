@@ -315,6 +315,8 @@ QString InstallController::installedKeyFor(const CatalogEntry &e) const
                 return ItemListModel::refKey(it.ref);
             }
             break;
+        case Source::Game:
+            break; // games are not installed from a catalogue
         }
     }
     return {};
@@ -845,6 +847,10 @@ InstallController::PlanBundle InstallController::computePlan(const CatalogEntry 
         b.ref = e.url;
         break;
     }
+    case Source::Game:
+        m[QStringLiteral("ok")] = false;
+        m[QStringLiteral("error")] = tr("Games are installed from their own launcher.");
+        break;
     }
     m[QStringLiteral("items")] = items;
     m[QStringLiteral("warnings")] = warnings;
@@ -934,6 +940,8 @@ std::optional<JobSpec> InstallController::installSpec(const CatalogEntry &e, boo
                        },
                        cmds};
     }
+    case Source::Game:
+        break;
     }
     return std::nullopt;
 }

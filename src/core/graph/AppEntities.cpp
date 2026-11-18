@@ -59,11 +59,17 @@ QList<AppEntity> buildAppEntities(const QList<Item> &items)
 QList<AppEntity> crossSourceDuplicates(const QList<Item> &items)
 {
     QHash<ItemRef, Source> sourceOf;
+    QList<Item> considered; // games are not packages of the same app, whatever their name
     for (const Item &i : items) {
+        if (i.ref.source != Source::Game) {
+            considered.append(i);
+        }
+    }
+    for (const Item &i : considered) {
         sourceOf.insert(i.ref, i.ref.source == Source::Aur ? Source::Native : i.ref.source);
     }
     QList<AppEntity> out;
-    for (const AppEntity &e : buildAppEntities(items)) {
+    for (const AppEntity &e : buildAppEntities(considered)) {
         QSet<Source> sources;
         for (const ItemRef &m : e.members) {
             sources.insert(sourceOf.value(m));
