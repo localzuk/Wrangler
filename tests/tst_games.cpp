@@ -82,29 +82,43 @@ class GamesTest : public QObject
 
         // ---- Lutris: a Wine game, a game it runs through Steam (listed under Steam only), a runner.
         const QString lutris = p(QStringLiteral(".local/share/lutris"));
-        QVERIFY(QDir().mkpath(lutris));
-        {
-            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("fixture"));
-            db.setDatabaseName(lutris + QStringLiteral("/pga.db"));
-            QVERIFY(db.open());
-            QSqlQuery q(db);
-            QVERIFY(q.exec(QStringLiteral("CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, runner TEXT, "
-                                          "directory TEXT, installed INTEGER, service TEXT, slug TEXT)")));
-            q.prepare(QStringLiteral("INSERT INTO games VALUES (?,?,?,?,?,?,?)"));
-            const QList<QVariantList> rows{
-                {4, QStringLiteral("Ubisoft Connect"), QStringLiteral("wine"), p(QStringLiteral("Games/ubisoft")), 1,
-                 QString(), QStringLiteral("ubisoft-connect")},
+        const QString lutrisFlatpak = p(QStringLiteral(".var/app/net.lutris.Lutris/data/lutris"));
+        auto makeDb = [](const QString &dir, const QList<QVariantList> &rows) {
+            QVERIFY(QDir().mkpath(dir));
+            {
+                QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("fixture"));
+                db.setDatabaseName(dir + QStringLiteral("/pga.db"));
+                QVERIFY(db.open());
+                QSqlQuery q(db);
+                QVERIFY(q.exec(QStringLiteral("CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, runner TEXT, "
+                                              "directory TEXT, installed INTEGER, service TEXT, slug TEXT)")));
+                q.prepare(QStringLiteral("INSERT INTO games VALUES (?,?,?,?,?,?,?)"));
+                for (const QVariantList &r : rows) {
+                    for (const QVariant &v : r) {
+                        q.addBindValue(v);
+                    }
+                    QVERIFY(q.exec());
+                }
+            }
+            QSqlDatabase::removeDatabase(QStringLiteral("fixture"));
+        };
+        const QVariantList ubisoft{
+            4,         QStringLiteral("Ubisoft Connect"), QStringLiteral("wine"), p(QStringLiteral("Games/ubisoft")), 1,
+            QString(), QStringLiteral("ubisoft-connect")};
+        makeDb(lutris,
+               {ubisoft,
                 {1, QStringLiteral("Cyberpunk 2077"), QStringLiteral("steam"), QString(), 1, QStringLiteral("steam"),
                  QStringLiteral("cyberpunk-2077")},
-                {9, QStringLiteral("Not Installed"), QStringLiteral("linux"), QString(), 0, QString(), QString()}};
-            for (const QVariantList &r : rows) {
-                for (const QVariant &v : r) {
-                    q.addBindValue(v);
-                }
-                QVERIFY(q.exec());
-            }
-        }
-        QSqlDatabase::removeDatabase(QStringLiteral("fixture"));
+                // Lutris's own shortcut for a game the Ubisoft store installed; it never recorded a folder.
+                {5, QStringLiteral("Assassin's Creed: Shadows"), QStringLiteral("wine"), QString(), 1, QString(),
+                 QStringLiteral("assassins-creed-shadows")},
+                {9, QStringLiteral("Not Installed"), QStringLiteral("linux"), QString(), 0, QString(), QString()}});
+        // The Flatpak Lutris registers the very same Ubisoft Connect install.
+        makeDb(lutrisFlatpak, {ubisoft});
+        const QString inner =
+            p(QStringLiteral("Games/ubisoft/drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/"));
+        write(inner + QStringLiteral("Anno 117/data.bin"), QByteArray(5000, 'a'));
+        write(inner + QStringLiteral("Assassin's Creed Shadows/data.bin"), QByteArray(3000, 'b'));
         write(p(QStringLiteral("Games/ubisoft/game.bin")), QByteArray(2048, 'x'));
         write(p(QStringLiteral(".local/share/icons/hicolor/128x128/apps/lutris_ubisoft-connect.png")), "png");
         write(lutris + QStringLiteral("/runners/wine/lutris-7.2-2-x86_64/bin/wine"), "w");
@@ -184,12 +198,38 @@ class GamesTest : public QObject
         }
     }
 
+    void aStoreInsideAWinePrefixIsNotChargedForTheGamesItInstalled()
+    {
+        QList<GameEntry> all = scanGames({home.path()});
+        measureSizes(all);
+        int stores = 0;
+        for (const GameEntry &e : all) {
+            stores += e.launcher == QLatin1String("lutris") && e.title == QLatin1String("Ubisoft Connect");
+        }
+        QCOMPARE(stores, 1); // the native and the Flatpak Lutris register one install, not two
+        const GameEntry *store = find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect"));
+        QVERIFY(store->detail.contains(QStringLiteral("both Lutris")));
+        QCOMPARE(store->inside, 2);
+        QCOMPARE(store->size, qint64(2048)); // the launcher's own files: the games are counted in their own entries
+
+        const GameEntry *anno = find(all, QStringLiteral("lutris"), QStringLiteral("Anno 117"));
+        QVERIFY(anno); // found in the store's own games folder, though Lutris never listed it
+        QVERIFY(anno->detail.contains(QStringLiteral("Installed by Ubisoft Connect")));
+        QCOMPARE(anno->size, qint64(5000));
+
+        // Lutris's shortcut for the other game takes that folder instead of a second entry appearing for it.
+        const GameEntry *ac = find(all, QStringLiteral("lutris"), QStringLiteral("Assassin's Creed: Shadows"));
+        QVERIFY(ac);
+        QCOMPARE(ac->size, qint64(3000));
+        QVERIFY(!find(all, QStringLiteral("lutris"), QStringLiteral("Assassin's Creed Shadows")));
+    }
+
     void lutrisReadsItsDatabaseAndSkipsSteamGames()
     {
         const QList<GameEntry> all = scanGames({home.path()});
         QVERIFY(find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect")));
-        QCOMPARE(find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect"))->detail,
-                 QStringLiteral("wine"));
+        QVERIFY(find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect"))
+                    ->detail.startsWith(QStringLiteral("wine")));
         QVERIFY(!find(all, QStringLiteral("lutris"), QStringLiteral("Cyberpunk 2077")));
         QVERIFY(!find(all, QStringLiteral("lutris"), QStringLiteral("Not Installed")));
         const GameEntry *runner = find(all, QStringLiteral("lutris"), QStringLiteral("lutris-7.2-2-x86_64"));

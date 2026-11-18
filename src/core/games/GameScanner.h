@@ -28,6 +28,8 @@ struct GameEntry {
     QString path;     // where it is on disk, when known
     QString icon;     // a picture file the launcher already has on disk, or empty
     qint64 size = -1; // bytes on disk; -1 until measured or when unknown
+    int inside = 0;   // how many other entries are installed inside this one's folder (their size is not counted here)
+    bool measured = false; // size was measured from disk, not read from the launcher
     bool runtime = false;
     bool flatpak = false; // the launcher is the Flatpak one
 };

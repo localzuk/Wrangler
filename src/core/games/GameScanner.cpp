@@ -167,7 +167,28 @@ void measureSizes(QList<GameEntry> &entries)
     for (GameEntry &e : entries) {
         if (e.size < 0 && !e.path.isEmpty()) {
             e.size = directorySize(e.path);
+            e.measured = e.size >= 0;
         }
+    }
+    // A launcher that installs games into its own folder (a store inside a Wine prefix) would otherwise be charged for
+    // all of them, and so would they. What lives inside another entry is counted once, in its own entry.
+    for (GameEntry &outer : entries) {
+        if (!outer.measured || outer.path.isEmpty()) {
+            continue;
+        }
+        const QString prefix = QDir::cleanPath(outer.path) + QLatin1Char('/');
+        qint64 inner = 0;
+        for (const GameEntry &other : std::as_const(entries)) {
+            if (&other == &outer || other.path.isEmpty() || other.size <= 0) {
+                continue;
+            }
+            const QString otherPath = QDir::cleanPath(other.path) + QLatin1Char('/');
+            if (otherPath != prefix && otherPath.startsWith(prefix)) {
+                inner += other.size;
+                ++outer.inside;
+            }
+        }
+        outer.size = qMax<qint64>(0, outer.size - inner);
     }
 }
 
@@ -311,11 +332,122 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
 
 // ---------------------------------------------------------------- Lutris
 
+QString normalised(const QString &name)
+{
+    QString out;
+    for (const QChar ch : name.toLower()) {
+        if (ch.isLetterOrNumber()) {
+            out += ch;
+        }
+    }
+    return out;
+}
+
+// Stores that run inside a Wine prefix keep the games they install in the prefix, in a known place. Those games are
+// what takes the space; the store itself is small.
+struct StoreLayout {
+    const char *store;
+    const char *folder; // relative to the prefix
+};
+const StoreLayout kStoreLayouts[] = {
+    {"Ubisoft Connect", "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games"},
+    {"Epic Games Store", "drive_c/Program Files/Epic Games"},
+    {"EA App", "drive_c/Program Files/EA Games"},
+    {"GOG Galaxy", "drive_c/Program Files (x86)/GOG Galaxy/Games"},
+    {"Steam (in Wine)", "drive_c/Program Files (x86)/Steam/steamapps/common"},
+};
+
+void mergeLutrisGames(QList<GameEntry> games, QList<GameEntry> &out)
+{
+    // The same game registered in the native Lutris and in the Flatpak one is one install: same name, same folder.
+    QList<GameEntry> unique;
+    QHash<QString, int> byKey;
+    for (const GameEntry &g : std::as_const(games)) {
+        const QString where = g.path.isEmpty() ? QString() : QDir::cleanPath(g.path);
+        const QString key = normalised(g.title) + QLatin1Char('|') + where;
+        const auto it = byKey.constFind(key);
+        if (it != byKey.constEnd()) {
+            GameEntry &first = unique[*it];
+            first.detail += QObject::tr(" · registered in both Lutris and Lutris (Flatpak)");
+            if (first.icon.isEmpty()) {
+                first.icon = g.icon;
+            }
+            continue;
+        }
+        byKey.insert(key, int(unique.size()));
+        unique.append(g);
+    }
+
+    // One copy has a folder and the other none (a second Lutris that never recorded it): they are the same entry.
+    for (int i = int(unique.size()) - 1; i >= 0; --i) {
+        if (!unique.at(i).path.isEmpty() || unique.at(i).runtime) {
+            continue;
+        }
+        for (int j = 0; j < unique.size(); ++j) {
+            if (j != i && !unique.at(j).path.isEmpty() && unique.at(j).detail.startsWith(unique.at(i).detail) &&
+                normalised(unique.at(j).title) == normalised(unique.at(i).title)) {
+                unique.removeAt(i);
+                break;
+            }
+        }
+    }
+
+    // Games a store installed inside its own Wine prefix: list each one with its own size.
+    QSet<QString> prefixesDone;
+    const int registered = int(unique.size());
+    for (int i = 0; i < registered; ++i) {
+        const GameEntry store = unique.at(i);
+        if (store.path.isEmpty() || store.runtime) {
+            continue;
+        }
+        const QString prefix = QFileInfo(store.path).canonicalFilePath();
+        if (prefix.isEmpty() || prefixesDone.contains(prefix)) {
+            continue;
+        }
+        prefixesDone.insert(prefix);
+        for (const StoreLayout &layout : kStoreLayouts) {
+            const QString root = prefix + QLatin1Char('/') + QLatin1String(layout.folder);
+            for (const QString &gameDir : subdirs(root)) {
+                const QString name = QFileInfo(gameDir).fileName();
+                if (name == QLatin1String("Launcher") || name.startsWith(QLatin1String("DirectXRedist")) ||
+                    name == QLatin1String("Epic Online Services")) {
+                    continue;
+                }
+                // Lutris often has a shortcut of its own for the game, with no folder recorded: give it this one.
+                bool claimed = false;
+                for (int j = 0; j < unique.size() && !claimed; ++j) {
+                    GameEntry &other = unique[j];
+                    if (j != i && other.path.isEmpty() && !other.runtime &&
+                        normalised(other.title) == normalised(name)) {
+                        other.path = gameDir;
+                        other.detail =
+                            QObject::tr("%1, installed by %2").arg(other.detail, QLatin1String(layout.store));
+                        claimed = true;
+                    }
+                }
+                if (!claimed) {
+                    GameEntry g;
+                    g.launcher = QStringLiteral("lutris");
+                    g.id = QStringLiteral("inner:") + QString::number(i) + QLatin1Char('/') + name;
+                    g.title = name;
+                    g.detail = QObject::tr("Installed by %1 (in Lutris)").arg(QLatin1String(layout.store));
+                    g.path = gameDir;
+                    g.flatpak = store.flatpak;
+                    g.icon = store.icon; // the store's own picture is the closest thing it has
+                    unique.append(g);
+                }
+            }
+        }
+    }
+    out += unique;
+}
+
 void scanLutris(const GamePaths &p, QList<GameEntry> &out)
 {
     const QList<QPair<QString, bool>> roots{{p.home + QStringLiteral("/.local/share/lutris"), false},
                                             {p.home + QStringLiteral("/.var/app/net.lutris.Lutris/data/lutris"), true}};
     QSet<QString> seen;
+    QList<GameEntry> games; // from every Lutris install, before the same game seen twice is merged
     for (const auto &r : roots) {
         const QString canon = QFileInfo(r.first).canonicalFilePath();
         if (canon.isEmpty() || seen.contains(canon)) {
@@ -347,8 +479,8 @@ void scanLutris(const GamePaths &p, QList<GameEntry> &out)
                             if (!slug.isEmpty()) {
                                 // The desktop icon Lutris extracted, else its cover art.
                                 for (const QString &iconDir :
-                                     {p.home + QStringLiteral("/.local/share/icons/hicolor/128x128/apps"),
-                                      p.home + QStringLiteral("/.local/share/icons/hicolor/64x64/apps")}) {
+                                     QStringList{p.home + QStringLiteral("/.local/share/icons/hicolor/128x128/apps"),
+                                                 p.home + QStringLiteral("/.local/share/icons/hicolor/64x64/apps")}) {
                                     e.icon = firstExisting(iconDir,
                                                            {QStringLiteral("lutris_") + slug + QStringLiteral(".png")});
                                     if (!e.icon.isEmpty()) {
@@ -362,7 +494,7 @@ void scanLutris(const GamePaths &p, QList<GameEntry> &out)
                                 }
                             }
                             if (!e.title.isEmpty()) {
-                                out.append(e);
+                                games.append(e);
                             }
                         }
                     }
@@ -401,6 +533,7 @@ void scanLutris(const GamePaths &p, QList<GameEntry> &out)
             out.append(e);
         }
     }
+    mergeLutrisGames(games, out);
 }
 
 // ---------------------------------------------------------------- Heroic

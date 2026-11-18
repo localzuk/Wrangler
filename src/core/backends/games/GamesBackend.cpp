@@ -54,6 +54,10 @@ Inventory GamesBackend::readInventory() const
         it.ref = {Source::Game, itemId(e)};
         it.name = e.title;
         it.summary = e.detail;
+        if (e.inside > 0) {
+            // A store with games inside it: say why its size is small next to the folder it sits in.
+            it.summary += QObject::tr(" · %n game(s) installed inside it are listed separately", nullptr, e.inside);
+        }
         it.installedSize = e.size > 0 ? e.size : 0;
         it.kind = e.runtime ? Kind::Runtime : Kind::Application;
         it.explicitlyInstalled = !e.runtime; // the games are what you chose; runtimes sit behind them
