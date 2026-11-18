@@ -220,6 +220,12 @@ void Categoriser::classify(Item &item) const
         return;
     }
 
+    // Software installed by hand: the backend named the category, and the reason says why.
+    if (item.ref.source == Source::Unmanaged) {
+        item.category = QStringLiteral("Unmanaged software");
+        item.categoryReason = QStringLiteral("installed by hand, outside any package manager");
+        return;
+    }
     // Images, containers and volumes: the backend named the category.
     if (item.ref.source == Source::Container) {
         if (item.category.isEmpty()) {

@@ -12,6 +12,7 @@
 #include "backends/flatpak/FlatpakBackend.h"
 #include "backends/games/GamesBackend.h"
 #include "backends/snap/SnapBackend.h"
+#include "backends/unmanaged/UnmanagedBackend.h"
 #include "catalog/CatalogService.h"
 #include "graph/SystemGraph.h"
 #include "jobs/Executors.h"
@@ -25,6 +26,7 @@
 #include "model/Preferences.h"
 #include "model/RemovalController.h"
 #include "model/SourceSetup.h"
+#include "model/UnmanagedController.h"
 #include "model/UpdateController.h"
 
 #include <KAboutData>
@@ -178,6 +180,7 @@ int main(int argc, char *argv[])
         gamesBackend = new Wrangler::GamesBackend;
         composite->addBackend(gamesBackend);
         composite->addBackend(new Wrangler::ContainerBackend(Wrangler::ContainerEngine::installed()));
+        composite->addBackend(new Wrangler::UnmanagedBackend);
         backend = composite;
     }
 
@@ -308,6 +311,8 @@ int main(int argc, char *argv[])
     Wrangler::GamesController gamesModel(currentGamePaths());
     // Removing one image, container or volume, after saying exactly what that would do.
     Wrangler::ContainerController containerModel(&inventory, &jobs, removal.executors());
+    // Removing something installed by hand in /opt or /usr/local, after saying exactly what would be deleted.
+    Wrangler::UnmanagedController unmanagedModel(&inventory, &jobs, removal.executors());
 
     // "Get more sources": what this machine is ready for, and switching Flatpak, Snap, AUR and AppImage support on.
     Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs,
@@ -406,6 +411,7 @@ int main(int argc, char *argv[])
                                  {u"sourceSetup"_s, QVariant::fromValue(&sourceSetup)},
                                  {u"gamesModel"_s, QVariant::fromValue(&gamesModel)},
                                  {u"containerModel"_s, QVariant::fromValue(&containerModel)},
+                                 {u"unmanagedModel"_s, QVariant::fromValue(&unmanagedModel)},
                                  {u"openAppImage"_s, parser.value(appImageOpt)}});
     engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty()) {

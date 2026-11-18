@@ -61,7 +61,7 @@ QList<AppEntity> crossSourceDuplicates(const QList<Item> &items)
     QHash<ItemRef, Source> sourceOf;
     QList<Item> considered; // games are not packages of the same app, whatever their name
     for (const Item &i : items) {
-        if (i.ref.source != Source::Game && i.ref.source != Source::Container) {
+        if (i.ref.source != Source::Game && i.ref.source != Source::Container && i.ref.source != Source::Unmanaged) {
             considered.append(i);
         }
     }

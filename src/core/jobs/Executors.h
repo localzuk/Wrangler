@@ -41,6 +41,8 @@ class Executors
     Job *removePackages(const QStringList &names, bool nosave) const;
     Job *markReason(const QStringList &names, bool explicitReason) const;
     Job *cleanPacmanCache(const QStringList &files) const;
+    // Deletes things installed by hand in /opt or /usr/local, through the helper (it re-checks every path).
+    Job *removeUnmanaged(const QStringList &paths) const;
     Job *removeFlatpaks(const QList<FlatpakRefId> &refs) const;
     Job *removeSnaps(const QList<SnapRemoval> &snaps) const;
     // Source setup: switch snapd on (socket and /snap link, as root through the helper), and add Flathub to Flatpak.

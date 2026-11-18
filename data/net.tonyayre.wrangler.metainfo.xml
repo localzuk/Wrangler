@@ -21,6 +21,7 @@
       <li>Combined updates, with a check of the distribution's news before a system update</li>
       <li>An AppImage manager: menu entries, shortcuts, updates and rollback</li>
       <li>Optional AUR support, with the recipe shown for review before anything is built</li>
+      <li>Software installed by hand in /opt and /usr/local, clearly marked as unmanaged, with safe removal</li>
       <li>One-click setup for Flatpak, Snap, the AUR and the game launchers, showing exactly what it will do first</li>
     </ul>
     <p>Wrangler only changes the system when you ask it to, and every change it proposes is previewed using the package manager's own resolver.</p>
@@ -70,6 +71,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.6.0" date="2026-11-19"/>
     <release version="0.5.1" date="2026-11-18"/>
     <release version="0.5.0" date="2026-11-18"/>
     <release version="0.4.1" date="2026-11-18"/>

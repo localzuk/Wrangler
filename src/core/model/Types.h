@@ -12,7 +12,8 @@ Q_NAMESPACE
 
 // Container is what a container engine (Podman) holds: images, containers and volumes.
 // Game is not a package manager: it is what Steam, Lutris and Heroic report (read-only; the launcher manages them).
-enum class Source { Native, Aur, Flatpak, Snap, AppImage, Game, Container };
+// Unmanaged is software somebody installed by hand in /opt or /usr/local: no package manager knows about it.
+enum class Source { Native, Aur, Flatpak, Snap, AppImage, Game, Container, Unmanaged };
 Q_ENUM_NS(Source)
 
 enum class Kind {

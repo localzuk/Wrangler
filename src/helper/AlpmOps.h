@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -72,6 +73,13 @@ struct CacheFile {
     bool packageInstalled = false;
 };
 QList<CacheFile> cacheFiles(const Context &ctx);
+// Every path a package owns that starts with one of `prefixes` (written like "opt/"), as absolute paths without a
+// trailing slash. Reads the local database's file lists, so it needs no root.
+QSet<QString> ownedPaths(const QString &dbPath, const QStringList &prefixes);
+// Deletes hand-installed things: each path must be directly in /opt, or in /usr/local (not a standard folder
+// itself), must not be owned by a package and must not be reached through a symlink. Symlinks are removed, never
+// followed. `root` is "/" on a real system.
+Result removeUnmanaged(const Context &ctx, const QStringList &paths);
 // What cleaning would delete: all but the newest `keep` versions of each package, and optionally every
 // version of packages that are no longer installed.
 QList<CacheFile> cacheCleanPlan(const Context &ctx, int keep, bool removeUninstalled);

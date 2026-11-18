@@ -36,6 +36,8 @@ QString Preferences::nameOf(Source s)
         return QStringLiteral("Games");
     case Source::Container:
         return QStringLiteral("Containers");
+    case Source::Unmanaged:
+        return QStringLiteral("Unmanaged");
     }
     return {};
 }

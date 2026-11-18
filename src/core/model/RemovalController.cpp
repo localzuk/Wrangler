@@ -102,6 +102,8 @@ QVariantMap RemovalController::previewFor(const QList<int> &targets, bool withDe
         } else if (graph->item(t).ref.source == Source::Game) {
             warnings << tr("%1 is managed by %2; use its Modify button to open it there.")
                             .arg(graph->item(t).name, graph->item(t).origin);
+        } else if (graph->item(t).ref.source == Source::Unmanaged) {
+            warnings << tr("%1 was installed by hand; use the Remove button on its own page.").arg(graph->item(t).name);
         } else if (graph->item(t).ref.source == Source::Container) {
             warnings << tr("%1 is held by %2; use the Remove button on its own page.")
                             .arg(graph->item(t).name, graph->item(t).origin);
@@ -241,7 +243,7 @@ QList<JobSpec> RemovalController::specsFor(const QList<int> &targets, bool withD
     QList<int> supported;
     for (int t : targets) {
         const Source src = graph->item(t).ref.source;
-        if (src != Source::AppImage && src != Source::Game && src != Source::Container) {
+        if (src != Source::AppImage && src != Source::Game && src != Source::Container && src != Source::Unmanaged) {
             supported << t;
         }
     }

@@ -55,6 +55,13 @@ class AlpmHelper : public QObject
         return reply(Wrangler::Alpm::removeCacheFiles(context(), args.value(QStringLiteral("files")).toStringList()));
     }
 
+    // Deletes software somebody installed by hand. Each path is re-checked here, as root: directly in /opt or in
+    // /usr/local, not owned by a package, not reached through a symlink.
+    ActionReply removeunmanaged(const QVariantMap &args)
+    {
+        return reply(Wrangler::Alpm::removeUnmanaged(context(), args.value(QStringLiteral("paths")).toStringList()));
+    }
+
     // Turns on the [multilib] repository: uncomments its header and its Include line, nothing else, keeping a copy
     // of the file first. No arguments from the caller.
     ActionReply enablemultilib(const QVariantMap &)

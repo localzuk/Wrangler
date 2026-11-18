@@ -23,6 +23,12 @@ Description=Wrangler needs permission to delete old downloaded packages
 Policy=auth_admin
 Persistence=session
 
+[net.tonyayre.wrangler.alpm.removeunmanaged]
+Name=Remove software installed by hand
+Description=Wrangler needs permission to delete software that was put in /opt or /usr/local without a package
+Policy=auth_admin
+Persistence=session
+
 [net.tonyayre.wrangler.alpm.install]
 Name=Install packages
 Description=Wrangler needs permission to install the packages you selected, and to bring the system up to date with them

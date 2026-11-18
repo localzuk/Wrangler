@@ -241,6 +241,28 @@ Job *Executors::cleanPacmanCache(const QStringList &files) const
     return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.cleancache"), {{QStringLiteral("files"), files}});
 }
 
+Job *Executors::removeUnmanaged(const QStringList &paths) const
+{
+    switch (m_mode) {
+    case DryRun: {
+        QStringList cmds;
+        for (const QString &p : paths) {
+            cmds << QStringLiteral("rm -rf -- %1").arg(p);
+        }
+        return new DryRunJob(cmds);
+    }
+    case Direct:
+        return new FunctionJob([ctx = m_alpm, paths](Job &job) {
+            return toOutcome(Alpm::removeUnmanaged(withCallbacks(ctx, job), paths),
+                             QObject::tr("Removed %n item(s)", nullptr, int(paths.size())));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.removeunmanaged"),
+                        {{QStringLiteral("paths"), paths}});
+}
+
 Job *Executors::removeFlatpaks(const QList<FlatpakRefId> &refs) const
 {
     if (m_mode == DryRun) {

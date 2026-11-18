@@ -60,6 +60,9 @@ add_library(wrangler-core STATIC
     backends/appimage/AppImageBackend.h backends/appimage/AppImageBackend.cpp
     backends/games/GamesBackend.h backends/games/GamesBackend.cpp
     backends/containers/ContainerBackend.h backends/containers/ContainerBackend.cpp
+    backends/unmanaged/UnmanagedBackend.h backends/unmanaged/UnmanagedBackend.cpp
+    unmanaged/UnmanagedScanner.h unmanaged/UnmanagedScanner.cpp
+    model/UnmanagedController.h model/UnmanagedController.cpp
     containers/ContainerEngine.h containers/ContainerEngine.cpp
     containers/ContainerJobs.h containers/ContainerJobs.cpp
     model/ContainerController.h model/ContainerController.cpp

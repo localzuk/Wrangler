@@ -15,7 +15,8 @@ namespace
 // needed by games in ways Wrangler cannot see, so they are never offered as orphans.
 bool isRoot(const Item &it)
 {
-    return it.explicitlyInstalled || it.ref.source == Source::Game || it.ref.source == Source::Container;
+    return it.explicitlyInstalled || it.ref.source == Source::Game || it.ref.source == Source::Container ||
+           it.ref.source == Source::Unmanaged;
 }
 } // namespace
 

@@ -347,7 +347,8 @@ QString InstallController::installedKeyFor(const CatalogEntry &e) const
             break;
         case Source::Game:
         case Source::Container:
-            break; // neither is installed from a catalogue
+        case Source::Unmanaged:
+            break; // none of these is installed from a catalogue
         }
     }
     return {};
@@ -886,6 +887,10 @@ InstallController::PlanBundle InstallController::computePlan(const CatalogEntry 
         m[QStringLiteral("ok")] = false;
         m[QStringLiteral("error")] = tr("Containers are managed with the container engine.");
         break;
+    case Source::Unmanaged:
+        m[QStringLiteral("ok")] = false;
+        m[QStringLiteral("error")] = tr("Software installed by hand has no catalogue to install from.");
+        break;
     }
     m[QStringLiteral("items")] = items;
     m[QStringLiteral("warnings")] = warnings;
@@ -977,6 +982,7 @@ std::optional<JobSpec> InstallController::installSpec(const CatalogEntry &e, boo
     }
     case Source::Game:
     case Source::Container:
+    case Source::Unmanaged:
         break;
     }
     return std::nullopt;

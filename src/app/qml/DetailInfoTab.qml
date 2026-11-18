@@ -30,6 +30,7 @@ QQC2.ScrollView {
         function onCountChanged() { page.refresh(); }
     }
     property var containerPlan: ({})
+    property var unmanagedPlan: ({})
     property var fileList: []
     property bool filesLoaded: false
 
@@ -57,6 +58,12 @@ QQC2.ScrollView {
             text: page.d.summary
             wrapMode: Text.Wrap
             visible: text.length > 0
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.d.source === 7
+            type: Kirigami.MessageType.Warning
+            text: i18n("Installed by hand, and not managed. No package manager knows this is here, so it will not be updated, and Wrangler cannot tell what it needs or what needs it. Removing it deletes it for good.")
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -157,7 +164,7 @@ QQC2.ScrollView {
             QQC2.Button {
                 text: i18n("Remove…")
                 icon.name: "edit-delete"
-                visible: page.d.source !== 4 && page.d.source !== 5 && page.d.source !== 6 // AppImages have their own page; games belong to a launcher; containers have their own button
+                visible: page.d.source !== 4 && page.d.source !== 5 && page.d.source !== 6 && page.d.source !== 7 // AppImages have their own page; games belong to a launcher; containers have their own button
                 onClicked: removalDialog.openFor([page.refKey], page.d.name)
             }
             QQC2.Button {
@@ -168,6 +175,21 @@ QQC2.ScrollView {
                     page.containerPlan = applicationWindow().containerModel.preview(page.refKey);
                     containerDialog.open();
                 }
+            }
+            QQC2.Button {
+                visible: page.d.source === 7
+                text: i18n("Delete…")
+                icon.name: "edit-delete"
+                onClicked: {
+                    page.unmanagedPlan = applicationWindow().unmanagedModel.preview(page.refKey);
+                    unmanagedDialog.open();
+                }
+            }
+            QQC2.Button {
+                visible: page.d.source === 7
+                text: i18n("Show folder")
+                icon.name: "document-open-folder"
+                onClicked: applicationWindow().unmanagedModel.showFolder(page.d.path ?? "")
             }
             QQC2.Button {
                 visible: page.d.source === 5
@@ -265,6 +287,47 @@ QQC2.ScrollView {
                     font.family: "monospace"
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     text: page.containerPlan.command ?? ""
+                }
+            }
+        }
+        Kirigami.PromptDialog {
+            id: unmanagedDialog
+            title: page.unmanagedPlan.title ?? i18n("Delete?")
+            subtitle: page.unmanagedPlan.body ?? ""
+            standardButtons: Kirigami.Dialog.NoButton
+            customFooterActions: [
+                Kirigami.Action {
+                    text: i18n("Delete it")
+                    icon.name: "edit-delete"
+                    enabled: page.unmanagedPlan.ok === true
+                    onTriggered: {
+                        const id = applicationWindow().unmanagedModel.remove(page.refKey);
+                        unmanagedDialog.close();
+                        if (id > 0) applicationWindow().showJob(id);
+                    }
+                },
+                Kirigami.Action {
+                    text: i18n("Cancel")
+                    icon.name: "dialog-cancel"
+                    onTriggered: unmanagedDialog.close()
+                }
+            ]
+            ColumnLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: (page.unmanagedPlan.uninstaller ?? "") !== ""
+                    type: Kirigami.MessageType.Information
+                    text: i18n("It came with its own uninstaller, %1. Running that first may also clean up things outside this folder.", page.unmanagedPlan.uninstaller ?? "")
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    visible: (page.unmanagedPlan.command ?? "") !== ""
+                    wrapMode: Text.WrapAnywhere
+                    opacity: 0.7
+                    font.family: "monospace"
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    text: page.unmanagedPlan.command ?? ""
                 }
             }
         }

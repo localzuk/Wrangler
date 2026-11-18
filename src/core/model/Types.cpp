@@ -24,6 +24,8 @@ QString sourceName(Source source)
         return i18nc("package source", "Games");
     case Source::Container:
         return i18nc("package source", "Containers");
+    case Source::Unmanaged:
+        return i18nc("package source", "Unmanaged");
     }
     return {};
 }

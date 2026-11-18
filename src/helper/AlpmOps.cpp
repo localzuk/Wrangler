@@ -418,6 +418,98 @@ Result removeCacheFiles(const Context &ctx, const QStringList &files)
     }
     return r;
 }
+QSet<QString> ownedPaths(const QString &dbPath, const QStringList &prefixes)
+{
+    QSet<QString> out;
+    const QDir local(dbPath + QStringLiteral("/local"));
+    for (const QFileInfo &pkg : local.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile f(pkg.absoluteFilePath() + QStringLiteral("/files"));
+        if (!f.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        while (!f.atEnd()) {
+            QString line = QString::fromUtf8(f.readLine()).trimmed();
+            for (const QString &prefix : prefixes) {
+                if (line.startsWith(prefix)) {
+                    while (line.endsWith(QLatin1Char('/'))) {
+                        line.chop(1);
+                    }
+                    out.insert(QLatin1Char('/') + line);
+                    break;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+Result removeUnmanaged(const Context &ctx, const QStringList &paths)
+{
+    static const QStringList standard{QStringLiteral("bin"),   QStringLiteral("sbin"),    QStringLiteral("etc"),
+                                      QStringLiteral("games"), QStringLiteral("include"), QStringLiteral("lib"),
+                                      QStringLiteral("lib64"), QStringLiteral("libexec"), QStringLiteral("man"),
+                                      QStringLiteral("share"), QStringLiteral("src")};
+    const QString root = QDir::cleanPath(ctx.root);
+    const QSet<QString> owned = ownedPaths(ctx.dbPath, {QStringLiteral("opt/"), QStringLiteral("usr/local/")});
+    QSet<QString> ownedAbove;
+    for (const QString &o : owned) {
+        QString cur = o;
+        while (cur.size() > 1) {
+            ownedAbove.insert(cur);
+            cur.truncate(cur.lastIndexOf(QLatin1Char('/')));
+        }
+    }
+    if (paths.isEmpty()) {
+        return fail(QStringLiteral("Nothing to remove"));
+    }
+    for (const QString &p : paths) {
+        if (p.isEmpty() || QDir::cleanPath(p) != p || !QDir::isAbsolutePath(p)) {
+            return fail(QStringLiteral("Refusing %1: not a plain absolute path").arg(p));
+        }
+        const QString base = root == QLatin1String("/") ? QString() : root;
+        if (!p.startsWith(base + QLatin1Char('/'))) {
+            return fail(QStringLiteral("Refusing %1: outside the system folders").arg(p));
+        }
+        const QString logical = p.mid(base.size()); // "/opt/foo"
+        const QStringList parts = logical.mid(1).split(QLatin1Char('/'));
+        bool allowed = false;
+        if (parts.first() == QLatin1String("opt")) {
+            allowed = parts.size() == 2;
+        } else if (parts.size() >= 3 && parts.at(0) == QLatin1String("usr") && parts.at(1) == QLatin1String("local")) {
+            allowed = standard.contains(parts.at(2)) ? (parts.size() == 4 && parts.at(2) != QLatin1String("man"))
+                                                     : parts.size() == 3;
+        }
+        if (!allowed) {
+            return fail(QStringLiteral("Refusing %1: not something installed by hand in /opt or /usr/local").arg(p));
+        }
+        const QFileInfo fi(p);
+        if (!fi.isSymLink() && !fi.exists()) {
+            return fail(QStringLiteral("%1 does not exist").arg(p));
+        }
+        // Everything above it must be the real folder: no symlink may steer the deletion somewhere else.
+        const QFileInfo parent(fi.absolutePath());
+        if (parent.canonicalFilePath() != QDir::cleanPath(parent.absoluteFilePath())) {
+            return fail(QStringLiteral("Refusing %1: it is reached through a symbolic link").arg(p));
+        }
+        if (ownedAbove.contains(logical)) {
+            return fail(QStringLiteral("Refusing %1: a package owns it, remove that package instead").arg(p));
+        }
+    }
+    Result r;
+    for (const QString &p : paths) {
+        const QFileInfo fi(p);
+        const bool done = (fi.isDir() && !fi.isSymLink()) ? QDir(p).removeRecursively() : QFile::remove(p);
+        if (done) {
+            r.affected << p;
+        }
+    }
+    r.ok = r.affected.size() == paths.size();
+    if (!r.ok) {
+        r.error = QStringLiteral("Some of it could not be deleted");
+    }
+    return r;
+}
+
 QString enableMultilibText(const QString &conf, bool *already, bool *changed)
 {
     *already = *changed = false;
