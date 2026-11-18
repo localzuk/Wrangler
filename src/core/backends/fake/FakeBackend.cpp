@@ -95,6 +95,19 @@ Inventory FakeBackend::fixture()
              "stable"),
         make(S::Snap, "gnome-42-2204", "gnome-42-2204", "176", "GNOME runtime content snap", 480, K::Runtime, false,
              "stable"),
+        make(S::Game, "steam:1", "Factorio", "", "Automation and logistics", 1500, K::Application, true, "Steam"),
+        make(S::Game, "steam:2", "Stardew Valley", "", "Farming and life simulation", 650, K::Application, true,
+             "Steam"),
+        make(S::Game, "steam:3", "Baldur's Gate 3", "", "Role-playing adventure", 142000, K::Application, true,
+             "Steam"),
+        make(S::Game, "heroic:4", "DREDGE", "", "GOG", 1400, K::Application, true, "Heroic"),
+        make(S::Game, "lutris:5", "Ubisoft Connect", "", "wine, 1 game installed inside it is listed separately", 1400,
+             K::Application, true, "Lutris"),
+        make(S::Game, "lutris:6", "Anno 117", "", "Installed by Ubisoft Connect (in Lutris)", 115000, K::Application,
+             true, "Lutris"),
+        make(S::Game, "steam:tool:1", "Proton Experimental", "", "Steam runtime or compatibility tool", 1470,
+             K::Runtime, false, "Steam"),
+        make(S::Game, "lutris:7", "GE-Proton10-27", "", "wine runner", 1390, K::Runtime, false, "Lutris"),
         make(S::AppImage, "curseforge", "CurseForge", "1.2", "Mod manager (also in ~/Downloads)", 190, K::Application,
              true, "~/Applications"),
         make(S::AppImage, "GitHub-Copilot", "GitHub Copilot", "0.9", "Copilot desktop client", 160, K::Application,
@@ -102,9 +115,16 @@ Inventory FakeBackend::fixture()
     };
     for (Item &it : inv.items) {
         it.icon = fakeIcon(it.ref.id);
+        if (it.ref.source == S::Game && it.icon.isEmpty()) {
+            it.icon =
+                it.kind == K::Runtime ? QStringLiteral("preferences-system") : QStringLiteral("applications-games");
+        }
     }
     for (Item &i : inv.items) {
-        i.category = i.kind == K::Application ? QStringLiteral("Apps") : QStringLiteral("Building blocks");
+        i.category = i.ref.source == S::Game
+                         ? (i.kind == K::Runtime ? QStringLiteral("Game runtimes") : QStringLiteral("Games"))
+                     : i.kind == K::Application ? QStringLiteral("Apps")
+                                                : QStringLiteral("Building blocks");
     }
 
     dep(inv, S::Native, "krita", S::Native, "qt6-base");

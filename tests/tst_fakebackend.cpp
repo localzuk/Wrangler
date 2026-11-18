@@ -21,7 +21,7 @@ class FakeBackendTest : public QObject
         for (const Item &i : inv.items) {
             sources.insert(i.ref.source);
         }
-        QCOMPARE(sources.size(), 5);
+        QCOMPARE(sources.size(), 6); // pacman, AUR, Flatpak, Snap, AppImage and the game launchers
     }
 
     void refsAreUnique()

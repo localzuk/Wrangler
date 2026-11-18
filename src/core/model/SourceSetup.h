@@ -34,6 +34,8 @@ class SourceSetup : public QObject
         std::function<QString()> aurHelper;
         std::function<bool()> multilibEnabled;
         static Probe system();
+        // A machine with nothing set up, for demos and screenshots (the fixture data is not about the real one).
+        static Probe demo();
     };
 
     SourceSetup(JobQueue *queue, const Executors &exec, Preferences *prefs, Probe probe, QObject *parent = nullptr);

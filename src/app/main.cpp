@@ -292,7 +292,9 @@ int main(int argc, char *argv[])
     Wrangler::GamesController gamesModel;
 
     // "Get more sources": what this machine is ready for, and switching Flatpak, Snap, AUR and AppImage support on.
-    Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs, Wrangler::SourceSetup::Probe::system());
+    Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs,
+                                      parser.isSet(fakeOpt) ? Wrangler::SourceSetup::Probe::demo()
+                                                            : Wrangler::SourceSetup::Probe::system());
     QObject::connect(&sourceSetup, &Wrangler::SourceSetup::setupFinished, &installer,
                      [&installer](const QString &, bool ok) {
                          if (ok) {

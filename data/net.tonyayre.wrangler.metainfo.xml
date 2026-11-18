@@ -14,12 +14,14 @@
     <ul>
       <li>One list of everything installed, with apps separated from the libraries behind them</li>
       <li>A dependency graph for any item, and a plain answer to "why is this installed?"</li>
-      <li>A map of where the disk space goes, grouped by source and category</li>
+      <li>Your Steam, Lutris and Heroic games in the same list, with their runtimes and real sizes</li>
+      <li>A map of where the disk space goes, grouped by source and category, with any of them hideable</li>
       <li>Removal previews that show exactly what would go, before anything is removed</li>
       <li>One search across every source, with the install options compared side by side</li>
       <li>Combined updates, with a check of the distribution's news before a system update</li>
       <li>An AppImage manager: menu entries, shortcuts, updates and rollback</li>
       <li>Optional AUR support, with the recipe shown for review before anything is built</li>
+      <li>One-click setup for Flatpak, Snap, the AUR and the game launchers, showing exactly what it will do first</li>
     </ul>
     <p>Wrangler only changes the system when you ask it to, and every change it proposes is previewed using the package manager's own resolver.</p>
   </description>
@@ -36,6 +38,14 @@
     <screenshot>
       <caption>One card per app, with every way to get it</caption>
       <image>https://raw.githubusercontent.com/localzuk/Wrangler/main/docs/screenshots/category.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Steam, Lutris and Heroic games, with their real sizes</caption>
+      <image>https://raw.githubusercontent.com/localzuk/Wrangler/main/docs/screenshots/games.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Set up Flatpak, Snap, the AUR and game launchers in one click</caption>
+      <image>https://raw.githubusercontent.com/localzuk/Wrangler/main/docs/screenshots/sources.png</image>
     </screenshot>
     <screenshot>
       <caption>Where the disk space goes</caption>

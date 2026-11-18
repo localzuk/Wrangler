@@ -85,6 +85,29 @@ SourceSetup::Probe SourceSetup::Probe::system()
     return p;
 }
 
+SourceSetup::Probe SourceSetup::Probe::demo()
+{
+    Probe p;
+    p.hasExecutable = [](const QString &) { return false; };
+    p.pathExists = [](const QString &) { return false; };
+    p.flathubConfigured = [] { return false; };
+    p.packageInstalled = [](const QString &) { return false; };
+    p.inRepo = [](const QString &n) { return n != QLatin1String("snapd") && n != QLatin1String("steam"); };
+    p.plan = [](const QStringList &targets) {
+        Alpm::Plan plan;
+        plan.ok = true;
+        for (const QString &t : targets) {
+            Alpm::PackageChange c;
+            c.name = t;
+            plan.install.append(c);
+        }
+        return plan;
+    };
+    p.aurHelper = [] { return QString(); };
+    p.multilibEnabled = [] { return false; };
+    return p;
+}
+
 SourceSetup::SourceSetup(JobQueue *queue, const Executors &exec, Preferences *prefs, Probe probe, QObject *parent)
     : QObject(parent), m_queue(queue), m_exec(exec), m_prefs(prefs), m_probe(std::move(probe))
 {

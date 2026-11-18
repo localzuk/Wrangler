@@ -7,30 +7,37 @@
 
 **See, understand and control all the software on your system.**
 
-Wrangler is a KDE Plasma (Kirigami) software manager for CachyOS and Arch. It brings **pacman, Flatpak, Snap, AppImage and the AUR** into one window, and shows how everything on the machine fits together: what is installed, why, what depends on it, how much space it takes, and what would happen if you removed it.
+Wrangler is a KDE Plasma (Kirigami) software manager for CachyOS and Arch. It brings **pacman, Flatpak, Snap, AppImage and the AUR** into one window, along with the games your **Steam, Lutris and Heroic** launchers have installed, and shows how everything on the machine fits together: what is installed, why, what depends on it, how much space it takes, and what would happen if you removed it.
 
 ![Everything installed, in one list](docs/screenshots/installed.png)
 
 <p>
+  <img src="docs/screenshots/games.png" alt="Steam, Lutris and Heroic games with their sizes" width="32%">
+  <img src="docs/screenshots/map.png" alt="Where the disk space goes, with Games hidden" width="32%">
+  <img src="docs/screenshots/sources.png" alt="Set up Flatpak, Snap, the AUR and game launchers" width="32%">
+</p>
+<p>
   <img src="docs/screenshots/browse.png" alt="Browse the catalogue by category" width="32%">
   <img src="docs/screenshots/category.png" alt="One card per app, with every source" width="32%">
-  <img src="docs/screenshots/map.png" alt="Where the disk space goes" width="32%">
 </p>
 
-<sub>Screenshots use demo data, not a real machine's package list.</sub>
+<sub>Screenshots use demo data, not a real machine's package list or games.</sub>
 
 > **Status: early, pre-release.** The read-only parts (inventory, graph, map, search, previews) are the most exercised. The parts that change the system are tested against scratch package roots, fake servers and dry runs, and have not had a long life on real machines yet. Read [Safety](#safety) before using it for real.
 
 ## What it does
 
-- **One inventory.** Everything installed, from all sources, with apps separated from the libraries and tools behind them. Search, filter by source and category, sort by size or by how much removing something would free.
+- **One inventory.** Everything installed, from all sources, with apps separated from the libraries and tools behind them. Search, filter by source and category, sort by size or by how much removing something would free. The chip on each source says how many you would see if you picked it. A **Runtimes and tools** view lists every runtime and base in one place.
+- **Games.** What Steam, Lutris and Heroic (native or Flatpak) have installed sits in the same list, with the launcher's own icons and real sizes. The runtimes behind them (Proton, Wine builds, DXVK, the Steam Linux Runtimes) are listed as runtimes, not games. A store that installs games inside its own Wine prefix (Ubisoft Connect, say) is shown at its own small size, with each game it installed listed separately. Wrangler only reads the launchers' files: **Modify** opens the launcher that manages a game, and Wrangler never removes one itself.
 - **Why is this installed?** The shortest chains from something you chose to the package in question, and orphans across sources (pacman packages, Flatpak runtimes, Snap bases).
 - **Dependency graph.** A readable graph for any item, with what it needs and what needs it. Keyboard accessible.
-- **Disk map.** A treemap or sunburst of where the space goes, by source and category. Click into a category; the title-bar back arrow takes you back out.
+- **Disk map.** A treemap or sunburst of where the space goes, by source and category. Click into a category; the title-bar back arrow takes you back out. **Hide…** leaves any source or category off the map, so one big one (Games, say) does not crowd out the rest.
 - **Removal previews.** Drawn as a graph (red is what would go), with "remove only this", "with exclusive dependencies" and "also its configuration".
 - **Cleanup.** Orphans, unused Flatpak runtimes and Snap bases, old Snap revisions, the pacman cache, and broken AppImage launchers. A launcher whose folder is missing (an unplugged drive, say) is not called broken, and "Fix all" only touches launchers Wrangler made.
+- **Get more sources.** One page that shows which of Flatpak (with Flathub), Snap, the AUR, AppImage support, Steam (including switching on the `multilib` repository it needs), Lutris and Heroic this machine is missing, and sets them up. **Set up** first lists every step, package and command; the task then runs with its output on screen and says plainly how it ended.
+- **Switching source.** Installing the same app from another source can replace the old copy: the new one goes in first, the old one is removed only if that worked, and the result of both steps is shown on one page.
 - **Browse and search.** One card per app with every way to get it. Explore by category, or search across all sources. Each option shows what an install would add, the download and disk size, and the sandbox situation, computed by the package manager's own resolver.
-- **Updates and history.** One combined view. Pacman is always a full system upgrade (no partial upgrades), with a check of the distribution's news first. History merges `pacman.log`, `flatpak history` and Snap changes. An optional tray icon shows the update count.
+- **Updates and history.** One combined view. Pacman is always a full system upgrade (no partial upgrades), with a check of the distribution's news first. History merges `pacman.log`, `flatpak history` and Snap changes. An installed AUR package with a newer version can be updated from its review screen. An optional tray icon shows the update count and can start at login.
 - **AppImage manager.** Import, put in the application menu, desktop shortcuts, autostart, launch arguments, updates with rollback, and removal with a related-settings review. Choose where your AppImages live, and Wrangler offers to move the existing ones. Two AppImages with the same name each keep their own launchers, icons and settings.
 - **AUR (optional, off by default).** Search, package info, the recipe shown for review (the PKGBUILD, its install scripts and the files it uses from the package's repository, with a diff since you last read it and flagged risky patterns), then the build runs through `paru` or `yay` in an embedded Konsole.
 - **KRunner.** Type an app's name in KRunner and open its install options in Wrangler.
@@ -49,6 +56,8 @@ Wrangler is designed around not surprising you:
 - **Community AppImages are unverified and never run by Wrangler.** The AppImageHub catalogue is opt-in and says so. Reading an AppImage's metadata never executes it.
 - **Downloads are checked before they replace anything.** AppImage updates and catalogue installs must arrive whole, at the size the release states, and match the checksum it publishes where there is one (GitHub's SHA-256 asset digest, or the SHA-1 in a `.zsync` file). Otherwise the installed version is left alone.
 - **Cancel means what it says.** Flatpak, Snap and download jobs stop when cancelled (snapd undoes what it can). A pacman change that is already running as root cannot be stopped safely, so Wrangler says so and reports how it really ended. An AUR build is stopped by closing its terminal.
+- **Game launchers are read-only.** Wrangler reads Steam's, Lutris's and Heroic's own files and never edits them or removes a game; Modify only opens the launcher.
+- **Setup actions are fixed.** The helper can also switch snapd on and uncomment `[multilib]` in `/etc/pacman.conf` (keeping a copy as `pacman.conf.wrangler-bak`). Both do exactly that and take no arguments, and each is shown in the preview before you confirm it.
 - **Dry run.** `--dry-run` makes every removal, install and cleanup only record the commands it would run.
 - **Sandbox.** `--sandbox DIR` keeps everything Wrangler writes (library, launchers, icons, settings, caches) under `DIR`, so you can try it without touching your home folder.
 
@@ -78,7 +87,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
 ```
 
-Optional at run time: `konsole` (AUR builds inside the window), `paru` or `yay`, `flatpak-kcm` (the "Permissions…" button), `firejail`, `appimageupdatetool`, `snapd`. The KRunner plugin is built only if KF6 Runner is found.
+Optional at run time: `konsole` (AUR builds inside the window), `paru` or `yay`, `flatpak-kcm` (the "Permissions…" button), `firejail`, `appimageupdatetool`, `snapd`, and whichever of `steam`, `lutris` and `heroic` you use. The KRunner plugin is built only if KF6 Runner is found.
 
 ### Running without touching your system
 
@@ -93,7 +102,7 @@ Useful options:
 | `--dry-run` | Never change the system; only log what would be run |
 | `--sandbox DIR` | Keep everything Wrangler writes under `DIR` |
 | `--fake` | Use fixture data instead of the real package managers |
-| `--page PAGE` | Start on a page, for example `map`, `category:games`, `detail:krita` |
+| `--page PAGE` | Start on a page, for example `map`, `games`, `runtimes`, `sources`, `category:games`, `detail:krita` |
 | `--search TEXT` | Search the catalogue, print the matches and exit |
 | `--screenshot FILE` | Save a screenshot of the window after loading, then exit |
 | `--window-size WxH` | Open the window at this size, e.g. `1280x800` (handy with `--screenshot`) |
@@ -108,7 +117,7 @@ The KAuth helper and polkit policy are only needed to actually change pacman; a 
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-The suite (37 test programs) uses real libalpm transactions against scratch roots built with `repo-add`, fake snapd and HTTP servers, real squashfs AppImages built on the fly, and a static audit of the QML for missing icons, unnamed controls and untranslatable strings. Nothing in it touches your installed packages.
+The suite (40 test programs) uses real libalpm transactions against scratch roots built with `repo-add`, fake snapd and HTTP servers, real squashfs AppImages built on the fly, and a static audit of the QML for missing icons, unnamed controls and untranslatable strings. Nothing in it touches your installed packages.
 
 ## How it is put together
 
