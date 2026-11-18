@@ -82,7 +82,13 @@ class ItemListModel : public QAbstractListModel
     Q_INVOKABLE int orphanCount() const;
     Q_INVOKABLE qint64 orphanSize() const;
     // Sunburst/treemap data: source > category > item, weighted by installed size.
-    Q_INVOKABLE QVariantMap mapTree(bool appsOnly) const;
+    // `hiddenSources` are source numbers as strings ("5"); `hiddenCategories` are category names, hidden in every
+    // source at once. Both default to nothing hidden.
+    Q_INVOKABLE QVariantMap mapTree(bool appsOnly, const QStringList &hiddenSources = {},
+                                    const QStringList &hiddenCategories = {}) const;
+    // What the map could hide, biggest first: [{kind: "source"|"category", id, name, size, count}], for the same items
+    // mapTree(appsOnly) would draw.
+    Q_INVOKABLE QVariantList mapFilters(bool appsOnly) const;
 
     static QString refKey(const ItemRef &ref);
     ItemRef itemRef(const QString &refKey) const; // invalid ref (empty id) when unknown

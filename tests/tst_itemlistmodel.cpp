@@ -15,6 +15,52 @@ class ItemListModelTest : public QObject
 {
     Q_OBJECT
   private Q_SLOTS:
+    void theMapCanLeaveASourceOrACategoryOut()
+    {
+        FakeBackend backend;
+        ItemListModel model;
+        model.setBackend(&backend);
+        QSignalSpy spy(&model, &ItemListModel::countChanged);
+        model.reload();
+        QVERIFY(spy.wait(1000) || model.count() > 0);
+
+        const double all = model.mapTree(false).value(QStringLiteral("value")).toDouble();
+        QVERIFY(all > 0);
+        const QVariantList filters = model.mapFilters(false);
+        QVariantMap aSource, aCategory;
+        for (const QVariant &v : filters) {
+            const QVariantMap f = v.toMap();
+            (f.value(QStringLiteral("kind")).toString() == QLatin1String("source") ? aSource : aCategory) = f;
+        }
+        QVERIFY(!aSource.isEmpty() && !aCategory.isEmpty());
+
+        // Hiding a source takes exactly its size off the map, and its node is gone.
+        const QVariantMap noSource = model.mapTree(false, {aSource.value(QStringLiteral("id")).toString()});
+        QCOMPARE(noSource.value(QStringLiteral("value")).toDouble(),
+                 all - aSource.value(QStringLiteral("size")).toDouble());
+        for (const QVariant &c : noSource.value(QStringLiteral("children")).toList()) {
+            QVERIFY(c.toMap().value(QStringLiteral("name")) != aSource.value(QStringLiteral("name")));
+        }
+
+        // Hiding a category takes it off in every source at once.
+        const QVariantMap noCategory = model.mapTree(false, {}, {aCategory.value(QStringLiteral("id")).toString()});
+        QCOMPARE(noCategory.value(QStringLiteral("value")).toDouble(),
+                 all - aCategory.value(QStringLiteral("size")).toDouble());
+        for (const QVariant &src : noCategory.value(QStringLiteral("children")).toList()) {
+            for (const QVariant &cat : src.toMap().value(QStringLiteral("children")).toList()) {
+                QVERIFY(cat.toMap().value(QStringLiteral("name")) != aCategory.value(QStringLiteral("name")));
+            }
+        }
+
+        // Biggest first, so the ones that crowd the map are at the top of the list.
+        double prev = 1e30;
+        for (const QVariant &v : filters) {
+            const double size = v.toMap().value(QStringLiteral("size")).toDouble();
+            QVERIFY(size <= prev);
+            prev = size;
+        }
+    }
+
     void emptyWithoutBackend()
     {
         ItemListModel model;

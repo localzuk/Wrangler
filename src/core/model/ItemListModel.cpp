@@ -443,7 +443,8 @@ qint64 ItemListModel::orphanSize() const
     return sum;
 }
 
-QVariantMap ItemListModel::mapTree(bool appsOnly) const
+QVariantMap ItemListModel::mapTree(bool appsOnly, const QStringList &hiddenSources,
+                                   const QStringList &hiddenCategories) const
 {
     // source > category > item
     QMap<int, QMap<QString, QVariantList>> tree;
@@ -452,6 +453,10 @@ QVariantMap ItemListModel::mapTree(bool appsOnly) const
             continue;
         }
         if (i.installedSize <= 0) {
+            continue;
+        }
+        if (hiddenSources.contains(QString::number(int(i.ref.source))) ||
+            hiddenCategories.contains(i.category.isEmpty() ? QStringLiteral("Uncategorised") : i.category)) {
             continue;
         }
         tree[int(i.ref.source)][i.category.isEmpty() ? QStringLiteral("Uncategorised") : i.category].append(
@@ -494,6 +499,46 @@ QVariantMap ItemListModel::mapTree(bool appsOnly) const
 
 namespace Wrangler
 {
+QVariantList ItemListModel::mapFilters(bool appsOnly) const
+{
+    struct Total {
+        double size = 0;
+        int count = 0;
+    };
+    QMap<int, Total> sources;
+    QMap<QString, Total> categories;
+    for (const Item &i : m_items) {
+        if ((appsOnly && !i.explicitlyInstalled) || i.installedSize <= 0) {
+            continue;
+        }
+        Total &s = sources[int(i.ref.source)];
+        s.size += double(i.installedSize);
+        ++s.count;
+        Total &c = categories[i.category.isEmpty() ? QStringLiteral("Uncategorised") : i.category];
+        c.size += double(i.installedSize);
+        ++c.count;
+    }
+    QVariantList out;
+    for (auto it = sources.cbegin(); it != sources.cend(); ++it) {
+        out.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("source")},
+                               {QStringLiteral("id"), QString::number(it.key())},
+                               {QStringLiteral("name"), sourceName(static_cast<Source>(it.key()))},
+                               {QStringLiteral("size"), it->size},
+                               {QStringLiteral("count"), it->count}});
+    }
+    for (auto it = categories.cbegin(); it != categories.cend(); ++it) {
+        out.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("category")},
+                               {QStringLiteral("id"), it.key()},
+                               {QStringLiteral("name"), it.key()},
+                               {QStringLiteral("size"), it->size},
+                               {QStringLiteral("count"), it->count}});
+    }
+    std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("size")).toDouble() > b.toMap().value(QStringLiteral("size")).toDouble();
+    });
+    return out;
+}
+
 QString ItemListModel::flatpakAppId(const QString &refKey) const
 {
     const auto it = m_rowByKey.constFind(refKey);

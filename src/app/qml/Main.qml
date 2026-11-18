@@ -27,6 +27,9 @@ Kirigami.ApplicationWindow {
     height: Kirigami.Units.gridUnit * 35
 
     property string currentPage: "installed"
+    // What the Map is told to leave out, kept here so it survives leaving the page and coming back.
+    property var mapHiddenSources: []
+    property var mapHiddenCategories: []
 
     function show(page: string, component: Component): void {
         if (currentPage === page && pageStack.depth > 0) {
@@ -209,6 +212,9 @@ Kirigami.ApplicationWindow {
         id: mapPage
         MapPage {
             inventory: root.inventory
+            hiddenSources: root.mapHiddenSources
+            hiddenCategories: root.mapHiddenCategories
+            onHiddenChanged: (sources, categories) => { root.mapHiddenSources = sources; root.mapHiddenCategories = categories; }
             onOpenItem: refKey => root.openDetail(refKey, 0)
             onZoomInto: names => root.pushMap(names)
             onZoomOut: root.pageStack.pop()

@@ -26,8 +26,26 @@ Kirigami.Page {
     padding: 0
 
     property bool appsOnly: true
-    function refresh() { map.tree = inventory.mapTree(appsOnly); }
+    // Sources (as numbers in strings) and category names left off the map, so the big ones do not crowd out the rest.
+    property var hiddenSources: []
+    property var hiddenCategories: []
+    readonly property int hiddenCount: hiddenSources.length + hiddenCategories.length
+    signal hiddenChanged(var sources, var categories)
+    property var filters: []
+    function refresh() {
+        map.tree = inventory.mapTree(appsOnly, hiddenSources, hiddenCategories);
+        filters = inventory.mapFilters(appsOnly);
+    }
+    function setHidden(kind, id, hide) {
+        const list = (kind === "source" ? hiddenSources : hiddenCategories).filter(x => x !== id);
+        if (hide) list.push(id);
+        if (kind === "source") hiddenSources = list; else hiddenCategories = list;
+        hiddenChanged(hiddenSources, hiddenCategories);
+    }
+    function isHidden(kind, id) { return (kind === "source" ? hiddenSources : hiddenCategories).indexOf(id) >= 0; }
     onAppsOnlyChanged: refresh()
+    onHiddenSourcesChanged: refresh()
+    onHiddenCategoriesChanged: refresh()
     Component.onCompleted: { map.mode = startMode; refresh(); map.focusNames = startFocus; }
     Connections {
         target: page.inventory
@@ -50,6 +68,47 @@ Kirigami.Page {
             model: [i18n("Apps"), i18n("Everything")]
             currentIndex: page.appsOnly ? 0 : 1
             onActivated: index => page.appsOnly = index === 0
+        }
+        QQC2.Button {
+            icon.name: "view-visible"
+            text: page.hiddenCount > 0 ? i18n("Hide… (%1 hidden)", page.hiddenCount) : i18n("Hide…")
+            highlighted: page.hiddenCount > 0
+            onClicked: hideMenu.popup()
+            QQC2.ToolTip.text: i18n("Leave a source or category off the map, so a big one does not crowd out the rest")
+            QQC2.ToolTip.visible: hovered
+            QQC2.Menu {
+                id: hideMenu
+                QQC2.MenuItem {
+                    text: i18n("Show everything again")
+                    enabled: page.hiddenCount > 0
+                    icon.name: "edit-clear"
+                    onTriggered: { page.hiddenSources = []; page.hiddenCategories = []; page.hiddenChanged([], []); }
+                }
+                QQC2.MenuSeparator {}
+                QQC2.MenuItem { text: i18n("Sources"); enabled: false; font.bold: true }
+                Repeater {
+                    model: page.filters.filter(f => f.kind === "source")
+                    delegate: QQC2.MenuItem {
+                        required property var modelData
+                        checkable: true
+                        checked: page.isHidden("source", modelData.id)
+                        text: i18n("%1 · %2", modelData.name, Qt.locale().formattedDataSize(modelData.size))
+                        onToggled: page.setHidden("source", modelData.id, checked)
+                    }
+                }
+                QQC2.MenuSeparator {}
+                QQC2.MenuItem { text: i18n("Categories"); enabled: false; font.bold: true }
+                Repeater {
+                    model: page.filters.filter(f => f.kind === "category")
+                    delegate: QQC2.MenuItem {
+                        required property var modelData
+                        checkable: true
+                        checked: page.isHidden("category", modelData.id)
+                        text: i18n("%1 · %2", modelData.name, Qt.locale().formattedDataSize(modelData.size))
+                        onToggled: page.setHidden("category", modelData.id, checked)
+                    }
+                }
+            }
         }
         QQC2.Label {
             Layout.fillWidth: true
