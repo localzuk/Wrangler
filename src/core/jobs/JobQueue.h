@@ -53,6 +53,8 @@ class JobQueue : public QAbstractListModel
 
     Q_INVOKABLE void cancel(int id);
     Q_INVOKABLE void clearFinished();
+    // One job as a map (same keys as the model's roles), for the progress page; empty when the id is unknown.
+    Q_INVOKABLE QVariantMap job(int id) const;
     int activeCount() const { return m_active; }
     State stateOf(int id) const;
     QStringList logOf(int id) const;
@@ -63,6 +65,7 @@ class JobQueue : public QAbstractListModel
 
   Q_SIGNALS:
     void activeCountChanged();
+    void jobChanged(int id);
     // Emitted after the job has been recorded; the app uses it to reload the inventory.
     void jobFinished(int id, bool success, const QString &title, const QString &summary);
 

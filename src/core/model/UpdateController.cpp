@@ -256,6 +256,7 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
 {
     const Executors ex = m_exec;
     int queued = 0;
+    m_lastJobId = 0;
     if (native && !m_nativeNames.isEmpty()) {
         const QStringList expected = m_nativeNames;
         const bool reboot = m_rebootAdvised;
@@ -263,6 +264,7 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
             m_queue->enqueue(tr("Update the system (%n package(s))", nullptr, int(expected.size())), Source::Native,
                              [ex, expected] { return ex.upgradeSystem(expected); }, {QStringLiteral("pacman -Syu")});
         ++queued;
+        m_lastJobId = id;
         if (reboot) {
             auto conn = std::make_shared<QMetaObject::Connection>();
             *conn = connect(m_queue, &JobQueue::jobFinished, this,
@@ -284,7 +286,7 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
         }
     }
     if (!refs.isEmpty()) {
-        m_queue->enqueue(
+        m_lastJobId = m_queue->enqueue(
             tr("Update %n Flatpak item(s)", nullptr, int(refs.size())), Source::Flatpak,
             [ex, refs] { return ex.updateFlatpaks(refs); }, FlatpakOps::updateCommandLines(refs));
         ++queued;
@@ -297,7 +299,7 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
         }
     }
     if (!names.isEmpty()) {
-        m_queue->enqueue(
+        m_lastJobId = m_queue->enqueue(
             tr("Refresh %n snap(s)", nullptr, int(names.size())), Source::Snap,
             [ex, names] { return ex.refreshSnaps(names); }, SnapOps::refreshCommandLines(names));
         ++queued;

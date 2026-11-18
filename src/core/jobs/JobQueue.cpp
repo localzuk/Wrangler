@@ -160,6 +160,22 @@ int JobQueue::enqueue(const QString &title, Source source, std::function<Job *()
 void JobQueue::changed(int row, const QList<int> &roles)
 {
     Q_EMIT dataChanged(index(row), index(row), roles);
+    Q_EMIT jobChanged(m_records.at(row).id);
+}
+
+QVariantMap JobQueue::job(int id) const
+{
+    const int row = rowOf(id);
+    if (row < 0) {
+        return {};
+    }
+    const QModelIndex idx = index(row);
+    QVariantMap m;
+    const QHash<int, QByteArray> names = roleNames();
+    for (auto it = names.cbegin(); it != names.cend(); ++it) {
+        m.insert(QString::fromLatin1(it.value()), data(idx, it.key()));
+    }
+    return m;
 }
 
 void JobQueue::pump()

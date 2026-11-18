@@ -60,6 +60,7 @@ Kirigami.Dialog {
                     ? dialog.removal.remove(dialog.targets, dialog.withDeps, dialog.alsoConfig)
                     : dialog.removal.cleanSection(dialog.sectionId, dialog.selectedKeys);
                 dialog.close();
+                applicationWindow().showJob(n);
             }
         },
         Kirigami.Action {

@@ -294,6 +294,11 @@ Kirigami.Page {
                        page.fpKeys.length > 0 ? i18np(", %1 Flatpak item", ", %1 Flatpak items", page.fpKeys.length) : "",
                        page.snKeys.length > 0 ? i18np(", %1 snap", ", %1 snaps", page.snKeys.length) : "")
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
-        onAccepted: page.updates.updateAll(page.nativeCount, page.fpKeys, page.snKeys)
+        onAccepted: {
+            // One task: follow it. Several (system, Flatpak, snaps) run side by side, so Activity shows them all.
+            const queued = page.updates.updateAll(page.nativeCount, page.fpKeys, page.snKeys);
+            if (queued === 1) applicationWindow().showJob(page.updates.lastJobId());
+            else if (queued > 1) applicationWindow().showActivity();
+        }
     }
 }

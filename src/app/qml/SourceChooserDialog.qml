@@ -205,7 +205,7 @@ Kirigami.Dialog {
                                     : (dialog.installedMember
                                        ? dialog.installer.switchSource(col.modelData.key, dialog.installedMember.installedKey, col.accepted)
                                        : dialog.installer.install(col.modelData.key, col.accepted, true));
-                                if (id > 0) dialog.close();
+                                if (id > 0) { dialog.close(); applicationWindow().showJob(id); }
                             }
                         }
                         QQC2.Label {

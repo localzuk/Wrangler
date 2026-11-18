@@ -48,6 +48,21 @@ Kirigami.ApplicationWindow {
         pageStack.push(detailPage, {refKey: refKey, initialTab: tab ?? 0, autoRemove: autoRemove ?? false});
     }
 
+    // Follow a task that was just started. This replaces the page it was started from, which the task may remove
+    // (an app's own page, once the app is gone), so nobody is left looking at something that no longer exists.
+    function showJob(id: int): void {
+        if (id <= 0) {
+            return;
+        }
+        currentPage = "job";
+        pageStack.clear();
+        pageStack.push(jobPage, {jobId: id});
+    }
+
+    function showActivity(): void {
+        show("activity", activityPage);
+    }
+
     function pushMap(names): void {
         const cur = pageStack.currentItem;
         pageStack.push(mapPage, {startFocus: names, startMode: cur.currentMode ?? 0, appsOnly: cur.appsOnly ?? true});
@@ -225,6 +240,14 @@ Kirigami.ApplicationWindow {
         CleanupPage {
             inventory: root.inventory
             removal: root.removal
+        }
+    }
+    Component {
+        id: jobPage
+        JobPage {
+            jobs: root.jobs
+            onDone: root.show("installed", installedPage)
+            onOpenActivity: root.show("activity", activityPage)
         }
     }
     Component {

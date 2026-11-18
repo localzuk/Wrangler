@@ -54,6 +54,8 @@ class UpdateController : public QObject
     // Downloads fresh pacman databases, then checks again.
     Q_INVOKABLE int refreshDatabases();
     // Queues the updates. `flatpakKeys` / `snapNames` are the selected rows of the last summary. Returns how many jobs.
+    // The job id of the most recent task updateAll queued (0 if none), so the window can follow it.
+    Q_INVOKABLE int lastJobId() const { return m_lastJobId; }
     Q_INVOKABLE int updateAll(bool native, const QStringList &flatpakKeys, const QStringList &snapNames);
     Q_INVOKABLE void checkNews();
 
@@ -65,6 +67,7 @@ class UpdateController : public QObject
     void checked(int updateCount);
 
   private:
+    int m_lastJobId = 0;
     struct Result {
         QVariantMap summary;
         QStringList nativeNames;
