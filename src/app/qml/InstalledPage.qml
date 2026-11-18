@@ -41,9 +41,12 @@ Kirigami.Page {
             }
             QQC2.ComboBox {
                 Accessible.name: i18n("Which items to list")
-                model: [i18n("Apps"), i18n("Everything")]
-                currentIndex: page.filtered.appsOnly ? 0 : 1
-                onActivated: index => page.filtered.appsOnly = index === 0
+                model: [i18n("Apps"), i18n("Runtimes and tools"), i18n("Everything")]
+                currentIndex: page.filtered.runtimesOnly ? 1 : (page.filtered.appsOnly ? 0 : 2)
+                onActivated: index => {
+                    page.filtered.runtimesOnly = index === 1;
+                    page.filtered.appsOnly = index === 0;
+                }
             }
             QQC2.ComboBox {
                 Accessible.name: i18n("Sort order")
@@ -69,7 +72,7 @@ Kirigami.Page {
                 model: page.stats
                 delegate: Kirigami.Chip {
                     required property var modelData
-                    text: modelData.sourceName + "  " + modelData.count
+                    text: modelData.sourceName + "  " + (page.filtered.sourceCounts[modelData.source] ?? 0)
                     checkable: true
                     closable: false
                     checked: (page.filtered.sourceMask & (1 << modelData.source)) !== 0

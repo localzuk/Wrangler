@@ -89,6 +89,15 @@ void InventoryFilterModel::setOrphansOnly(bool v)
     }
 }
 
+void InventoryFilterModel::setRuntimesOnly(bool v)
+{
+    if (m_runtimesOnly != v) {
+        m_runtimesOnly = v;
+        Q_EMIT runtimesOnlyChanged();
+        refilter();
+    }
+}
+
 void InventoryFilterModel::setDuplicatesOnly(bool v)
 {
     if (m_duplicatesOnly != v) {
@@ -100,21 +109,52 @@ void InventoryFilterModel::setDuplicatesOnly(bool v)
 
 bool InventoryFilterModel::acceptsExceptCategory(int row) const
 {
+    return accepts(row, true);
+}
+
+QVariantMap InventoryFilterModel::sourceCounts() const
+{
+    QVariantMap out;
+    if (!sourceModel()) {
+        return out;
+    }
+    QHash<int, int> counts;
+    for (int row = 0; row < sourceModel()->rowCount(); ++row) {
+        if (!accepts(row, false)) {
+            continue;
+        }
+        if (!m_category.isEmpty() &&
+            sourceModel()->data(sourceModel()->index(row, 0), ItemListModel::CategoryRole).toString() != m_category) {
+            continue;
+        }
+        ++counts[sourceModel()->data(sourceModel()->index(row, 0), ItemListModel::SourceRole).toInt()];
+    }
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+        out.insert(QString::number(it.key()), it.value());
+    }
+    return out;
+}
+
+bool InventoryFilterModel::accepts(int row, bool checkSource) const
+{
     const QAbstractItemModel *m = sourceModel();
     const QModelIndex idx = m->index(row, 0);
     if (m_duplicatesOnly && !m->data(idx, ItemListModel::DuplicateRole).toBool()) {
+        return false;
+    }
+    if (m_runtimesOnly && m->data(idx, ItemListModel::KindRole).toInt() != int(Kind::Runtime)) {
         return false;
     }
     if (m_orphansOnly) {
         if (!m->data(idx, ItemListModel::OrphanRole).toBool()) {
             return false;
         }
-    } else if (m_duplicatesOnly) {
-        // the duplicates view shows every copy, whether or not the user chose it
+    } else if (m_duplicatesOnly || m_runtimesOnly) {
+        // these views show every match, whether or not the user chose it
     } else if (m_appsOnly && !m->data(idx, ItemListModel::ExplicitRole).toBool()) {
         return false;
     }
-    if (!(m_sourceMask & (1 << m->data(idx, ItemListModel::SourceRole).toInt()))) {
+    if (checkSource && !(m_sourceMask & (1 << m->data(idx, ItemListModel::SourceRole).toInt()))) {
         return false;
     }
     if (!m_search.isEmpty()) {
