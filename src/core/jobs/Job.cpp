@@ -73,6 +73,57 @@ void FunctionJob::start()
     });
 }
 
+SequenceJob::SequenceJob(const QList<Step> &steps, QObject *parent) : Job(parent), m_steps(steps) {}
+
+void SequenceJob::start()
+{
+    next();
+}
+
+void SequenceJob::cancel()
+{
+    Job::cancel();
+    if (m_current) {
+        m_current->cancel();
+    }
+}
+
+void SequenceJob::next()
+{
+    ++m_index;
+    if (m_index >= m_steps.size()) {
+        finish({true, tr("All %n step(s) finished", nullptr, int(m_steps.size()))});
+        return;
+    }
+    if (cancelRequested()) {
+        finish({false, tr("Cancelled before step %1 of %2").arg(m_index + 1).arg(m_steps.size())});
+        return;
+    }
+    const Step &s = m_steps.at(m_index);
+    log(tr("── Step %1 of %2: %3 ──").arg(m_index + 1).arg(m_steps.size()).arg(s.title));
+    m_current = s.make();
+    m_current->setParent(this);
+    const int index = m_index;
+    connect(m_current, &Job::logLine, this, [this](const QString &line) { log(line); });
+    connect(m_current, &Job::progress, this,
+            [this, index](int p) { reportProgress((index * 100 + p) / int(m_steps.size())); });
+    connect(m_current, &Job::finished, this, [this, index](bool ok) {
+        const QString summary = m_current->summary();
+        m_current->deleteLater();
+        m_current = nullptr;
+        if (!ok) {
+            log(tr("Step %1 did not finish: %2").arg(index + 1).arg(summary));
+            finish({false, tr("Step %1 of %2 failed: %3").arg(index + 1).arg(m_steps.size()).arg(summary)});
+            return;
+        }
+        if (!summary.isEmpty()) {
+            log(summary);
+        }
+        next();
+    });
+    m_current->start();
+}
+
 DryRunJob::DryRunJob(const QStringList &commands, QObject *parent) : Job(parent), m_commands(commands) {}
 
 void DryRunJob::start()

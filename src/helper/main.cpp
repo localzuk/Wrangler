@@ -6,7 +6,10 @@
 #include <KAuth/ActionReply>
 #include <KAuth/HelperSupport>
 
+#include <QFile>
+#include <QFileInfo>
 #include <QObject>
+#include <QProcess>
 #include <QVariantMap>
 
 using namespace KAuth;
@@ -48,6 +51,43 @@ class AlpmHelper : public QObject
     ActionReply cleancache(const QVariantMap &args)
     {
         return reply(Wrangler::Alpm::removeCacheFiles(context(), args.value(QStringLiteral("files")).toStringList()));
+    }
+
+    // Switches snapd on after the snapd package is installed. Fixed commands, no arguments from the caller.
+    ActionReply setupsnapd(const QVariantMap &)
+    {
+        auto run = [](const QString &program, const QStringList &args, QString *output) {
+            QProcess p;
+            p.setProcessChannelMode(QProcess::MergedChannels);
+            p.start(program, args);
+            const bool ok = p.waitForStarted(5000) && p.waitForFinished(120000) &&
+                            p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+            *output = QString::fromUtf8(p.readAll()).trimmed();
+            return ok;
+        };
+        QString out;
+        HelperSupport::progressStep(
+            QVariantMap{{QStringLiteral("log"), QStringLiteral("systemctl enable --now snapd.socket")}});
+        if (!run(QStringLiteral("systemctl"),
+                 {QStringLiteral("enable"), QStringLiteral("--now"), QStringLiteral("snapd.socket")}, &out)) {
+            ActionReply r = ActionReply::HelperErrorReply();
+            r.setErrorDescription(out.isEmpty() ? QStringLiteral("systemctl could not enable snapd.socket") : out);
+            return r;
+        }
+        if (!out.isEmpty()) {
+            HelperSupport::progressStep(QVariantMap{{QStringLiteral("log"), out}});
+        }
+        // Classic snaps expect /snap; Arch keeps the snap directory under /var/lib/snapd.
+        if (!QFileInfo::exists(QStringLiteral("/snap")) && !QFileInfo(QStringLiteral("/snap")).isSymLink()) {
+            HelperSupport::progressStep(
+                QVariantMap{{QStringLiteral("log"), QStringLiteral("ln -s /var/lib/snapd/snap /snap")}});
+            if (!QFile::link(QStringLiteral("/var/lib/snapd/snap"), QStringLiteral("/snap"))) {
+                ActionReply r = ActionReply::HelperErrorReply();
+                r.setErrorDescription(QStringLiteral("Could not create the /snap link"));
+                return r;
+            }
+        }
+        return ActionReply::SuccessReply();
     }
 
   private:

@@ -74,6 +74,28 @@ class FunctionJob : public Job
     QFuture<void> m_future;
 };
 
+// Runs several jobs one after another as a single task: each step's output goes to this job's log under a heading,
+// progress is shown per step, and the first failure stops the rest. Steps are made when their turn comes.
+class SequenceJob : public Job
+{
+    Q_OBJECT
+  public:
+    struct Step {
+        QString title;
+        std::function<Job *()> make;
+    };
+    explicit SequenceJob(const QList<Step> &steps, QObject *parent = nullptr);
+    void start() override;
+    void cancel() override;
+
+  private:
+    void next();
+
+    QList<Step> m_steps;
+    int m_index = -1;
+    Job *m_current = nullptr;
+};
+
 // Finishes immediately after logging what it would have done: the dry-run mode for every executor.
 class DryRunJob : public Job
 {

@@ -18,6 +18,7 @@ Kirigami.ApplicationWindow {
     required property QtObject updates
     required property QtObject history
     required property QtObject jobs
+    required property QtObject sourceSetup
     property string openAppImage: ""
 
     title: i18n("Wrangler")
@@ -113,6 +114,7 @@ Kirigami.ApplicationWindow {
             if (c) pageStack.currentItem.openCategory(c.key, c.name);
         }
         else if (kind === "settings") show("settings", settingsPage);
+        else if (kind === "sources") show("sources", sourcesPage);
         else if (kind === "activity") show("activity", activityPage);
         else if (kind === "detail" || kind === "deps" || kind === "why" || kind === "remove") {
             const key = inventory.findKeyByName(name ?? "");
@@ -126,7 +128,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         if (startup !== "" && inventory.count > 0) Qt.callLater(applyStartup);
         if (openAppImage !== "") importPrompt.open();
-        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
+        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
     }
 
     // The service menu / MIME handler starts us with `--appimage <file>`.
@@ -218,6 +220,15 @@ Kirigami.ApplicationWindow {
             inventory: root.inventory
             removal: root.removal
             onOpenSettings: root.show("settings", settingsPage)
+        }
+    }
+    Component {
+        id: sourcesPage
+        SourcesPage {
+            setup: root.sourceSetup
+            jobs: root.jobs
+            onFindSnapdInAur: root.openChooser("snapd")
+            onSetupStarted: id => root.showJob(id)
         }
     }
     Component {
@@ -330,6 +341,12 @@ Kirigami.ApplicationWindow {
                 icon.name: "edit-clear-all"
                 checked: root.currentPage === "cleanup"
                 onTriggered: root.show("cleanup", cleanupPage)
+            },
+            Kirigami.Action {
+                text: i18n("Get more sources")
+                icon.name: "list-add"
+                checked: root.currentPage === "sources"
+                onTriggered: root.show("sources", sourcesPage)
             },
             Kirigami.Action {
                 text: i18n("Settings")

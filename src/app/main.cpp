@@ -20,6 +20,7 @@
 #include "model/ItemListModel.h"
 #include "model/Preferences.h"
 #include "model/RemovalController.h"
+#include "model/SourceSetup.h"
 #include "model/UpdateController.h"
 
 #include <KAboutData>
@@ -283,6 +284,15 @@ int main(int argc, char *argv[])
     QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &installer,
                      [&installer] { installer.search(installer.query()); });
 
+    // "Get more sources": what this machine is ready for, and switching Flatpak, Snap, AUR and AppImage support on.
+    Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs, Wrangler::SourceSetup::Probe::system());
+    QObject::connect(&sourceSetup, &Wrangler::SourceSetup::setupFinished, &installer,
+                     [&installer](const QString &, bool ok) {
+                         if (ok) {
+                             installer.rebuildIndex(); // a new Flathub or snap store has apps to list
+                         }
+                     });
+
     // Updates and history: one combined preview, and one timeline merged from pacman.log, Flatpak and snapd.
     Wrangler::HistoryModel history;
     Wrangler::UpdateController updates(&jobs, removal.executors(), &prefs, &history);
@@ -313,6 +323,7 @@ int main(int argc, char *argv[])
                                  {u"updates"_s, QVariant::fromValue(&updates)},
                                  {u"history"_s, QVariant::fromValue(&history)},
                                  {u"jobs"_s, QVariant::fromValue(&jobs)},
+                                 {u"sourceSetup"_s, QVariant::fromValue(&sourceSetup)},
                                  {u"openAppImage"_s, parser.value(appImageOpt)}});
     engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty()) {

@@ -40,3 +40,9 @@ Name=Update the system
 Description=Wrangler needs permission to update all installed packages
 Policy=auth_admin
 Persistence=session
+
+[net.tonyayre.wrangler.alpm.setupsnapd]
+Name=Switch on Snap support
+Description=Wrangler needs permission to start the snapd service and link /snap
+Policy=auth_admin
+Persistence=session

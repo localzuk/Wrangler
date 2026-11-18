@@ -41,6 +41,7 @@ add_library(wrangler-core STATIC
     model/HistoryModel.h model/HistoryModel.cpp
     model/UpdateController.h model/UpdateController.cpp
     model/InstallController.h model/InstallController.cpp
+    model/SourceSetup.h model/SourceSetup.cpp
     model/PlanGraphModel.h model/PlanGraphModel.cpp
     model/DependencyGraphModel.h model/DependencyGraphModel.cpp
     graph/MapLayout.h graph/MapLayout.cpp

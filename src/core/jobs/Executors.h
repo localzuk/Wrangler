@@ -43,6 +43,11 @@ class Executors
     Job *cleanPacmanCache(const QStringList &files) const;
     Job *removeFlatpaks(const QList<FlatpakRefId> &refs) const;
     Job *removeSnaps(const QList<SnapRemoval> &snaps) const;
+    // Source setup: switch snapd on (socket and /snap link, as root through the helper), and add Flathub to Flatpak.
+    Job *setupSnapd() const;
+    Job *addFlathubRemote() const;
+    static QStringList snapdSetupCommands();
+    static QString flathubRemoteCommand();
 
     // The equivalent command lines, for previews and the activity log.
     static QStringList commandsForPackages(const QStringList &names, bool nosave);

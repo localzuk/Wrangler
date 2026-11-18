@@ -6,6 +6,8 @@
 #include "backends/snap/SnapOps.h"
 #include "jobs/KAuthJob.h"
 
+#include <QProcess>
+
 namespace Wrangler
 {
 namespace
@@ -109,6 +111,59 @@ Job *Executors::installSnap(const QString &name, const QString &channel, bool cl
     }
     return new FunctionJob(
         [=, socket = m_snapSocket](Job &job) { return SnapOps::install(socket, name, channel, classic, job); });
+}
+
+QStringList Executors::snapdSetupCommands()
+{
+    return {QStringLiteral("systemctl enable --now snapd.socket"),
+            QStringLiteral("ln -s /var/lib/snapd/snap /snap   (if /snap does not exist)")};
+}
+
+QString Executors::flathubRemoteCommand()
+{
+    return QStringLiteral("flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo");
+}
+
+Job *Executors::setupSnapd() const
+{
+    if (m_mode != Real) {
+        return new DryRunJob(snapdSetupCommands());
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.setupsnapd"), {});
+}
+
+Job *Executors::addFlathubRemote() const
+{
+    if (m_mode != Real) {
+        return new DryRunJob({flathubRemoteCommand()});
+    }
+    return new FunctionJob([](Job &job) {
+        // Flatpak asks polkit itself for permission to change the system-wide remotes.
+        QProcess p;
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        job.setCancelHandler([&p] { p.kill(); });
+        p.start(QStringLiteral("flatpak"),
+                {QStringLiteral("remote-add"), QStringLiteral("--if-not-exists"), QStringLiteral("flathub"),
+                 QStringLiteral("https://dl.flathub.org/repo/flathub.flatpakrepo")});
+        if (!p.waitForStarted(5000)) {
+            job.setCancelHandler({});
+            return JobOutcome{false, QObject::tr("Could not run flatpak")};
+        }
+        while (!p.waitForFinished(300)) {
+            const QString out = QString::fromUtf8(p.readAll()).trimmed();
+            if (!out.isEmpty()) {
+                job.log(out);
+            }
+        }
+        const QString out = QString::fromUtf8(p.readAll()).trimmed();
+        if (!out.isEmpty()) {
+            job.log(out);
+        }
+        job.setCancelHandler({});
+        return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0
+                   ? JobOutcome{true, QObject::tr("Flathub added")}
+                   : JobOutcome{false, QObject::tr("flatpak could not add Flathub (exit code %1)").arg(p.exitCode())};
+    });
 }
 
 Job *Executors::removePackages(const QStringList &names, bool nosave) const

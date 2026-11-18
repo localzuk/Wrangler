@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "helper/AlpmOps.h"
+#include "jobs/Executors.h"
+#include "jobs/JobQueue.h"
+#include "model/Preferences.h"
+
+#include <QHash>
+#include <QObject>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include <functional>
+
+namespace Wrangler
+{
+// "Get more sources": finds out which of Flatpak, Snap, the AUR and AppImage this machine is ready for, says exactly
+// what switching one on would do, and does it as one task whose output the window follows.
+class SourceSetup : public QObject
+{
+    Q_OBJECT
+  public:
+    // Everything the controller asks the machine, so tests can answer for it.
+    struct Probe {
+        std::function<bool(const QString &)> hasExecutable;
+        std::function<bool(const QString &)> pathExists;
+        std::function<bool()> flathubConfigured;
+        std::function<bool(const QString &)> packageInstalled;
+        std::function<bool(const QString &)> inRepo;         // a package the configured repositories offer
+        std::function<Alpm::Plan(const QStringList &)> plan; // what installing these would do (with a system upgrade)
+        std::function<QString()> aurHelper;
+        static Probe system();
+    };
+
+    SourceSetup(JobQueue *queue, const Executors &exec, Preferences *prefs, Probe probe, QObject *parent = nullptr);
+
+    // [{id, name, icon, summary, state, stateText, detail, canEnable, action}] for every source.
+    //   state: ready | available | needsAur | needsAurSetup | manual
+    Q_INVOKABLE QVariantList sources() const;
+    // What switching `id` on would do: {ok, error, title, steps:[{title, detail, commands}], packages, downloadBytes,
+    // upgradeCount, systemUpgrade, notes, needsHelper}.
+    Q_INVOKABLE QVariantMap preview(const QString &id) const;
+    // Queues the setup as one task; returns its job id (0 when there is nothing to do or it cannot be done).
+    Q_INVOKABLE int enable(const QString &id);
+
+  Q_SIGNALS:
+    void sourcesChanged();
+    void setupFinished(const QString &id, bool success);
+    void notice(const QString &message);
+
+  private:
+    struct StepSpec {
+        enum Kind { Packages, FlathubRemote, SnapdService } kind = Packages;
+        QString title;
+        QString detail;
+        QStringList commands;
+        QStringList targets;  // Packages
+        QStringList expected; // Packages: the plan the user saw
+    };
+    struct Setup {
+        QString id;
+        QString name;
+        QString state = QStringLiteral("available");
+        QString error;
+        QList<StepSpec> steps;
+        QStringList packages;
+        qint64 downloadBytes = 0;
+        int upgradeCount = 0;
+        bool systemUpgrade = false;
+        QStringList notes;
+    };
+    Setup build(const QString &id, bool withPlan) const;
+    static QString nameOf(const QString &id);
+
+    JobQueue *m_queue;
+    Executors m_exec;
+    Preferences *m_prefs;
+    Probe m_probe;
+    QHash<int, QString> m_pending; // job id -> source id
+};
+} // namespace Wrangler

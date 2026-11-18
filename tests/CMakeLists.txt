@@ -48,6 +48,7 @@ target_link_libraries(tst_install PRIVATE wrangler-core PkgConfig::ALPM Qt6::Tes
 add_test(NAME tst_install COMMAND tst_install)
 wrangler_add_test(tst_history)
 wrangler_add_test(tst_news)
+wrangler_add_test(tst_sourcesetup)
 
 add_executable(tst_updates tst_updates.cpp)
 target_link_libraries(tst_updates PRIVATE wrangler-core PkgConfig::ALPM Qt6::Test)

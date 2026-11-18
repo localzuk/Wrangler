@@ -24,6 +24,7 @@ qt_add_qml_module(wrangler
         qml/CleanupPage.qml
         qml/ActivityPage.qml
         qml/JobPage.qml
+        qml/SourcesPage.qml
         qml/RemovalDialog.qml
         qml/BrowsePage.qml
         qml/SourceChooserDialog.qml
