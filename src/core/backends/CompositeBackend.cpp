@@ -80,10 +80,11 @@ QFuture<Inventory> CompositeBackend::loadInstalled()
                         }
                     }
                     it.duplicate = true;
-                    it.duplicateNote = QCoreApplication::translate(
-                                           "CompositeBackend",
-                                           "Also installed from %1. To clear this, keep the copy you prefer and remove the others.")
-                                           .arg(others.join(QStringLiteral(", ")));
+                    it.duplicateNote =
+                        QCoreApplication::translate(
+                            "CompositeBackend",
+                            "Also installed from %1. To clear this, keep the copy you prefer and remove the others.")
+                            .arg(others.join(QStringLiteral(", ")));
                 }
             }
             return all;
