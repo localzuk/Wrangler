@@ -121,9 +121,13 @@ Kirigami.Page {
                     const c = page.categoryList.find(x => x.key === page.activeCategory);
                     return c ? c.count : 0;
                 }
-                // Lists are capped (A to Z); say so, and point at the filter, rather than implying that is everything.
-                text: page.installer.query === "" && total > page.installer.results.length
-                    ? i18n("Showing the first %1 of %2. Type above to narrow it down.", page.installer.results.length, total)
+                // The list is paged (A to Z): say which part is on screen, so nothing is silently out of reach.
+                readonly property int from: page.installer.page * page.installer.pageSize + 1
+                readonly property int to: page.installer.page * page.installer.pageSize + page.installer.results.length
+                text: page.installer.categoryTotal > page.installer.results.length
+                    ? (page.activeCategory === "other"
+                        ? i18n("Packages %1 to %2 of %3", from, to, page.installer.categoryTotal)
+                        : i18n("Apps %1 to %2 of %3", from, to, page.installer.categoryTotal))
                     : (page.activeCategory === "other" ? i18np("%1 package", "%1 packages", page.installer.results.length)
                                                        : i18np("%1 app", "%1 apps", page.installer.results.length))
             }
@@ -144,10 +148,66 @@ Kirigami.Page {
         Kirigami.Separator { Layout.fillWidth: true }
     }
 
+    // Page controls under the list: the people who scroll to the end of a long category find the way on right there.
+    footer: ColumnLayout {
+        spacing: 0
+        visible: page.activeCategory !== "" && page.installer.categoryTotal > 0
+        Kirigami.Separator { Layout.fillWidth: true }
+        RowLayout {
+            Layout.margins: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
+            QQC2.Label { text: i18n("Per page"); opacity: 0.7 }
+            QQC2.ComboBox {
+                id: sizeBox
+                Accessible.name: i18n("Apps per page")
+                model: [50, 100, 250]
+                currentIndex: Math.max(0, model.indexOf(page.installer.pageSize))
+                onActivated: index => page.installer.setPageSize(model[index])
+            }
+            Item { Layout.fillWidth: true }
+            QQC2.ToolButton {
+                icon.name: "go-first"
+                Accessible.name: i18n("First page")
+                enabled: page.installer.page > 0
+                onClicked: page.installer.goToPage(0)
+            }
+            QQC2.ToolButton {
+                icon.name: "go-previous"
+                Accessible.name: i18n("Previous page")
+                enabled: page.installer.page > 0
+                onClicked: page.installer.goToPage(page.installer.page - 1)
+            }
+            QQC2.Label {
+                text: i18n("Page %1 of %2", page.installer.page + 1, Math.max(1, page.installer.pageCount))
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+                horizontalAlignment: Text.AlignHCenter
+            }
+            QQC2.ToolButton {
+                icon.name: "go-next"
+                Accessible.name: i18n("Next page")
+                enabled: page.installer.page + 1 < page.installer.pageCount
+                onClicked: page.installer.goToPage(page.installer.page + 1)
+            }
+            QQC2.ToolButton {
+                icon.name: "go-last"
+                Accessible.name: i18n("Last page")
+                enabled: page.installer.page + 1 < page.installer.pageCount
+                onClicked: page.installer.goToPage(page.installer.pageCount - 1)
+            }
+        }
+    }
+
     QQC2.ScrollView {
+        id: resultsScroll
         anchors.fill: parent
         contentWidth: availableWidth
         padding: Kirigami.Units.largeSpacing
+
+        // A new page starts at the top.
+        Connections {
+            target: page.installer
+            function onResultsChanged() { Qt.callLater(() => { if (resultsScroll.contentItem) resultsScroll.contentItem.contentY = 0; }); }
+        }
 
         ColumnLayout {
             // The scroll view's own padding does not reach this content, so the margins are made here: the same space

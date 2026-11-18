@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.24)
-project(Wrangler VERSION 0.3.5 LANGUAGES CXX)
+project(Wrangler VERSION 0.4.0 LANGUAGES CXX)
 
 set(QT_MIN_VERSION 6.6)
 set(KF_MIN_VERSION 6.0)

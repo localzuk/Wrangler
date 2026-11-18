@@ -107,7 +107,8 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
     connect(m_catalog, &CatalogService::searchFinished, this,
             [this](const QString &text, const QList<CatalogApp> &apps) { applySearch(text, apps); });
     connect(m_catalog, &CatalogService::categoryFinished, this,
-            [this](const QString &key, const QString &filter, const QList<CatalogApp> &apps) {
+            [this](const QString &key, const QString &filter, const QList<CatalogApp> &apps, int total) {
+                m_categoryTotal = total;
                 applyCategory(key, filter, apps);
             });
     connect(m_catalog, &CatalogService::rebuilt, this, [this](bool ok, const QString &msg) {
@@ -261,14 +262,43 @@ QVariantList InstallController::categories() const
 
 void InstallController::browseCategory(const QString &key, const QString &filter)
 {
+    requestPage(key, filter, 0);
+}
+
+void InstallController::requestPage(const QString &key, const QString &filter, int page)
+{
+    m_catKey = key;
+    m_catFilter = filter;
+    m_page = qMax(0, page);
     m_searching = true;
     Q_EMIT searchingChanged();
-    m_catalog->browseCategory(key, filter);
+    m_catalog->browseCategory(key, filter, m_page * pageSize(), pageSize());
+}
+
+void InstallController::goToPage(int page)
+{
+    if (m_catKey.isEmpty()) {
+        return;
+    }
+    const int last = qMax(0, pageCount() - 1);
+    requestPage(m_catKey, m_catFilter, qBound(0, page, last));
+}
+
+void InstallController::setPageSize(int size)
+{
+    const int before = pageSize();
+    m_prefs->setBrowsePageSize(size);
+    if (!m_catKey.isEmpty() && pageSize() != before) {
+        requestPage(m_catKey, m_catFilter, (m_page * before) / pageSize()); // the first app on screen stays on screen
+    }
 }
 
 void InstallController::search(const QString &text)
 {
     m_category.clear();
+    m_catKey.clear();
+    m_categoryTotal = 0;
+    m_page = 0;
     m_query = text.trimmed();
     if (m_query.size() < 2) {
         m_results.clear();

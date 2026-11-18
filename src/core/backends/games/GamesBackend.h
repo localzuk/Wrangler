@@ -7,6 +7,8 @@
 #include "games/GameScanner.h"
 #include "jobs/PendingWork.h"
 
+#include <QMutex>
+
 namespace Wrangler
 {
 // Read-only inventory of what Steam, Lutris and Heroic have installed: games as applications, and the runtimes and
@@ -27,19 +29,23 @@ class GamesBackend : public Backend
     QStringList files(const Item &item) const override;
 
     Inventory readInventory() const;
+    // Where to look (the standard folders and any the user added); takes effect on the next load.
+    void setPaths(const GamePaths &paths);
 
-    // An item's id packs what is needed to open its launcher again: "<launcher>:<id>", or
-    // "<launcher>@flatpak:<id>" when it is the Flatpak launcher's.
+    // An item's id packs what is needed to open its launcher again: "<launcher>:<id>", or "<launcher>@flatpak:<id>" /
+    // "<launcher>@snap:<id>" when it is the Flatpak or Snap launcher's.
     static QString itemId(const GameEntry &e);
     struct Parsed {
         QString launcher;
         QString id;
         bool flatpak = false;
+        bool snap = false;
     };
     static Parsed parseItemId(const QString &itemId);
     static QString launcherName(const QString &launcher);
 
   private:
+    mutable QMutex m_mutex;
     GamePaths m_paths;
     PendingWork m_work;
 };

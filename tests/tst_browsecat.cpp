@@ -98,6 +98,47 @@ class BrowseCategoryTest : public QObject
         }
     }
 
+    void pagesCoverTheWholeCategoryExactlyOnce()
+    {
+        QTemporaryDir d;
+        CatalogIndex::BuildOptions o;
+        o.readPacman = false;
+        o.readAppStream = false;
+        for (int i = 0; i < 130; ++i) {
+            o.extra.append(app(Source::Native, qPrintable(QStringLiteral("pkg%1").arg(i, 3, 10, QLatin1Char('0'))),
+                               qPrintable(QStringLiteral("App %1").arg(i, 3, 10, QLatin1Char('0'))),
+                               qPrintable(QStringLiteral("org.example.App%1").arg(i)), {QStringLiteral("Graphics")}));
+        }
+        QVERIFY(CatalogIndex::rebuild(d.filePath(QStringLiteral("c.sqlite")), o));
+        CatalogService svc(d.filePath(QStringLiteral("c.sqlite")));
+
+        QStringList seen;
+        for (int offset = 0; offset < 130; offset += 50) {
+            int total = 0;
+            const auto page = svc.browseCategoryBlocking(QStringLiteral("graphics"), {}, offset, 50, &total);
+            QCOMPARE(total, 130); // every page knows the whole size
+            QCOMPARE(page.size(), qMin(50, 130 - offset));
+            for (const auto &a : page) {
+                seen << a.name;
+            }
+        }
+        QCOMPARE(seen.size(), 130); // nothing skipped, nothing twice, still A to Z
+        QCOMPARE(seen.first(), QStringLiteral("App 000"));
+        QCOMPARE(seen.last(), QStringLiteral("App 129"));
+        QStringList sorted = seen;
+        sorted.sort(Qt::CaseInsensitive);
+        QCOMPARE(seen, sorted);
+
+        int total = 0;
+        QVERIFY(svc.browseCategoryBlocking(QStringLiteral("graphics"), {}, 500, 50, &total).isEmpty()); // past the end
+        QCOMPARE(total, 130);
+        QCOMPARE(svc.browseCategoryBlocking(QStringLiteral("graphics")).size(), 130); // no limit: the whole category
+        // A filter pages what matches, and the total is the matches.
+        const auto few = svc.browseCategoryBlocking(QStringLiteral("graphics"), QStringLiteral("App 12"), 0, 5, &total);
+        QCOMPARE(total, 10); // App 120 to App 129
+        QCOMPARE(few.size(), 5);
+    }
+
     void otherHoldsWhatNoCategoryClaims()
     {
         CatalogService svc(path());

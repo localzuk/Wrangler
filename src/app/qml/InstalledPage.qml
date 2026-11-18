@@ -216,7 +216,7 @@ Kirigami.Page {
                                 display: QQC2.AbstractButton.TextBesideIcon
                                 onClicked: {
                                     const d = page.inventory.details(row.refKey);
-                                    applicationWindow().gamesModel.modify(d.launcher, d.gameId, d.flatpakLauncher === true);
+                                    applicationWindow().gamesModel.modify(d.launcher, d.gameId, d.launcherVariant ?? "");
                                 }
                                 QQC2.ToolTip.text: i18n("Opens the launcher that manages this")
                                 QQC2.ToolTip.visible: hovered

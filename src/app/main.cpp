@@ -159,6 +159,7 @@ int main(int argc, char *argv[])
 
     Wrangler::Backend *backend = nullptr;
     Wrangler::AppImageBackend *appImageBackend = nullptr;
+    Wrangler::GamesBackend *gamesBackend = nullptr;
     if (parser.isSet(fakeOpt)) {
         backend = new Wrangler::FakeBackend(&app);
     } else {
@@ -171,7 +172,8 @@ int main(int argc, char *argv[])
         composite->addBackend(new Wrangler::SnapBackend);
         appImageBackend = new Wrangler::AppImageBackend(appPaths.scanFolders, appPaths.cacheFile);
         composite->addBackend(appImageBackend);
-        composite->addBackend(new Wrangler::GamesBackend);
+        gamesBackend = new Wrangler::GamesBackend;
+        composite->addBackend(gamesBackend);
         backend = composite;
     }
 
@@ -271,6 +273,16 @@ int main(int argc, char *argv[])
     // Browse and install: a catalogue index, the user's preferences, and the controller that previews and installs.
     Wrangler::Preferences prefs(appPaths.configFile);
     prefs.setAutostartDir(appPaths.autostart);
+    // Where Steam, Lutris and Heroic keep their files: the standard places plus any folders added in Settings. The
+    // backend, the Steam update check and the launcher buttons all use the same list, and follow it when it changes.
+    auto currentGamePaths = [&prefs] {
+        Wrangler::GamePaths gp = Wrangler::GamePaths::system();
+        gp.extraFolders = prefs.gameFolders();
+        return gp;
+    };
+    if (gamesBackend) {
+        gamesBackend->setPaths(currentGamePaths());
+    }
     Wrangler::CatalogService catalogService(catalogPath);
     Wrangler::InstallController installer(&catalogService, &inventory, &jobs, removal.executors(), &removal, &prefs,
                                           appPaths);
@@ -289,7 +301,7 @@ int main(int argc, char *argv[])
                      [&installer] { installer.search(installer.query()); });
 
     // Games: what Steam, Lutris and Heroic have installed, and a way to open the launcher that manages each.
-    Wrangler::GamesController gamesModel;
+    Wrangler::GamesController gamesModel(currentGamePaths());
 
     // "Get more sources": what this machine is ready for, and switching Flatpak, Snap, AUR and AppImage support on.
     Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs,
@@ -306,7 +318,27 @@ int main(int argc, char *argv[])
     Wrangler::HistoryModel history;
     Wrangler::UpdateController updates(&jobs, removal.executors(), &prefs, &history);
     if (!parser.isSet(fakeOpt)) {
-        updates.setGamePaths(Wrangler::GamePaths::system()); // so the Updates page can list what Steam has waiting
+        updates.setGamePaths(currentGamePaths()); // so the Updates page can list what Steam has waiting
+    }
+    {
+        // Folders added or removed in Settings: look again, in the inventory and for Steam's waiting updates.
+        auto lastFolders = std::make_shared<QStringList>(prefs.gameFolders());
+        QObject::connect(&prefs, &Wrangler::Preferences::changed, &app, [&, lastFolders, currentGamePaths] {
+            if (prefs.gameFolders() == *lastFolders) {
+                return;
+            }
+            *lastFolders = prefs.gameFolders();
+            const Wrangler::GamePaths gp = currentGamePaths();
+            if (gamesBackend) {
+                gamesBackend->setPaths(gp);
+            }
+            gamesModel.setPaths(gp);
+            if (!parser.isSet(fakeOpt)) {
+                updates.setGamePaths(gp);
+                updates.check();
+            }
+            inventory.reload();
+        });
     }
     if (!parser.isSet(fakeOpt)) {
         history.reload();

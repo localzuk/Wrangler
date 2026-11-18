@@ -46,8 +46,12 @@ class CatalogService : public QObject
         int count = 0;
     };
     QList<CategoryInfo> categoryInfos() const;
-    QList<CatalogApp> browseCategoryBlocking(const QString &key, const QString &filter = {}, int maxApps = 300);
-    void browseCategory(const QString &key, const QString &filter = {}); // result via categoryFinished
+    // Every app in the category (A to Z), or one page of them: `offset` apps in, at most `limit` (-1: all). `total` is
+    // how many apps match in all, so a pager can say "51 to 100 of 635".
+    QList<CatalogApp> browseCategoryBlocking(const QString &key, const QString &filter = {}, int offset = 0,
+                                             int limit = -1, int *total = nullptr);
+    void browseCategory(const QString &key, const QString &filter = {}, int offset = 0,
+                        int limit = -1); // result via categoryFinished
 
     void search(const QString &text); // result via searchFinished; a newer search supersedes an older one
     void rebuild();                   // result via rebuilt
@@ -56,7 +60,8 @@ class CatalogService : public QObject
 
   Q_SIGNALS:
     void searchFinished(const QString &text, const QList<Wrangler::CatalogApp> &apps);
-    void categoryFinished(const QString &key, const QString &filter, const QList<Wrangler::CatalogApp> &apps);
+    void categoryFinished(const QString &key, const QString &filter, const QList<Wrangler::CatalogApp> &apps,
+                          int total);
     void rebuilt(bool ok, const QString &message);
 
   private:

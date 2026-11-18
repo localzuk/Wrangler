@@ -97,6 +97,10 @@ Preferences::Preferences(const QString &file, QObject *parent)
     m_news = s.value(QStringLiteral("checkNews"), true).toBool();
     m_tray = s.value(QStringLiteral("tray"), false).toBool();
     m_checkHours = qBound(1, s.value(QStringLiteral("updateCheckHours"), 6).toInt(), 168);
+    m_gameFolders = s.value(QStringLiteral("gameFolders")).toStringList();
+    m_pageSize = pageSizes().contains(s.value(QStringLiteral("browsePageSize"), 50).toInt())
+                     ? s.value(QStringLiteral("browsePageSize"), 50).toInt()
+                     : 50;
     s.endGroup();
     s.beginGroup(QStringLiteral("PreferencesByCategory"));
     for (const QString &k : s.childKeys()) {
@@ -121,6 +125,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("checkNews"), m_news);
     s.setValue(QStringLiteral("tray"), m_tray);
     s.setValue(QStringLiteral("updateCheckHours"), m_checkHours);
+    s.setValue(QStringLiteral("gameFolders"), m_gameFolders);
+    s.setValue(QStringLiteral("browsePageSize"), m_pageSize);
     s.endGroup();
     s.beginGroup(QStringLiteral("PreferencesByCategory"));
     s.remove(QString());
@@ -243,6 +249,34 @@ void Preferences::setTrayAutostart(bool on)
     } else {
         QFile::remove(path);
     }
+    Q_EMIT changed();
+}
+
+void Preferences::setBrowsePageSize(int n)
+{
+    if (!pageSizes().contains(n) || n == m_pageSize) {
+        return;
+    }
+    m_pageSize = n;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setGameFolders(const QStringList &folders)
+{
+    // Absolute paths only, each once, in the order given.
+    QStringList clean;
+    for (const QString &f : folders) {
+        const QString path = QDir::cleanPath(f);
+        if (QDir::isAbsolutePath(path) && !clean.contains(path)) {
+            clean << path;
+        }
+    }
+    if (clean == m_gameFolders) {
+        return;
+    }
+    m_gameFolders = clean;
+    save();
     Q_EMIT changed();
 }
 

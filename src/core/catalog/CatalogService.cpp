@@ -158,37 +158,54 @@ QList<CatalogService::CategoryInfo> CatalogService::categoryInfos() const
     return out;
 }
 
-QList<CatalogApp> CatalogService::browseCategoryBlocking(const QString &key, const QString &filter, int maxApps)
+QList<CatalogApp> CatalogService::browseCategoryBlocking(const QString &key, const QString &filter, int offset,
+                                                         int limit, int *total)
 {
+    if (total) {
+        *total = 0;
+    }
     const BrowseCategory *c = Wrangler::browseCategory(key);
     if (!c) {
         return {};
     }
     const bool other = key == QLatin1String("other");
+    // Everything in the category, not the first slice of it: a page in the middle needs the apps before it to be
+    // counted, and one app can be several entries (pacman, Flatpak...) that only grouping turns into one card.
     QList<CatalogApp> apps = Matcher(Matcher::defaultSnapMap(), m_overrides)
-                                 .group(m_index.inCategory(other ? allBrowseCategoryTags() : c->raw, filter, 1500,
+                                 .group(m_index.inCategory(other ? allBrowseCategoryTags() : c->raw, filter, 1000000,
                                                            m_settings.sourceMask, other));
     std::sort(apps.begin(), apps.end(), [](const CatalogApp &a, const CatalogApp &b) {
         return QString::compare(a.name, b.name, Qt::CaseInsensitive) < 0;
     });
-    if (apps.size() > maxApps) {
-        apps = apps.mid(0, maxApps);
+    if (total) {
+        *total = int(apps.size());
+    }
+    if (offset > 0 || (limit >= 0 && limit < apps.size())) {
+        apps = apps.mid(qMax(0, offset), limit);
     }
     return apps;
 }
 
-void CatalogService::browseCategory(const QString &key, const QString &filter)
+void CatalogService::browseCategory(const QString &key, const QString &filter, int offset, int limit)
 {
     const int gen = ++m_generation; // a search or another category supersedes this one
-    auto *w = new QFutureWatcher<QList<CatalogApp>>(this);
+    struct Page {
+        QList<CatalogApp> apps;
+        int total = 0;
+    };
+    auto *w = new QFutureWatcher<Page>(this);
     connect(w, &QFutureWatcherBase::finished, this, [this, w, gen, key, filter] {
-        const QList<CatalogApp> apps = w->result();
+        const Page page = w->result();
         w->deleteLater();
         if (gen == m_generation) {
-            Q_EMIT categoryFinished(key, filter, apps);
+            Q_EMIT categoryFinished(key, filter, page.apps, page.total);
         }
     });
-    w->setFuture(m_work.track(QtConcurrent::run([this, key, filter] { return browseCategoryBlocking(key, filter); })));
+    w->setFuture(m_work.track(QtConcurrent::run([this, key, filter, offset, limit] {
+        Page page;
+        page.apps = browseCategoryBlocking(key, filter, offset, limit, &page.total);
+        return page;
+    })));
 }
 
 void CatalogService::search(const QString &text)

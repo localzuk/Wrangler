@@ -27,7 +27,17 @@ QString GamesBackend::launcherName(const QString &launcher)
 
 QString GamesBackend::itemId(const GameEntry &e)
 {
-    return e.launcher + (e.flatpak ? QStringLiteral("@flatpak:") : QStringLiteral(":")) + e.id;
+    return e.launcher +
+           (e.flatpak ? QStringLiteral("@flatpak:")
+            : e.snap  ? QStringLiteral("@snap:")
+                      : QStringLiteral(":")) +
+           e.id;
+}
+
+void GamesBackend::setPaths(const GamePaths &paths)
+{
+    const QMutexLocker lock(&m_mutex);
+    m_paths = paths;
 }
 
 GamesBackend::Parsed GamesBackend::parseItemId(const QString &itemId)
@@ -37,8 +47,11 @@ GamesBackend::Parsed GamesBackend::parseItemId(const QString &itemId)
     QString head = colon < 0 ? itemId : itemId.left(colon);
     p.id = colon < 0 ? QString() : itemId.mid(colon + 1);
     p.flatpak = head.endsWith(QLatin1String("@flatpak"));
+    p.snap = head.endsWith(QLatin1String("@snap"));
     if (p.flatpak) {
         head.chop(8);
+    } else if (p.snap) {
+        head.chop(5);
     }
     p.launcher = head;
     return p;
@@ -46,7 +59,12 @@ GamesBackend::Parsed GamesBackend::parseItemId(const QString &itemId)
 
 Inventory GamesBackend::readInventory() const
 {
-    QList<GameEntry> entries = scanGames(m_paths);
+    GamePaths paths;
+    {
+        const QMutexLocker lock(&m_mutex);
+        paths = m_paths;
+    }
+    QList<GameEntry> entries = scanGames(paths);
     measureSizes(entries); // reads file sizes; this runs off the main thread, like every backend's load
     Inventory inv;
     for (const GameEntry &e : entries) {
@@ -61,7 +79,9 @@ Inventory GamesBackend::readInventory() const
         it.installedSize = e.size > 0 ? e.size : 0;
         it.kind = e.runtime ? Kind::Runtime : Kind::Application;
         it.explicitlyInstalled = !e.runtime; // the games are what you chose; runtimes sit behind them
-        it.origin = launcherName(e.launcher) + (e.flatpak ? QStringLiteral(" (Flatpak)") : QString());
+        it.origin = launcherName(e.launcher) + (e.flatpak ? QStringLiteral(" (Flatpak)")
+                                                : e.snap  ? QStringLiteral(" (Snap)")
+                                                          : QString());
         it.path = e.path;
         it.icon = e.icon.isEmpty() ? QString() : IconSource::fileUrl(e.icon);
         inv.items.append(it);

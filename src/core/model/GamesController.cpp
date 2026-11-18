@@ -73,18 +73,34 @@ QVariantList GamesController::launchers() const
     return out;
 }
 
-bool GamesController::modify(const QString &launcher, const QString &id, bool flatpak)
+bool GamesController::haveSnap(const QString &launcher) const
+{
+    // Only Steam is offered as a Snap here.
+    return launcher == QLatin1String("steam") && m_have(QStringLiteral("snap")) &&
+           QFileInfo::exists(m_paths.home + QStringLiteral("/snap/steam"));
+}
+
+QString GamesController::describeFolder(const QString &path) const
+{
+    const QString kind = classifyLauncherFolder(path);
+    const LauncherInfo *l = find(kind);
+    return l ? QString::fromLatin1(l->name) : QString();
+}
+
+bool GamesController::modify(const QString &launcher, const QString &id, const QString &variant)
 {
     const LauncherInfo *l = find(launcher);
     if (!l) {
         return false;
     }
-    const bool native = haveNative(launcher), fp = haveFlatpak(launcher);
-    if (!native && !fp) {
+    const bool native = haveNative(launcher), fp = haveFlatpak(launcher), snap = haveSnap(launcher);
+    if (!native && !fp && !snap) {
         Q_EMIT notice(tr("%1 is not installed, so it cannot be opened.").arg(QString::fromLatin1(l->name)));
         return false;
     }
-    const bool useFlatpak = (flatpak && fp) || !native;
+    // The copy that manages this entry, if it is there; else whichever copy is.
+    const bool useSnap = (variant == QLatin1String("snap") && snap) || (!native && !fp && snap);
+    const bool useFlatpak = !useSnap && ((variant == QLatin1String("flatpak") && fp) || !native);
     QStringList args;
     if (launcher == QLatin1String("steam")) {
         bool numeric = false;
@@ -94,9 +110,15 @@ bool GamesController::modify(const QString &launcher, const QString &id, bool fl
                  : id == QLatin1String("downloads") ? QStringLiteral("steam://open/downloads")
                                                     : QStringLiteral("steam://open/main"));
     }
-    const bool ok = useFlatpak ? m_start(QStringLiteral("flatpak"),
-                                         QStringList{QStringLiteral("run"), QString::fromLatin1(l->flatpakId)} + args)
-                               : m_start(QString::fromLatin1(l->program), args);
+    bool ok = false;
+    if (useSnap) {
+        ok = m_start(QStringLiteral("snap"), QStringList{QStringLiteral("run"), QStringLiteral("steam")} + args);
+    } else if (useFlatpak) {
+        ok = m_start(QStringLiteral("flatpak"),
+                     QStringList{QStringLiteral("run"), QString::fromLatin1(l->flatpakId)} + args);
+    } else {
+        ok = m_start(QString::fromLatin1(l->program), args);
+    }
     if (!ok) {
         Q_EMIT notice(tr("Could not start %1.").arg(QString::fromLatin1(l->name)));
     }

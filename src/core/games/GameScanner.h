@@ -34,12 +34,22 @@ struct GameEntry {
     bool measured = false; // size was measured from disk, not read from the launcher
     bool runtime = false;
     bool flatpak = false; // the launcher is the Flatpak one
+    bool snap = false;    // the launcher is the Snap one (Steam only)
 };
 
 struct GamePaths {
     QString home;
+    QString dataHome;         // XDG_DATA_HOME; empty means ~/.local/share
+    QString configHome;       // XDG_CONFIG_HOME; empty means ~/.config
+    QStringList extraFolders; // launcher folders the user added in Settings, whatever the launcher or place
     static GamePaths system();
+    QString data() const { return dataHome.isEmpty() ? home + QStringLiteral("/.local/share") : dataHome; }
+    QString config() const { return configHome.isEmpty() ? home + QStringLiteral("/.config") : configHome; }
 };
+
+// What a folder the user added holds, by what is in it: "steam" (a Steam folder or library: it has steamapps),
+// "lutris" (it has pga.db), "heroic" (a Heroic config folder), or "" when it is none of those.
+QString classifyLauncherFolder(const QString &path);
 
 // Reads what the launchers say is installed. Reads files only: nothing is run and nothing is changed. Sizes the
 // launchers do not record are left at -1; measureSizes() fills them in (it walks directories, so run it off the

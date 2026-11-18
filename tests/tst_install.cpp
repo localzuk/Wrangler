@@ -178,6 +178,62 @@ class InstallTest : public QObject
         QCOMPARE(again.orderFor({QStringLiteral("Office")}).first(), Source::Flatpak);
     }
 
+    void aCategoryIsPagedAndEveryAppIsReachable()
+    {
+        Env e;
+        for (int i = 0; i < 120; ++i) {
+            const QByteArray pkg = QByteArray("pkg") + QByteArray::number(i).rightJustified(3, '0');
+            const QByteArray name = QByteArray("Paged App ") + QByteArray::number(i).rightJustified(3, '0');
+            e.entries.append(native(pkg.constData(), name.constData(), "An app"));
+        }
+        e.init(Executors::Direct, {{QStringLiteral("localdep")}}, {{QStringLiteral("repodep")}});
+        QCOMPARE(e.prefs->browsePageSize(), 50);
+
+        auto load = [&](auto action) {
+            QSignalSpy results(e.install, &InstallController::resultsChanged);
+            action();
+            QVERIFY(results.wait(10000));
+        };
+        load([&] { e.install->browseCategory(QStringLiteral("graphics")); });
+        QCOMPARE(e.install->categoryTotal(), 120);
+        QCOMPARE(e.install->pageSize(), 50);
+        QCOMPARE(e.install->pageCount(), 3);
+        QCOMPARE(e.install->page(), 0);
+        QCOMPARE(e.install->results().size(), 50);
+        QCOMPARE(e.install->results().first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Paged App 000"));
+
+        load([&] { e.install->goToPage(2); });
+        QCOMPARE(e.install->page(), 2);
+        QCOMPARE(e.install->results().size(), 20); // 120 = 50 + 50 + 20
+        QCOMPARE(e.install->results().first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Paged App 100"));
+        QCOMPARE(e.install->results().last().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Paged App 119"));
+
+        load([&] { e.install->goToPage(99); }); // out of range lands on the last page
+        QCOMPARE(e.install->page(), 2);
+
+        // A bigger page keeps the first app on screen where it was, and the choice is remembered.
+        load([&] { e.install->setPageSize(100); });
+        QCOMPARE(e.install->page(), 1); // app 100 is the first of page 1 at 100 a page
+        QCOMPARE(e.install->results().size(), 20);
+        QCOMPARE(e.prefs->browsePageSize(), 100);
+        load([&] { e.install->setPageSize(250); });
+        QCOMPARE(e.install->page(), 0);
+        QCOMPARE(e.install->results().size(), 120);
+        QCOMPARE(e.install->pageCount(), 1);
+
+        e.prefs->setBrowsePageSize(75); // only 50, 100 and 250 are offered
+        QCOMPARE(e.prefs->browsePageSize(), 250);
+        Preferences again(e.state.filePath(QStringLiteral("rc")));
+        QCOMPARE(again.browsePageSize(), 250);
+
+        // Searching leaves the category view: there is nothing to page.
+        e.install->search(QStringLiteral("paged"));
+        QCOMPARE(e.install->categoryTotal(), 0);
+    }
+
     void aWrongMatchCanBeSplitOutAndItSticks()
     {
         Env e;

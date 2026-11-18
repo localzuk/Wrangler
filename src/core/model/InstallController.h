@@ -34,6 +34,12 @@ class InstallController : public QObject
     Q_PROPERTY(bool searching READ searching NOTIFY searchingChanged)
     Q_PROPERTY(QString query READ query NOTIFY resultsChanged)
     Q_PROPERTY(QString category READ category NOTIFY resultsChanged) // key of the category being explored, or ""
+    // Exploring a category is paged: how many apps match in all, which page this is (from 0), and how many a page
+    // holds.
+    Q_PROPERTY(int categoryTotal READ categoryTotal NOTIFY resultsChanged)
+    Q_PROPERTY(int page READ page NOTIFY resultsChanged)
+    Q_PROPERTY(int pageSize READ pageSize NOTIFY resultsChanged)
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY resultsChanged)
     Q_PROPERTY(bool indexReady READ indexReady NOTIFY indexChanged)
     Q_PROPERTY(bool indexBuilding READ indexBuilding NOTIFY indexChanged)
     Q_PROPERTY(QString indexInfo READ indexInfo NOTIFY indexChanged)
@@ -65,6 +71,10 @@ class InstallController : public QObject
     bool searching() const { return m_searching; }
     QString query() const { return m_query; }
     QString category() const { return m_category; }
+    int categoryTotal() const { return m_categoryTotal; }
+    int page() const { return m_page; }
+    int pageSize() const { return m_prefs->browsePageSize(); }
+    int pageCount() const { return m_categoryTotal <= 0 ? 0 : (m_categoryTotal + pageSize() - 1) / pageSize(); }
     bool indexReady() const;
     bool indexBuilding() const { return m_building; }
     QString indexInfo() const;
@@ -78,6 +88,8 @@ class InstallController : public QObject
     // narrowed by `filter`. Results arrive in `results`, like a search.
     Q_INVOKABLE QVariantList categories() const;
     Q_INVOKABLE void browseCategory(const QString &key, const QString &filter = {});
+    Q_INVOKABLE void goToPage(int page);    // of the category being explored; out of range is clamped
+    Q_INVOKABLE void setPageSize(int size); // 50, 100 or 250; stays near the same apps
     // Rebuild when the index is missing, or stale under the user's refresh policy.
     Q_INVOKABLE void ensureIndex();
     Q_INVOKABLE void rebuildIndex();
@@ -125,6 +137,7 @@ class InstallController : public QObject
         QStringList aurCommand;
     };
     void applySearch(const QString &text, const QList<CatalogApp> &apps);
+    void requestPage(const QString &key, const QString &filter, int page);
     void applyCategory(const QString &key, const QString &filter, const QList<CatalogApp> &apps);
     QVariantMap appMap(const CatalogApp &app) const;
     QString installedKeyFor(const CatalogEntry &e) const;
@@ -157,6 +170,9 @@ class InstallController : public QObject
     QVariantList m_results;
     QString m_query;
     QString m_category;
+    QString m_catKey, m_catFilter; // the category view being paged
+    int m_page = 0;
+    int m_categoryTotal = 0;
     bool m_searching = false, m_building = false;
     QHash<QString, CatalogEntry> m_members;
     QHash<QString, CatalogApp> m_apps;

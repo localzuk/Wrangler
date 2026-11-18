@@ -31,7 +31,12 @@ class GamesController : public QObject
     QVariantList launchers() const;
 
     // Opens the launcher that manages this entry (Steam on the game's own page). False if it could not be started.
-    Q_INVOKABLE bool modify(const QString &launcher, const QString &id, bool flatpak);
+    // `variant` is "", "flatpak" or "snap": which copy of the launcher manages it.
+    Q_INVOKABLE bool modify(const QString &launcher, const QString &id, const QString &variant = {});
+    // What a folder the user is adding is: "Steam", "Lutris", "Heroic", or empty if it is none of them.
+    Q_INVOKABLE QString describeFolder(const QString &path) const;
+    // Where to look (for the Flatpak and Snap checks), kept in step with the backend.
+    void setPaths(const GamePaths &paths) { m_paths = paths; }
     Q_INVOKABLE void showFolder(const QString &path);
 
   Q_SIGNALS:
@@ -40,6 +45,7 @@ class GamesController : public QObject
   private:
     bool haveNative(const QString &launcher) const;
     bool haveFlatpak(const QString &launcher) const;
+    bool haveSnap(const QString &launcher) const;
 
     GamePaths m_paths;
     Starter m_start;

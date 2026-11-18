@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -179,6 +180,48 @@ Kirigami.ScrollablePage {
         QQC2.Label {
             Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
             text: i18n("At login, only the icon starts (“wrangler --tray”), with no window until you open it. The icon appears the next time Wrangler starts. It only counts and tells you; it never installs anything.")
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // ---- game launchers kept somewhere unusual
+        Kirigami.Heading { level: 2; text: i18n("Game launchers") }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("Wrangler looks for Steam, Lutris and Heroic in their usual places, including the Flatpak and Snap copies and any moved XDG folders. If one keeps its files somewhere else, add that folder: a Steam folder or library (it has a “steamapps” folder), a Lutris data folder (it has “pga.db”), or a Heroic config folder.")
+        }
+        Repeater {
+            model: page.prefs.gameFolders
+            delegate: RowLayout {
+                required property string modelData
+                Layout.fillWidth: true
+                QQC2.Label { Layout.fillWidth: true; text: modelData; elide: Text.ElideMiddle }
+                QQC2.Label { opacity: 0.7; text: applicationWindow().gamesModel.describeFolder(modelData) || i18n("not found") }
+                QQC2.ToolButton {
+                    icon.name: "list-remove"
+                    Accessible.name: i18n("Stop looking in %1", modelData)
+                    onClicked: page.prefs.gameFolders = page.prefs.gameFolders.filter(f => f !== modelData)
+                }
+            }
+        }
+        QQC2.Button {
+            text: i18n("Add a launcher folder…")
+            icon.name: "list-add"
+            onClicked: launcherFolderPicker.open()
+        }
+        FolderDialog {
+            id: launcherFolderPicker
+            title: i18n("Choose a Steam, Lutris or Heroic folder")
+            onAccepted: {
+                const path = decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""));
+                const what = applicationWindow().gamesModel.describeFolder(path);
+                if (what === "") {
+                    applicationWindow().showPassiveNotification(i18n("That folder does not look like a Steam, Lutris or Heroic folder (no steamapps, pga.db or Heroic config found)."));
+                    return;
+                }
+                page.prefs.gameFolders = page.prefs.gameFolders.concat([path]);
+                applicationWindow().showPassiveNotification(i18n("Added a %1 folder. Looking there now.", what));
+            }
         }
 
         Kirigami.Separator { Layout.fillWidth: true }

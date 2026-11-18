@@ -274,7 +274,7 @@ Kirigami.Page {
                         QQC2.Button {
                             text: i18n("Open Steam's downloads")
                             icon.name: "folder-download"
-                            onClicked: applicationWindow().gamesModel.modify("steam", "downloads", false)
+                            onClicked: applicationWindow().gamesModel.modify("steam", "downloads", "")
                         }
                     }
                     Repeater {

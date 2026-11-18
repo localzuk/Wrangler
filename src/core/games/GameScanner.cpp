@@ -194,7 +194,33 @@ void measureSizes(QList<GameEntry> &entries)
 
 GamePaths GamePaths::system()
 {
-    return {QDir::homePath()};
+    GamePaths p;
+    p.home = QDir::homePath();
+    // The standard folders honour XDG_DATA_HOME and XDG_CONFIG_HOME when the user has moved them.
+    p.dataHome = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    p.configHome = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    return p;
+}
+
+QString classifyLauncherFolder(const QString &path)
+{
+    const QDir d(path);
+    if (path.isEmpty() || !d.exists()) {
+        return {};
+    }
+    if (d.exists(QStringLiteral("steamapps")) || d.exists(QStringLiteral("libraryfolders.vdf")) ||
+        !d.entryList({QStringLiteral("appmanifest_*.acf")}, QDir::Files).isEmpty()) {
+        return QStringLiteral("steam");
+    }
+    if (d.exists(QStringLiteral("pga.db"))) {
+        return QStringLiteral("lutris");
+    }
+    for (const char *marker : {"legendaryConfig", "gog_store", "nile_config", "sideload_apps", "store_cache"}) {
+        if (d.exists(QLatin1String(marker))) {
+            return QStringLiteral("heroic");
+        }
+    }
+    return {};
 }
 
 namespace
@@ -255,10 +281,21 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
     struct Root {
         QString dir;
         bool flatpak;
+        bool snap;
     };
-    const QList<Root> roots{{p.home + QStringLiteral("/.local/share/Steam"), false},
-                            {p.home + QStringLiteral("/.steam/steam"), false},
-                            {p.home + QStringLiteral("/.var/app/com.valvesoftware.Steam/.local/share/Steam"), true}};
+    QList<Root> roots{{p.data() + QStringLiteral("/Steam"), false, false},
+                      {p.home + QStringLiteral("/.steam/steam"), false, false},
+                      {p.home + QStringLiteral("/.steam/root"), false, false},
+                      {p.home + QStringLiteral("/.var/app/com.valvesoftware.Steam/.local/share/Steam"), true, false},
+                      {p.home + QStringLiteral("/snap/steam/common/.local/share/Steam"), false, true}};
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("steam")) {
+            // A steamapps folder itself (not its parent) was chosen: its parent is the library.
+            roots.append(
+                {QFileInfo(extra).fileName() == QLatin1String("steamapps") ? QFileInfo(extra).absolutePath() : extra,
+                 false, false});
+        }
+    }
     QSet<QString> seenLibraries, seenRoots;
     for (const Root &r : roots) {
         const QString canon = QFileInfo(r.dir).canonicalFilePath();
@@ -302,6 +339,7 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
                 e.id = id;
                 e.title = name;
                 e.flatpak = r.flatpak;
+                e.snap = r.snap;
                 e.icon = steamIcon(canon, id);
                 e.runtime = isSteamRuntimeName(name);
                 e.detail = e.runtime ? QObject::tr("Steam runtime or compatibility tool") : QString();
@@ -332,6 +370,7 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
             e.path = d;
             e.runtime = true;
             e.flatpak = r.flatpak;
+            e.snap = r.snap;
             out.append(e);
         }
     }
@@ -451,8 +490,13 @@ void mergeLutrisGames(QList<GameEntry> games, QList<GameEntry> &out)
 
 void scanLutris(const GamePaths &p, QList<GameEntry> &out)
 {
-    const QList<QPair<QString, bool>> roots{{p.home + QStringLiteral("/.local/share/lutris"), false},
-                                            {p.home + QStringLiteral("/.var/app/net.lutris.Lutris/data/lutris"), true}};
+    QList<QPair<QString, bool>> roots{{p.data() + QStringLiteral("/lutris"), false},
+                                      {p.home + QStringLiteral("/.var/app/net.lutris.Lutris/data/lutris"), true}};
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("lutris")) {
+            roots.append({extra, false});
+        }
+    }
     QSet<QString> seen;
     QList<GameEntry> games; // from every Lutris install, before the same game seen twice is merged
     for (const auto &r : roots) {
@@ -486,8 +530,8 @@ void scanLutris(const GamePaths &p, QList<GameEntry> &out)
                             if (!slug.isEmpty()) {
                                 // The desktop icon Lutris extracted, else its cover art.
                                 for (const QString &iconDir :
-                                     QStringList{p.home + QStringLiteral("/.local/share/icons/hicolor/128x128/apps"),
-                                                 p.home + QStringLiteral("/.local/share/icons/hicolor/64x64/apps")}) {
+                                     QStringList{p.data() + QStringLiteral("/icons/hicolor/128x128/apps"),
+                                                 p.data() + QStringLiteral("/icons/hicolor/64x64/apps")}) {
                                     e.icon = firstExisting(iconDir,
                                                            {QStringLiteral("lutris_") + slug + QStringLiteral(".png")});
                                     if (!e.icon.isEmpty()) {
@@ -574,9 +618,14 @@ void collectTitles(const QJsonValue &v, QHash<QString, QString> &titles, int dep
 
 void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
 {
-    const QList<QPair<QString, bool>> roots{
-        {p.home + QStringLiteral("/.config/heroic"), false},
+    QList<QPair<QString, bool>> roots{
+        {p.config() + QStringLiteral("/heroic"), false},
         {p.home + QStringLiteral("/.var/app/com.heroicgameslauncher.hgl/config/heroic"), true}};
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("heroic")) {
+            roots.append({extra, false});
+        }
+    }
     QSet<QString> seen;
     for (const auto &r : roots) {
         const QString canon = QFileInfo(r.first).canonicalFilePath();

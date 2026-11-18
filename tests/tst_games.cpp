@@ -5,6 +5,7 @@
 #include "games/GameScanner.h"
 #include "graph/SystemGraph.h"
 #include "model/GamesController.h"
+#include "model/Preferences.h"
 
 #include <QSignalSpy>
 #include <QSqlDatabase>
@@ -329,6 +330,120 @@ class GamesTest : public QObject
         QVERIFY(graph.orphans().isEmpty());
     }
 
+    void launchersKeptInUnusualPlacesAreStillFound()
+    {
+        QTemporaryDir h;
+        const QString base = h.path();
+        auto put = [](const QString &path, const QByteArray &data) {
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        // XDG_DATA_HOME moved: Steam lives under it, not under ~/.local/share.
+        put(base + QStringLiteral("/xdgdata/Steam/steamapps/appmanifest_11.acf"),
+            manifest(QStringLiteral("11"), QStringLiteral("In Moved Data Dir"), 4, 111, QStringLiteral("a")));
+        // Steam installed as a Snap.
+        put(base + QStringLiteral("/snap/steam/common/.local/share/Steam/steamapps/appmanifest_12.acf"),
+            manifest(QStringLiteral("12"), QStringLiteral("Snap Steam Game"), 4, 222, QStringLiteral("b")));
+        // XDG_CONFIG_HOME moved: Heroic's config is under it.
+        put(base + QStringLiteral("/xdgconfig/heroic/gog_store/installed.json"),
+            R"({"installed":[{"appName":"9","title":"In Moved Config Dir","install_path":"/g/x","install_size":"1 KiB"}]})");
+        // A library on another drive, and a Heroic config folder somewhere odd, both added by the user.
+        put(base + QStringLiteral("/Elsewhere/SteamLib/steamapps/appmanifest_13.acf"),
+            manifest(QStringLiteral("13"), QStringLiteral("On Another Drive"), 4, 333, QStringLiteral("c")));
+        put(base + QStringLiteral("/Odd/HeroicConfig/sideload_apps/library.json"),
+            R"({"games":[{"app_name":"z","title":"In Odd Heroic Folder","folder_name":"/s/z","is_installed":true}]})");
+
+        GamePaths paths;
+        paths.home = base;
+        paths.dataHome = base + QStringLiteral("/xdgdata");
+        paths.configHome = base + QStringLiteral("/xdgconfig");
+        QList<GameEntry> without = scanGames(paths);
+        QVERIFY(find(without, QStringLiteral("steam"), QStringLiteral("In Moved Data Dir")));
+        const GameEntry *snap = find(without, QStringLiteral("steam"), QStringLiteral("Snap Steam Game"));
+        QVERIFY(snap);
+        QVERIFY(snap->snap);
+        QVERIFY(find(without, QStringLiteral("heroic"), QStringLiteral("In Moved Config Dir")));
+        QVERIFY(!find(without, QStringLiteral("steam"), QStringLiteral("On Another Drive"))); // nobody told it
+        QVERIFY(!find(without, QStringLiteral("heroic"), QStringLiteral("In Odd Heroic Folder")));
+
+        paths.extraFolders = {base + QStringLiteral("/Elsewhere/SteamLib"), base + QStringLiteral("/Odd/HeroicConfig"),
+                              base + QStringLiteral("/Nothing/Here")};
+        const QList<GameEntry> withExtra = scanGames(paths);
+        QVERIFY(find(withExtra, QStringLiteral("steam"), QStringLiteral("On Another Drive")));
+        QVERIFY(find(withExtra, QStringLiteral("heroic"), QStringLiteral("In Odd Heroic Folder")));
+
+        // A steamapps folder picked directly counts as its library, and a folder is not counted twice.
+        paths.extraFolders = {base + QStringLiteral("/Elsewhere/SteamLib/steamapps"),
+                              base + QStringLiteral("/Elsewhere/SteamLib")};
+        int n = 0;
+        for (const GameEntry &e : scanGames(paths)) {
+            n += e.title == QLatin1String("On Another Drive");
+        }
+        QCOMPARE(n, 1);
+    }
+
+    void foldersAreRecognisedByWhatIsInThem()
+    {
+        QTemporaryDir h;
+        auto touch = [&](const QString &rel) {
+            QVERIFY(QDir().mkpath(QFileInfo(h.filePath(rel)).absolutePath()));
+            QFile f(h.filePath(rel));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        };
+        touch(QStringLiteral("a/steamapps/x"));
+        touch(QStringLiteral("b/pga.db"));
+        touch(QStringLiteral("c/legendaryConfig/x"));
+        touch(QStringLiteral("d/random.txt"));
+        QCOMPARE(classifyLauncherFolder(h.filePath(QStringLiteral("a"))), QStringLiteral("steam"));
+        QCOMPARE(classifyLauncherFolder(h.filePath(QStringLiteral("b"))), QStringLiteral("lutris"));
+        QCOMPARE(classifyLauncherFolder(h.filePath(QStringLiteral("c"))), QStringLiteral("heroic"));
+        QCOMPARE(classifyLauncherFolder(h.filePath(QStringLiteral("d"))), QString());
+        QCOMPARE(classifyLauncherFolder(h.filePath(QStringLiteral("missing"))), QString());
+        GamesController c({h.path()});
+        QCOMPARE(c.describeFolder(h.filePath(QStringLiteral("b"))), QStringLiteral("Lutris"));
+        QCOMPARE(c.describeFolder(h.filePath(QStringLiteral("d"))), QString());
+    }
+
+    void theFolderListIsKeptTidyAndRemembered()
+    {
+        QTemporaryDir h;
+        const QString file = h.filePath(QStringLiteral("rc"));
+        {
+            Preferences prefs(file);
+            QVERIFY(prefs.gameFolders().isEmpty());
+            prefs.setGameFolders({QStringLiteral("/one/"), QStringLiteral("/one"), QStringLiteral("relative/dir"),
+                                  QStringLiteral("/two")});
+            QCOMPARE(prefs.gameFolders(), (QStringList{QStringLiteral("/one"), QStringLiteral("/two")}));
+        }
+        Preferences again(file);
+        QCOMPARE(again.gameFolders(), (QStringList{QStringLiteral("/one"), QStringLiteral("/two")}));
+    }
+
+    void theSnapCopyOfSteamIsOpenedThroughSnap()
+    {
+        QTemporaryDir h;
+        QVERIFY(QDir().mkpath(h.filePath(QStringLiteral("snap/steam"))));
+        GamesController c({h.path()});
+        QStringList started;
+        c.setLauncherCheck([](const QString &prog) { return prog == QLatin1String("snap"); }); // no native Steam
+        c.setStarter([&](const QString &prog, const QStringList &args) {
+            started << prog + QLatin1Char(' ') + args.join(QLatin1Char(' '));
+            return true;
+        });
+        QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("100"), QStringLiteral("snap")));
+        QCOMPARE(started.last(), QStringLiteral("snap run steam steam://nav/games/details/100"));
+        GameEntry e;
+        e.launcher = QStringLiteral("steam");
+        e.id = QStringLiteral("100");
+        e.snap = true;
+        const GamesBackend::Parsed p = GamesBackend::parseItemId(GamesBackend::itemId(e));
+        QVERIFY(p.snap);
+        QVERIFY(!p.flatpak);
+        QCOMPARE(p.launcher, QStringLiteral("steam"));
+    }
+
     void theControllerOpensTheLauncher()
     {
         GamesController c({home.path()});
@@ -339,15 +454,15 @@ class GamesTest : public QObject
             started << prog + QLatin1Char(' ') + args.join(QLatin1Char(' '));
             return true;
         });
-        QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("100"), false));
+        QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("100")));
         QCOMPARE(started.last(), QStringLiteral("steam steam://nav/games/details/100"));
-        QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("tool:GE-Proton10-27"), false));
+        QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("tool:GE-Proton10-27")));
         QCOMPARE(started.last(), QStringLiteral("steam steam://open/main")); // a tool has no page of its own
-        QVERIFY(c.modify(QStringLiteral("lutris"), QStringLiteral("4"), false));
+        QVERIFY(c.modify(QStringLiteral("lutris"), QStringLiteral("4")));
         QCOMPARE(started.last(), QStringLiteral("lutris "));
 
         QSignalSpy notices(&c, &GamesController::notice);
-        QVERIFY(!c.modify(QStringLiteral("heroic"), QStringLiteral("abc"), false)); // not installed
+        QVERIFY(!c.modify(QStringLiteral("heroic"), QStringLiteral("abc"))); // not installed
         QCOMPARE(notices.count(), 1);
 
         const QVariantList launchers = c.launchers();

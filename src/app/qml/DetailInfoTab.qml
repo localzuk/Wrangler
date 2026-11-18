@@ -163,7 +163,7 @@ QQC2.ScrollView {
                 visible: page.d.source === 5
                 text: i18n("Modify…")
                 icon.name: "configure"
-                onClicked: applicationWindow().gamesModel.modify(page.d.launcher, page.d.gameId, page.d.flatpakLauncher === true)
+                onClicked: applicationWindow().gamesModel.modify(page.d.launcher, page.d.gameId, page.d.launcherVariant ?? "")
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: page.d.launcher === "steam" && page.d.kind !== 2
                     ? i18n("Opens this game's page in Steam: Properties and Uninstall are under the gear.")

@@ -25,6 +25,8 @@ class Preferences : public QObject
     Q_PROPERTY(bool appImageHub READ appImageHub WRITE setAppImageHub NOTIFY changed)
     Q_PROPERTY(bool checkNews READ checkNews WRITE setCheckNews NOTIFY changed)
     Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
+    Q_PROPERTY(int browsePageSize READ browsePageSize WRITE setBrowsePageSize NOTIFY changed)
+    Q_PROPERTY(QStringList gameFolders READ gameFolders WRITE setGameFolders NOTIFY changed)
     Q_PROPERTY(bool trayAutostart READ trayAutostart WRITE setTrayAutostart NOTIFY changed)
     Q_PROPERTY(int updateCheckHours READ updateCheckHours WRITE setUpdateCheckHours NOTIFY changed)
     Q_PROPERTY(
@@ -54,6 +56,15 @@ class Preferences : public QObject
     void setCheckNews(bool v);
     bool trayEnabled() const { return m_tray; }
     void setTrayEnabled(bool v);
+    // How many apps one page of a category shows in Browse: 50, 100 or 250.
+    int browsePageSize() const { return m_pageSize; }
+    void setBrowsePageSize(int n);
+    static QList<int> pageSizes() { return {50, 100, 250}; }
+
+    // Extra folders where Steam, Lutris or Heroic keep their files, for installs that are not in the usual places.
+    QStringList gameFolders() const { return m_gameFolders; }
+    void setGameFolders(const QStringList &folders);
+
     // Start the tray icon (wrangler --tray) when the user logs in: a desktop entry in the user's autostart folder. The
     // entry itself is the truth, so this also reflects one made or removed by hand. With no folder set (tests), it
     // does nothing.
@@ -93,6 +104,8 @@ class Preferences : public QObject
     bool m_news = true; // reading the distribution news feeds, only when the Updates page asks
     bool m_tray = false;
     int m_checkHours = 6;
+    QStringList m_gameFolders;
+    int m_pageSize = 50;
     QStringList m_split;
     QStringList m_merge; // "a|b"
 };

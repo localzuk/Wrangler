@@ -245,6 +245,10 @@ QVariantMap ItemListModel::details(const QString &key) const
         base.insert(QStringLiteral("launcher"), g.launcher);
         base.insert(QStringLiteral("gameId"), g.id);
         base.insert(QStringLiteral("flatpakLauncher"), g.flatpak);
+        // "", "flatpak" or "snap": which copy of the launcher manages this one.
+        base.insert(QStringLiteral("launcherVariant"), g.flatpak ? QStringLiteral("flatpak")
+                                                       : g.snap  ? QStringLiteral("snap")
+                                                                 : QString());
     }
     QVariantList others;
     for (const ItemRef &o : i.duplicateOthers) {
