@@ -13,11 +13,28 @@
 
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QMap>
 #include <QSet>
 #include <QtConcurrent>
 
 namespace Wrangler
 {
+namespace
+{
+// Keys of the container-image cleanup are "image:<engine>:<id>"; one removal command per engine.
+QMap<QString, QStringList> imagesByEngine(const QStringList &keys)
+{
+    QMap<QString, QStringList> out;
+    for (const QString &k : keys) {
+        const QStringList parts = k.split(QLatin1Char(':'));
+        if (parts.size() >= 3) {
+            out[parts.at(1)] << parts.mid(2).join(QLatin1Char(':'));
+        }
+    }
+    return out;
+}
+} // namespace
+
 namespace
 {
 bool isPacman(Source s)
@@ -319,8 +336,8 @@ void RemovalController::scan()
     const AppImagePaths paths = m_appImagePaths;
     const QString snapSocket = QStringLiteral("/run/snapd.socket");
     const bool real = m_exec.mode() != Executors::Direct;
-    const ContainerEngine engine = m_containerEngine;
-    w->setFuture(QtConcurrent::run([graph, paths, snapSocket, real, engine] {
+    const QList<ContainerEngine> engines = m_containerEngines;
+    w->setFuture(QtConcurrent::run([graph, paths, snapSocket, real, engines] {
         Result res;
         auto add = [&](const QString &id, const QString &title, const QString &desc, const QVariantList &items,
                        const QString &empty, const QHash<QString, QVariantMap> &byKey, const QStringList &files = {}) {
@@ -499,12 +516,15 @@ void RemovalController::scan()
         {
             QVariantList items;
             QHash<QString, QVariantMap> by;
-            if (engine.available()) {
+            for (const ContainerEngine &engine : engines) {
+                if (!engine.available()) {
+                    continue;
+                }
                 for (const ContainerObject &o : engine.scanImages()) {
                     if (!o.dangling || o.usedBy > 0) {
                         continue;
                     }
-                    QVariantMap m{{QStringLiteral("key"), QString(QStringLiteral("image:") + o.id)},
+                    QVariantMap m{{QStringLiteral("key"), QStringLiteral("image:%1:%2").arg(engine.program(), o.id)},
                                   {QStringLiteral("name"), tr("Untagged image %1").arg(o.id.left(12))},
                                   {QStringLiteral("version"), QString()},
                                   {QStringLiteral("size"), o.size},
@@ -573,11 +593,10 @@ QVariantMap RemovalController::previewSection(const QString &id, const QStringLi
             commands << QStringLiteral("rm -- %1").arg(k.mid(9));
         }
     } else if (id == QLatin1String("container-images") && !keys.isEmpty()) {
-        QStringList ids;
-        for (const QString &k : keys) {
-            ids << k.mid(6);
+        const QMap<QString, QStringList> byEngine = imagesByEngine(keys);
+        for (auto it = byEngine.cbegin(); it != byEngine.cend(); ++it) {
+            commands << containerEngine(it.key()).removeCommandLine(ContainerObject::Image, it.value());
         }
-        commands << m_containerEngine.removeCommandLine(ContainerObject::Image, ids);
     }
     out[QStringLiteral("ok")] = !items.isEmpty();
     out[QStringLiteral("items")] = items;
@@ -645,16 +664,17 @@ int RemovalController::cleanSection(const QString &id, const QStringList &select
         return 1;
     }
     if (id == QLatin1String("container-images")) {
-        QStringList ids;
-        for (const QString &k : keys) {
-            ids << k.mid(6);
-        }
-        const ContainerEngine engine = m_containerEngine;
         const bool dry = dryRun();
-        m_queue->enqueue(
-            tr("Remove %n unused container image(s)", nullptr, int(ids.size())), Source::Container,
-            [engine, ids, dry] { return makeContainerRemovalJob(engine, ContainerObject::Image, ids, dry); },
-            {engine.removeCommandLine(ContainerObject::Image, ids)});
+        const QMap<QString, QStringList> byEngine = imagesByEngine(keys);
+        for (auto it = byEngine.cbegin(); it != byEngine.cend(); ++it) {
+            const ContainerEngine engine = containerEngine(it.key());
+            const QStringList ids = it.value();
+            m_queue->enqueue(
+                tr("Remove %n unused %1 image(s)", nullptr, int(ids.size())).arg(engine.displayName()),
+                Source::Container,
+                [engine, ids, dry] { return makeContainerRemovalJob(engine, ContainerObject::Image, ids, dry); },
+                {engine.removeCommandLine(ContainerObject::Image, ids)});
+        }
         return 1;
     }
     if (id == QLatin1String("launchers")) {
@@ -688,5 +708,14 @@ int RemovalController::cleanSection(const QString &id, const QStringList &select
         return 1;
     }
     return 0;
+}
+ContainerEngine RemovalController::containerEngine(const QString &program) const
+{
+    for (const ContainerEngine &e : m_containerEngines) {
+        if (e.program() == program) {
+            return e;
+        }
+    }
+    return ContainerEngine(program);
 }
 } // namespace Wrangler

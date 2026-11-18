@@ -31,7 +31,8 @@ class RemovalController : public QObject
     bool dryRun() const { return m_exec.mode() == Executors::DryRun; }
     Executors executors() const { return m_exec; }
     // Which container engine the cleanup of unused images asks (tests give it a fake).
-    void setContainerEngine(const ContainerEngine &engine) { m_containerEngine = engine; }
+    void setContainerEngine(const ContainerEngine &engine) { m_containerEngines = {engine}; }
+    void setContainerEngines(const QList<ContainerEngine> &engines) { m_containerEngines = engines; }
     bool helperInstalled() const;
     QVariantList sections() const { return m_sections; }
     bool scanning() const { return m_scanning; }
@@ -67,7 +68,8 @@ class RemovalController : public QObject
     JobQueue *m_queue;
     Executors m_exec;
     AppImagePaths m_appImagePaths;
-    ContainerEngine m_containerEngine = ContainerEngine::podman();
+    QList<ContainerEngine> m_containerEngines = ContainerEngine::installed();
+    ContainerEngine containerEngine(const QString &program) const;
     QVariantList m_sections;
     QHash<QString, SectionData> m_data;
     bool m_scanning = false;

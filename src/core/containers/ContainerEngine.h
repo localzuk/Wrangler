@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -31,8 +32,8 @@ struct ContainerObject {
     QString mountpoint;     // a volume's folder
 };
 
-// Asks a container engine (Podman) what it holds, through its own command line. Nothing here changes anything except
-// remove(), and that only runs the engine's own rm commands without force.
+// Asks a container engine (Podman or Docker) what it holds, through its own command line. Nothing here changes anything
+// except remove(), and that only runs the engine's own rm commands without force.
 class ContainerEngine
 {
   public:
@@ -42,9 +43,14 @@ class ContainerEngine
 
     explicit ContainerEngine(const QString &program = QStringLiteral("podman"), Runner runner = {});
     static ContainerEngine podman() { return ContainerEngine(QStringLiteral("podman")); }
+    static ContainerEngine docker() { return ContainerEngine(QStringLiteral("docker")); }
+    // Every engine installed on this machine (Podman, Docker), each asked separately.
+    static QList<ContainerEngine> installed();
 
     QString program() const { return m_program; }
     QString displayName() const;
+    // Docker answers differently from Podman (its listings are tables of strings, its inspect output is the detail).
+    bool isDocker() const { return m_program.startsWith(QLatin1String("docker")); }
     bool available() const;
     // Everything: images, containers and volumes. Measures volume folders, so run it off the main thread.
     QList<ContainerObject> scan() const;
@@ -55,7 +61,7 @@ class ContainerEngine
     // Images only: quick, for the cleanup list.
     QList<ContainerObject> scanImages() const;
 
-    // The command that removes something, without force: "podman rmi <id>", "podman rm <id>", "podman volume rm
+    // The command that removes something, without force: "<engine> rmi <id>", "<engine> rm <id>", "<engine> volume rm
     // <name>".
     QStringList removeArgs(ContainerObject::Type type, const QStringList &ids) const;
     QString removeCommandLine(ContainerObject::Type type, const QStringList &ids) const;
@@ -64,8 +70,18 @@ class ContainerEngine
     static QList<ContainerObject> parseImages(const QByteArray &json);
     static QList<ContainerObject> parseContainers(const QByteArray &json);
     static QList<ContainerObject> parseVolumes(const QByteArray &json);
+    // Docker's `inspect` output (a JSON array) for images, containers and volumes. `imageUse` fills in usedBy.
+    static QList<ContainerObject> parseDockerImages(const QByteArray &inspectJson);
+    static QList<ContainerObject> parseDockerContainers(const QByteArray &inspectJson);
+    static QList<ContainerObject> parseDockerVolumes(const QByteArray &inspectJson);
+    // `docker system df -v --format json`: volume name -> bytes (the daemon's own count, for folders we cannot read).
+    static QHash<QString, qint64> parseDockerVolumeSizes(const QByteArray &json);
+    // "1.5GB", "512kB", "0B" as docker prints them (decimal units).
+    static qint64 parseSize(const QString &text);
 
   private:
+    QList<ContainerObject> scanDocker() const;
+    QStringList lines(const QStringList &args, bool *ok = nullptr) const;
     QString m_program;
     Runner m_runner;
     bool m_custom = false; // a runner was supplied (tests): no need for the real program to exist

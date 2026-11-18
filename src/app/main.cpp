@@ -177,7 +177,7 @@ int main(int argc, char *argv[])
         composite->addBackend(appImageBackend);
         gamesBackend = new Wrangler::GamesBackend;
         composite->addBackend(gamesBackend);
-        composite->addBackend(new Wrangler::ContainerBackend);
+        composite->addBackend(new Wrangler::ContainerBackend(Wrangler::ContainerEngine::installed()));
         backend = composite;
     }
 

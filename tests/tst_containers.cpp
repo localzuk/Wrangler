@@ -146,6 +146,81 @@ class ContainersTest : public QObject
         QCOMPARE(ContainerEngine::parseContainers("").size(), 0);
     }
 
+    void dockerOutputIsParsedAndScannedThroughItsInspectCommands()
+    {
+        const QByteArray img = R"([{"Id":"sha256:aaaa1111","RepoTags":["nginx:latest","nginx:1"],"Size":150000000,
+            "Created":"2026-01-02T03:04:05.000000000Z"},
+            {"Id":"sha256:bbbb2222","RepoTags":[],"Size":1000,"Created":"2026-01-01T00:00:00Z"}])";
+        const auto images = ContainerEngine::parseDockerImages(img);
+        QCOMPARE(images.size(), 2);
+        QCOMPARE(images.at(0).id, QStringLiteral("aaaa1111")); // "sha256:" is dropped
+        QCOMPARE(images.at(0).name, QStringLiteral("nginx:latest"));
+        QCOMPARE(images.at(0).otherNames, QStringList{QStringLiteral("nginx:1")});
+        QVERIFY(images.at(0).created > 0);
+        QVERIFY(images.at(1).dangling);
+
+        const QByteArray ctr = R"([{"Id":"cccc3333","Name":"/web","Image":"sha256:aaaa1111","SizeRw":2048,
+            "State":{"Status":"running"},"Config":{"Image":"nginx:latest",
+            "Labels":{"com.docker.compose.project":"site"}}}])";
+        const auto containers = ContainerEngine::parseDockerContainers(ctr);
+        QCOMPARE(containers.size(), 1);
+        QCOMPARE(containers.at(0).name, QStringLiteral("web"));
+        QCOMPARE(containers.at(0).imageId, QStringLiteral("aaaa1111"));
+        QCOMPARE(containers.at(0).state, QStringLiteral("running"));
+        QCOMPARE(containers.at(0).project, QStringLiteral("site"));
+        QCOMPARE(containers.at(0).size, qint64(2048));
+        QCOMPARE(ContainerEngine::parseDockerImages("junk").size(), 0);
+
+        QCOMPARE(ContainerEngine::parseSize(QStringLiteral("1.5GB")), qint64(1500000000));
+        QCOMPARE(ContainerEngine::parseSize(QStringLiteral("512kB")), qint64(512000));
+        QCOMPARE(ContainerEngine::parseSize(QStringLiteral("0B")), qint64(0));
+        const auto sizes = ContainerEngine::parseDockerVolumeSizes(R"({"Volumes":[{"Name":"data","Size":"2MB"}]})");
+        QCOMPARE(sizes.value(QStringLiteral("data")), qint64(2000000));
+
+        // A whole scan, answered by a fake docker: ids first, then one inspect per kind.
+        const ContainerEngine e(QStringLiteral("docker"), [&](const QStringList &a, bool *ok, QByteArray *) {
+            *ok = true;
+            if (a.value(0) == QLatin1String("images")) {
+                return QByteArray("sha256:aaaa1111\nsha256:bbbb2222\nsha256:aaaa1111\n");
+            }
+            if (a.value(0) == QLatin1String("image") && a.value(1) == QLatin1String("inspect")) {
+                return img;
+            }
+            if (a.value(0) == QLatin1String("ps")) {
+                return QByteArray("cccc3333\n");
+            }
+            if (a.value(0) == QLatin1String("container") && a.value(1) == QLatin1String("inspect")) {
+                return ctr;
+            }
+            if (a.value(0) == QLatin1String("volume") && a.value(1) == QLatin1String("ls")) {
+                return QByteArray("data\n");
+            }
+            if (a.value(0) == QLatin1String("volume") && a.value(1) == QLatin1String("inspect")) {
+                return QByteArray(R"([{"Name":"data","Mountpoint":"/nonexistent/root-only"}])");
+            }
+            if (a.value(0) == QLatin1String("system")) {
+                return QByteArray(R"({"Volumes":[{"Name":"data","Size":"2MB"}]})");
+            }
+            return QByteArray();
+        });
+        QVERIFY(e.isDocker());
+        QCOMPARE(e.displayName(), QStringLiteral("Docker"));
+        const auto all = e.scan();
+        QCOMPARE(all.size(), 4);
+        QCOMPARE(all.at(0).usedBy, 1); // the container's image
+        QCOMPARE(all.at(1).usedBy, 0);
+        QCOMPARE(all.at(3).size, qint64(2000000)); // the daemon's count, since the folder is root's
+
+        // Both engines side by side keep their items apart by the prefix of the id.
+        ContainerBackend backend(QList<ContainerEngine>{e});
+        const Inventory inv = backend.readInventory();
+        QVERIFY(!inv.items.isEmpty());
+        QVERIFY(inv.items.first().ref.id.startsWith(QStringLiteral("docker:image:")));
+        QCOMPARE(inv.items.first().origin, QStringLiteral("Docker"));
+        QCOMPARE(e.removeCommandLine(ContainerObject::Image, {QStringLiteral("aaaa1111")}),
+                 QStringLiteral("docker rmi aaaa1111"));
+    }
+
     void removeCommandsNeverForce()
     {
         const ContainerEngine e = ContainerEngine::podman();
@@ -353,7 +428,7 @@ class ContainersTest : public QObject
         const QVariantList items = section.value(QStringLiteral("items")).toList();
         QCOMPARE(items.size(), 1);
         QCOMPARE(items.first().toMap().value(QStringLiteral("key")).toString(),
-                 QString(QStringLiteral("image:") +
+                 QString(QStringLiteral("image:podman:") +
                          QString(QStringLiteral("bbbbbbbbbbbb2222222222222222222222222222222222222222222222222222"))));
         const QStringList keys{items.first().toMap().value(QStringLiteral("key")).toString()};
         const QVariantMap pv = removal.previewSection(QStringLiteral("container-images"), keys);

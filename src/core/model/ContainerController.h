@@ -21,7 +21,13 @@ class ContainerController : public QObject
     Q_OBJECT
   public:
     ContainerController(ItemListModel *inventory, JobQueue *queue, const Executors &executors,
-                        const ContainerEngine &engine = ContainerEngine::podman(), QObject *parent = nullptr);
+                        const QList<ContainerEngine> &engines = ContainerEngine::installed(),
+                        QObject *parent = nullptr);
+    ContainerController(ItemListModel *inventory, JobQueue *queue, const Executors &executors,
+                        const ContainerEngine &engine, QObject *parent = nullptr)
+        : ContainerController(inventory, queue, executors, QList<ContainerEngine>{engine}, parent)
+    {
+    }
 
     // {ok, title, kind, name, body, danger, blocked, blockers[], command, size}
     Q_INVOKABLE QVariantMap preview(const QString &refKey) const;
@@ -35,6 +41,8 @@ class ContainerController : public QObject
     ItemListModel *m_inventory;
     JobQueue *m_queue;
     Executors m_exec;
-    ContainerEngine m_engine;
+    // The engine that holds an item, by the program name its id starts with.
+    ContainerEngine engineFor(const QString &program) const;
+    QList<ContainerEngine> m_engines;
 };
 } // namespace Wrangler

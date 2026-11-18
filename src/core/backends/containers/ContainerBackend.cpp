@@ -10,7 +10,8 @@
 
 namespace Wrangler
 {
-ContainerBackend::ContainerBackend(const ContainerEngine &engine, QObject *parent) : Backend(parent), m_engine(engine)
+ContainerBackend::ContainerBackend(const QList<ContainerEngine> &engines, QObject *parent)
+    : Backend(parent), m_engines(engines)
 {
 }
 
@@ -45,22 +46,33 @@ ContainerObject::Type ContainerBackend::typeOf(const QString &kind)
 
 Inventory ContainerBackend::readInventory() const
 {
+    Inventory all;
+    for (const ContainerEngine &e : m_engines) {
+        const Inventory one = readInventory(e);
+        all.items += one.items;
+        all.edges += one.edges;
+    }
+    return all;
+}
+
+Inventory ContainerBackend::readInventory(const ContainerEngine &eng) const
+{
     Inventory inv;
-    if (!m_engine.available()) {
+    if (!eng.available()) {
         return inv;
     }
-    const QList<ContainerObject> objects = m_engine.scan();
+    const QList<ContainerObject> objects = eng.scan();
     // A container needs its image: that is the link the dependency views show.
     QHash<QString, ItemRef> imageById;
     for (const ContainerObject &o : objects) {
         if (o.type == ContainerObject::Image) {
-            imageById.insert(o.id, {Source::Container, itemId(m_engine.program(), o)});
+            imageById.insert(o.id, {Source::Container, itemId(eng.program(), o)});
         }
     }
-    const QString engine = m_engine.displayName();
+    const QString engine = eng.displayName();
     for (const ContainerObject &o : objects) {
         Item it;
-        it.ref = {Source::Container, itemId(m_engine.program(), o)};
+        it.ref = {Source::Container, itemId(eng.program(), o)};
         it.installedSize = o.size;
         it.kind = Kind::Data;
         it.explicitlyInstalled = true; // things you made or pulled; the leftovers are found by their own wording

@@ -11,9 +11,19 @@
 namespace Wrangler
 {
 ContainerController::ContainerController(ItemListModel *inventory, JobQueue *queue, const Executors &executors,
-                                         const ContainerEngine &engine, QObject *parent)
-    : QObject(parent), m_inventory(inventory), m_queue(queue), m_exec(executors), m_engine(engine)
+                                         const QList<ContainerEngine> &engines, QObject *parent)
+    : QObject(parent), m_inventory(inventory), m_queue(queue), m_exec(executors), m_engines(engines)
 {
+}
+
+ContainerEngine ContainerController::engineFor(const QString &program) const
+{
+    for (const ContainerEngine &e : m_engines) {
+        if (e.program() == program) {
+            return e;
+        }
+    }
+    return ContainerEngine(program);
 }
 
 QVariantMap ContainerController::preview(const QString &refKey) const
@@ -27,6 +37,7 @@ QVariantMap ContainerController::preview(const QString &refKey) const
     }
     const ContainerBackend::Parsed p = ContainerBackend::parseItemId(ref.id);
     const ContainerObject::Type type = ContainerBackend::typeOf(p.kind);
+    const ContainerEngine engine = engineFor(p.engine);
     const QVariantMap d = m_inventory->details(refKey);
     const QString name = d.value(QStringLiteral("name")).toString();
     const QString size = QLocale().formattedDataSize(d.value(QStringLiteral("installedSize")).toLongLong());
@@ -35,7 +46,7 @@ QVariantMap ContainerController::preview(const QString &refKey) const
     switch (type) {
     case ContainerObject::Image: {
         title = tr("Remove the image %1?").arg(name);
-        const QStringList users = m_engine.containersUsingImage(p.id);
+        const QStringList users = engine.containersUsingImage(p.id);
         if (!users.isEmpty()) {
             blockers << tr("It is used by %n container(s): %1. Remove those first.", nullptr, int(users.size()))
                             .arg(users.join(QStringLiteral(", ")));
@@ -46,8 +57,8 @@ QVariantMap ContainerController::preview(const QString &refKey) const
     }
     case ContainerObject::Container: {
         title = tr("Remove the container %1?").arg(name);
-        const QString state = QString::fromUtf8(m_engine.run({QStringLiteral("inspect"), QStringLiteral("--format"),
-                                                              QStringLiteral("{{.State.Status}}"), p.id}))
+        const QString state = QString::fromUtf8(engine.run({QStringLiteral("inspect"), QStringLiteral("--format"),
+                                                            QStringLiteral("{{.State.Status}}"), p.id}))
                                   .trimmed();
         if (state == QLatin1String("running") || state == QLatin1String("paused")) {
             blockers << tr("It is %1. Stop it first.").arg(state);
@@ -58,7 +69,7 @@ QVariantMap ContainerController::preview(const QString &refKey) const
     }
     case ContainerObject::Volume: {
         title = tr("Remove the volume %1?").arg(name);
-        const QStringList users = m_engine.containersUsingVolume(p.id);
+        const QStringList users = engine.containersUsingVolume(p.id);
         if (!users.isEmpty()) {
             blockers << tr("It is used by %n container(s): %1. Remove those first.", nullptr, int(users.size()))
                             .arg(users.join(QStringLiteral(", ")));
@@ -75,7 +86,7 @@ QVariantMap ContainerController::preview(const QString &refKey) const
     out[QStringLiteral("body")] = body;
     out[QStringLiteral("blockers")] = blockers;
     out[QStringLiteral("blocked")] = !blockers.isEmpty();
-    out[QStringLiteral("command")] = m_engine.removeCommandLine(type, {p.id});
+    out[QStringLiteral("command")] = engine.removeCommandLine(type, {p.id});
     out[QStringLiteral("size")] = d.value(QStringLiteral("installedSize"));
     return out;
 }
@@ -93,7 +104,7 @@ int ContainerController::remove(const QString &refKey)
     }
     const ContainerBackend::Parsed p = ContainerBackend::parseItemId(m_inventory->itemRef(refKey).id);
     const ContainerObject::Type type = ContainerBackend::typeOf(p.kind);
-    const ContainerEngine engine = m_engine;
+    const ContainerEngine engine = engineFor(p.engine);
     const bool dry = m_exec.mode() == Executors::DryRun;
     return m_queue->enqueue(tr("Remove %1 %2").arg(p.kind, pv.value(QStringLiteral("name")).toString()),
                             Source::Container,
