@@ -19,6 +19,31 @@ void Job::reportProgress(int percent)
     QMetaObject::invokeMethod(this, [this, percent] { Q_EMIT progress(percent); }, Qt::QueuedConnection);
 }
 
+void Job::reportStatus(const QVariantMap &status)
+{
+    QMetaObject::invokeMethod(this, [this, status] { Q_EMIT this->status(status); }, Qt::QueuedConnection);
+}
+
+double RateTracker::update(qint64 doneBytes)
+{
+    if (!m_clock.isValid()) {
+        m_clock.start();
+        m_lastMs = 0;
+        m_lastBytes = doneBytes;
+        return m_rate;
+    }
+    const qint64 now = m_clock.elapsed();
+    if (now - m_lastMs < 500) { // too soon to say anything new
+        return m_rate;
+    }
+    const double instant = double(doneBytes - m_lastBytes) * 1000.0 / double(now - m_lastMs);
+    // Smoothed, so a stalled second or a burst does not make the estimate jump about.
+    m_rate = m_rate <= 0 ? qMax(0.0, instant) : m_rate * 0.7 + qMax(0.0, instant) * 0.3;
+    m_lastMs = now;
+    m_lastBytes = doneBytes;
+    return m_rate;
+}
+
 void Job::finish(const JobOutcome &outcome)
 {
     QMetaObject::invokeMethod(
@@ -105,6 +130,7 @@ void SequenceJob::next()
     m_current->setParent(this);
     const int index = m_index;
     connect(m_current, &Job::logLine, this, [this](const QString &line) { log(line); });
+    connect(m_current, &Job::status, this, [this](const QVariantMap &s) { reportStatus(s); });
     connect(m_current, &Job::progress, this,
             [this, index](int p) { reportProgress((index * 100 + p) / int(m_steps.size())); });
     connect(m_current, &Job::finished, this, [this, index](bool ok) {

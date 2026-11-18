@@ -6,6 +6,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <functional>
 
@@ -36,6 +37,9 @@ struct Context {
     int remoteFileSigLevel = -1;
     std::function<void(const QString &)> log;
     std::function<void(int)> progress;
+    // What is happening now, for a progress page: see Job::reportStatus for the keys. Called often; the receiver
+    // should be cheap.
+    std::function<void(const QVariantMap &)> status;
 };
 
 struct Result {

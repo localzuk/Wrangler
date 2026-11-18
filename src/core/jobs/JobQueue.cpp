@@ -221,6 +221,13 @@ void JobQueue::start(int row)
         }
         changed(rr, {LogRole});
     });
+    connect(job, &Job::status, this, [this, id](const QVariantMap &s) {
+        const int rr = rowOf(id);
+        if (rr >= 0) {
+            m_records[rr].status = s;
+            changed(rr, {StatusRole});
+        }
+    });
     connect(job, &Job::progress, this, [this, id](int p) {
         const int rr = rowOf(id);
         if (rr >= 0) {
@@ -239,6 +246,7 @@ void JobQueue::finishRecord(int id, bool ok)
         return;
     }
     Record &r = m_records[row];
+    r.status.clear();                              // a finished job is no longer "downloading"
     if (r.state == Running || r.state == Failed) { // Failed: the factory could not even build the job
         if (r.job) {
             r.summary = r.job->summary();
@@ -342,15 +350,28 @@ QVariant JobQueue::data(const QModelIndex &index, int role) const
     }
     case ActiveRole:
         return r.state == Queued || r.state == Running;
+    case StatusRole:
+        return r.status;
+    case StartedMsRole:
+        return r.started.isValid() ? double(r.started.toMSecsSinceEpoch()) : 0.0;
     }
     return {};
 }
 
 QHash<int, QByteArray> JobQueue::roleNames() const
 {
-    return {{IdRole, "jobId"},        {TitleRole, "title"},         {SourceNameRole, "sourceName"},
-            {StateRole, "state"},     {StateNameRole, "stateName"}, {ProgressRole, "progress"},
-            {StartedRole, "started"}, {FinishedRole, "finished"},   {SummaryRole, "summary"},
-            {LogRole, "log"},         {ActiveRole, "active"}};
+    return {{IdRole, "jobId"},
+            {TitleRole, "title"},
+            {SourceNameRole, "sourceName"},
+            {StateRole, "state"},
+            {StateNameRole, "stateName"},
+            {ProgressRole, "progress"},
+            {StartedRole, "started"},
+            {FinishedRole, "finished"},
+            {SummaryRole, "summary"},
+            {LogRole, "log"},
+            {ActiveRole, "active"},
+            {StatusRole, "status"},
+            {StartedMsRole, "startedMs"}};
 }
 } // namespace Wrangler

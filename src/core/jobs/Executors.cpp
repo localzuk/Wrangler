@@ -21,6 +21,7 @@ Alpm::Context withCallbacks(Alpm::Context ctx, Job &job)
 {
     ctx.log = [&job](const QString &l) { job.log(l); };
     ctx.progress = [&job](int p) { job.reportProgress(p); };
+    ctx.status = [&job](const QVariantMap &s) { job.reportStatus(s); };
     return ctx;
 }
 } // namespace

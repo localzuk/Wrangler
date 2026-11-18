@@ -45,6 +45,8 @@ class JobQueue : public QAbstractListModel
         SummaryRole,
         LogRole,
         ActiveRole,
+        StatusRole,
+        StartedMsRole,
     };
 
     explicit JobQueue(QObject *parent = nullptr);
@@ -87,6 +89,7 @@ class JobQueue : public QAbstractListModel
         int progress = 0;
         QDateTime started, finished;
         QString summary;
+        QVariantMap status;
         QStringList log;
         QStringList commands;
         std::function<Job *()> factory;

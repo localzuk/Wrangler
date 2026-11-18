@@ -98,6 +98,9 @@ void KAuthJob::execute()
         if (data.contains(QStringLiteral("log"))) {
             log(data.value(QStringLiteral("log")).toString());
         }
+        if (data.contains(QStringLiteral("status"))) {
+            reportStatus(data.value(QStringLiteral("status")).toMap());
+        }
     });
     connect(m_exec, &KJob::percentChanged, this,
             [this](KJob *, unsigned long percent) { reportProgress(int(percent)); });

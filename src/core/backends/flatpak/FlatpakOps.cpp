@@ -146,6 +146,80 @@ QString kindOfRef(const QString &ref)
     return ref.startsWith(QLatin1String("app/")) ? QStringLiteral("app") : QStringLiteral("runtime");
 }
 
+// Progress for a transaction that really runs: how much of everything it will download is done, and how fast.
+struct RunStatus {
+    Job *job = nullptr;
+    qint64 total = 0;       // bytes the whole transaction will download
+    qint64 doneBefore = 0;  // bytes of the operations already finished
+    qint64 currentSize = 0; // download size of the operation in progress
+    int count = 0, index = 0;
+    RateTracker rate;
+    QString ref;
+};
+
+gboolean onRunReady(FlatpakTransaction *t, gpointer data)
+{
+    auto *st = static_cast<RunStatus *>(data);
+    GList *ops = flatpak_transaction_get_operations(t);
+    for (GList *l = ops; l; l = l->next) {
+        auto *op = static_cast<FlatpakTransactionOperation *>(l->data);
+        const auto type = flatpak_transaction_operation_get_operation_type(op);
+        if (type == FLATPAK_TRANSACTION_OPERATION_INSTALL || type == FLATPAK_TRANSACTION_OPERATION_UPDATE ||
+            type == FLATPAK_TRANSACTION_OPERATION_INSTALL_BUNDLE) {
+            st->total += qint64(flatpak_transaction_operation_get_download_size(op));
+            ++st->count;
+        }
+    }
+    g_list_free_full(ops, g_object_unref);
+    return TRUE; // go ahead
+}
+
+void onProgressChanged(FlatpakTransactionProgress *p, gpointer data)
+{
+    auto *st = static_cast<RunStatus *>(data);
+    const int pct = flatpak_transaction_progress_get_progress(p);
+    const qint64 sent = qint64(flatpak_transaction_progress_get_bytes_transferred(p));
+    char *status = flatpak_transaction_progress_get_status(p);
+    const qint64 current = sent > 0 ? sent : st->currentSize * pct / 100;
+    const qint64 done = st->total > 0 ? qMin(st->total, st->doneBefore + current) : -1;
+    const double rate = done >= 0 ? st->rate.update(done) : 0;
+    st->job->reportStatus(
+        {{QStringLiteral("phase"),
+          flatpak_transaction_progress_get_is_estimating(p) ? QStringLiteral("prepare") : QStringLiteral("download")},
+         {QStringLiteral("text"), QStringLiteral("%1: %2").arg(st->ref, str(status))},
+         {QStringLiteral("done"), double(done)},
+         {QStringLiteral("total"), double(st->total > 0 ? st->total : -1)},
+         {QStringLiteral("rate"), rate},
+         {QStringLiteral("step"), st->index},
+         {QStringLiteral("steps"), st->count},
+         {QStringLiteral("percent"), st->total > 0 ? int(done * 100 / st->total) : pct}});
+    if (st->total > 0) {
+        st->job->reportProgress(int(done * 100 / st->total));
+    }
+    g_free(status);
+}
+
+void onNewOperation(FlatpakTransaction *, FlatpakTransactionOperation *op, FlatpakTransactionProgress *progress,
+                    gpointer data)
+{
+    auto *st = static_cast<RunStatus *>(data);
+    if (st->index > 0) {
+        st->doneBefore += st->currentSize;
+    }
+    ++st->index;
+    st->currentSize = qint64(flatpak_transaction_operation_get_download_size(op));
+    // A friendly name: "org.kde.krita" from "app/org.kde.krita/x86_64/stable".
+    st->ref = str(flatpak_transaction_operation_get_ref(op)).section(QLatin1Char('/'), 1, 1);
+    g_signal_connect(progress, "changed", G_CALLBACK(onProgressChanged), st);
+    onProgressChanged(progress, st);
+}
+
+void watchProgress(FlatpakTransaction *t, RunStatus *st)
+{
+    g_signal_connect(t, "ready", G_CALLBACK(onRunReady), st);
+    g_signal_connect(t, "new-operation", G_CALLBACK(onNewOperation), st);
+}
+
 gboolean onReady(FlatpakTransaction *t, gpointer data)
 {
     auto *st = static_cast<PlanState *>(data);
@@ -340,6 +414,9 @@ JobOutcome update(const QList<FlatpakRefId> &refs, Job &job)
             flatpak_transaction_add_update(t, r.full().toUtf8().constData(), nullptr, nullptr, &err);
             g_clear_error(&err);
         }
+        RunStatus status;
+        status.job = &job;
+        watchProgress(t, &status);
         CancelScope cancel(job);
         if (!flatpak_transaction_run(t, cancel.cancellable, &err)) {
             outcome =
@@ -446,6 +523,9 @@ JobOutcome install(const QString &installation, const QString &remote, const QSt
                        QObject::tr("Could not start a Flatpak transaction: %1").arg(str(err ? err->message : nullptr))};
         } else {
             job.log(QObject::tr("installing %1 from %2").arg(ref, remote));
+            RunStatus status;
+            status.job = &job;
+            watchProgress(t, &status);
             CancelScope cancel(job);
             if (!flatpak_transaction_add_install(t, remote.toUtf8().constData(), ref.toUtf8().constData(), nullptr,
                                                  &err) ||

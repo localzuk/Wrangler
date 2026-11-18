@@ -145,6 +145,9 @@ class AlpmHelper : public QObject
         Wrangler::Alpm::Context ctx; // defaults are the live system
         ctx.log = [](const QString &line) { HelperSupport::progressStep(QVariantMap{{QStringLiteral("log"), line}}); };
         ctx.progress = [](int percent) { HelperSupport::progressStep(percent); };
+        ctx.status = [](const QVariantMap &s) {
+            HelperSupport::progressStep(QVariantMap{{QStringLiteral("status"), s}});
+        };
         return ctx;
     }
 

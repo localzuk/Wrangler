@@ -44,6 +44,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QThread>
 #include <QTimer>
 #include <memory>
 
@@ -358,9 +359,39 @@ int main(int argc, char *argv[])
             qWarning().noquote() << e.toString();
         }
     });
+    // `--fake --page demo-job` follows a pretend download, so the progress page can be seen (and photographed)
+    // without a real package manager: a 1.2 GiB download at about 25 MiB/s, then an install.
+    QString startupPage = parser.value(pageOpt);
+    if (parser.isSet(fakeOpt) && startupPage == QLatin1String("demo-job")) {
+        const int demo =
+            jobs.enqueue(QStringLiteral("Install krita"), Wrangler::Source::Native,
+                         [] {
+                             return new Wrangler::FunctionJob([](Wrangler::Job &job) {
+                                 const qint64 total = qint64(1.2 * 1024 * 1024 * 1024);
+                                 job.log(QStringLiteral("downloading krita-5.2.9-1-x86_64.pkg.tar.zst"));
+                                 for (qint64 done = 0; done < total * 6 / 10 && !job.cancelRequested();
+                                      done += 25 * 1024 * 1024 / 4) {
+                                     job.reportStatus({{QStringLiteral("phase"), QStringLiteral("download")},
+                                                       {QStringLiteral("text"),
+                                                        QStringLiteral("Downloading krita-5.2.9-1-x86_64.pkg.tar.zst")},
+                                                       {QStringLiteral("done"), double(done)},
+                                                       {QStringLiteral("total"), double(total)},
+                                                       {QStringLiteral("rate"), 25.0 * 1024 * 1024},
+                                                       {QStringLiteral("percent"), int(done * 100 / total)}});
+                                     QThread::msleep(100);
+                                 }
+                                 for (int i = 0; i < 600 && !job.cancelRequested(); ++i) {
+                                     QThread::msleep(100);
+                                 }
+                                 return Wrangler::JobOutcome{true, QStringLiteral("Done")};
+                             });
+                         },
+                         {QStringLiteral("pacman -Syu --needed -- krita")});
+        startupPage = QStringLiteral("job:") + QString::number(demo);
+    }
     engine.setInitialProperties({{u"inventory"_s, QVariant::fromValue(&inventory)},
                                  {u"filtered"_s, QVariant::fromValue(&filtered)},
-                                 {u"startup"_s, parser.value(pageOpt)},
+                                 {u"startup"_s, startupPage},
                                  {u"appImages"_s, QVariant::fromValue(&appImages)},
                                  {u"removal"_s, QVariant::fromValue(&removal)},
                                  {u"installer"_s, QVariant::fromValue(&installer)},

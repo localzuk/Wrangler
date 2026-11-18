@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include <QElapsedTimer>
 #include <QFuture>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
 
 #include <atomic>
 #include <functional>
@@ -43,10 +45,15 @@ class Job : public QObject
 
     void log(const QString &line);
     void reportProgress(int percent);
+    // What the job is doing right now, for the progress page. Keys (all optional): "phase" (a short word such as
+    // download, verify, install), "text" (a sentence), "done" and "total" (bytes, or -1), "rate" (bytes a second),
+    // "step" and "steps" (item n of m), "percent" (0 to 100 for the current phase, or -1 when it cannot be known).
+    void reportStatus(const QVariantMap &status);
     void finish(const JobOutcome &outcome);
 
   Q_SIGNALS:
     void progress(int percent);
+    void status(const QVariantMap &status);
     void logLine(const QString &line);
     void finished(bool success);
 
@@ -57,6 +64,27 @@ class Job : public QObject
     std::atomic_bool m_cancelRequested{false};
     std::mutex m_cancelMutex;
     std::function<void()> m_cancelHandler;
+};
+
+// Turns a stream of "this many bytes so far" into a smooth speed and a time left, so a long download can say
+// "8.4 MiB/s, about 2 minutes left" rather than only showing a bar. Not thread-safe: use it from one thread.
+class RateTracker
+{
+  public:
+    // Feed the total bytes done so far (across all files). Returns bytes a second, smoothed (0 until it is known).
+    double update(qint64 doneBytes);
+    double rate() const { return m_rate; }
+    // Seconds left for `remainingBytes` at the current speed, or -1 when the speed is not known yet.
+    static qint64 secondsLeft(qint64 remainingBytes, double rate)
+    {
+        return rate > 1 && remainingBytes >= 0 ? qint64(remainingBytes / rate) + 1 : -1;
+    }
+
+  private:
+    QElapsedTimer m_clock;
+    qint64 m_lastMs = 0;
+    qint64 m_lastBytes = 0;
+    double m_rate = 0;
 };
 
 // Runs a function on a worker thread; the function reports through the Job it is given.

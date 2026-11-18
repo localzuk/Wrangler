@@ -6,6 +6,8 @@
 #include "helper/AlpmInternal.h"
 
 #include <QDir>
+#include <QElapsedTimer>
+#include <QHash>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
@@ -18,6 +20,72 @@ namespace
 {
 thread_local const Context *g_ctx = nullptr;
 thread_local QStringList *g_warnings = nullptr;
+
+// How far the transaction has got, for the progress page. A package can be several files downloaded side by side,
+// so the download is counted over all of them against the size the plan promised.
+struct Transfer {
+    qint64 expected = 0;         // bytes the plan says must be downloaded in all (0 when not known)
+    QHash<QString, qint64> done; // per file: bytes so far, or the whole file once it has completed
+    QString phase, text;
+    int step = 0, steps = 0, percent = -1;
+    qint64 lastEmitMs = -1;
+    QString lastPhase;
+    int lastStep = -1;
+    QElapsedTimer clock;
+    double rate = 0;
+    qint64 lastSampleMs = 0, lastSampleBytes = 0;
+
+    qint64 downloaded() const
+    {
+        qint64 sum = 0;
+        for (auto it = done.cbegin(); it != done.cend(); ++it) {
+            sum += it.value();
+        }
+        return sum;
+    }
+};
+thread_local Transfer g_xfer;
+
+void emitStatus(bool force = false)
+{
+    if (!g_ctx || !g_ctx->status) {
+        return;
+    }
+    Transfer &x = g_xfer;
+    if (!x.clock.isValid()) {
+        x.clock.start();
+    }
+    const qint64 now = x.clock.elapsed();
+    // The byte counts fire many times a second and the page does not need them all; but a new phase or the next
+    // package is news, and is always passed on.
+    const bool news = x.phase != x.lastPhase || x.step != x.lastStep;
+    if (!force && !news && x.lastEmitMs >= 0 && now - x.lastEmitMs < 250) {
+        return;
+    }
+    x.lastEmitMs = now;
+    x.lastPhase = x.phase;
+    x.lastStep = x.step;
+    qint64 done = -1, total = -1;
+    if (x.phase == QLatin1String("download") && x.expected > 0) {
+        done = qMin(x.downloaded(), x.expected);
+        total = x.expected;
+        // Speed over the last stretch of at least half a second, smoothed.
+        if (now - x.lastSampleMs >= 500) {
+            const double instant = double(done - x.lastSampleBytes) * 1000.0 / double(now - x.lastSampleMs);
+            x.rate = x.rate <= 0 ? qMax(0.0, instant) : x.rate * 0.7 + qMax(0.0, instant) * 0.3;
+            x.lastSampleMs = now;
+            x.lastSampleBytes = done;
+        }
+    }
+    QVariantMap m{{QStringLiteral("phase"), x.phase},     {QStringLiteral("text"), x.text},
+                  {QStringLiteral("done"), double(done)}, {QStringLiteral("total"), double(total)},
+                  {QStringLiteral("rate"), x.rate},       {QStringLiteral("step"), x.step},
+                  {QStringLiteral("steps"), x.steps},     {QStringLiteral("percent"), x.percent}};
+    if (x.phase == QLatin1String("download") && total > 0) {
+        m[QStringLiteral("percent")] = int(done * 100 / total);
+    }
+    g_ctx->status(m);
+}
 
 QString str(const char *s)
 {
@@ -60,12 +128,22 @@ void eventCb(void *, alpm_event_t *e)
         break;
     case ALPM_EVENT_HOOK_RUN_START:
         note(QStringLiteral("running hook %1").arg(str(e->hook_run.desc)));
+        g_xfer.phase = QStringLiteral("hooks");
+        g_xfer.text = QStringLiteral("Running hook: %1").arg(str(e->hook_run.desc));
+        g_xfer.step = int(e->hook_run.position);
+        g_xfer.steps = int(e->hook_run.total);
+        g_xfer.percent = g_xfer.steps > 0 ? int(g_xfer.step * 100 / g_xfer.steps) : -1;
+        emitStatus();
         break;
     case ALPM_EVENT_DB_RETRIEVE_START:
         note(QStringLiteral("refreshing package databases"));
         break;
     case ALPM_EVENT_INTEGRITY_START:
         note(QStringLiteral("checking package integrity"));
+        g_xfer.phase = QStringLiteral("verify");
+        g_xfer.text = QStringLiteral("Checking package integrity");
+        g_xfer.percent = -1;
+        emitStatus(true);
         break;
     default:
         break;
@@ -117,23 +195,90 @@ void questionCb(void *, alpm_question_t *q)
 
 void downloadCb(void *, const char *filename, alpm_download_event_type_t event, void *data)
 {
-    if (event == ALPM_DOWNLOAD_PROGRESS && g_ctx && g_ctx->progress) {
+    const QString file = str(filename);
+    Transfer &x = g_xfer;
+    switch (event) {
+    case ALPM_DOWNLOAD_INIT:
+        note(QStringLiteral("downloading %1").arg(file));
+        x.phase = QStringLiteral("download");
+        x.text = QStringLiteral("Downloading %1").arg(file);
+        x.done.insert(file, 0);
+        emitStatus(true);
+        break;
+    case ALPM_DOWNLOAD_PROGRESS: {
         const auto *p = static_cast<alpm_download_event_progress_t *>(data);
-        if (p->total > 0) {
-            g_ctx->progress(int(p->downloaded * 100 / p->total));
+        x.phase = QStringLiteral("download");
+        x.text = QStringLiteral("Downloading %1").arg(file);
+        x.done.insert(file, qint64(p->downloaded));
+        if (x.expected <= 0 && p->total > 0 && g_ctx && g_ctx->progress) {
+            g_ctx->progress(int(p->downloaded * 100 / p->total)); // size of the whole plan unknown: this file only
         }
-    } else if (event == ALPM_DOWNLOAD_INIT) {
-        note(QStringLiteral("downloading %1").arg(str(filename)));
+        emitStatus();
+        break;
+    }
+    case ALPM_DOWNLOAD_COMPLETED: {
+        const auto *c = static_cast<alpm_download_event_completed_t *>(data);
+        if (c->result >= 0 && c->total > 0) {
+            x.done.insert(file, qint64(c->total));
+        }
+        emitStatus();
+        break;
+    }
+    default:
+        break;
+    }
+    if (x.expected > 0 && g_ctx && g_ctx->progress) {
+        g_ctx->progress(int(qMin(x.downloaded(), x.expected) * 100 / x.expected));
     }
 }
 
-void progressCb(void *, alpm_progress_t progress, const char *, int percent, size_t howmany, size_t current)
+void progressCb(void *, alpm_progress_t progress, const char *pkgname, int percent, size_t howmany, size_t current)
 {
-    if (progress == ALPM_PROGRESS_ADD_START || progress == ALPM_PROGRESS_UPGRADE_START) {
-        if (g_ctx && g_ctx->progress && howmany > 0) {
-            g_ctx->progress(int(((current > 0 ? current - 1 : 0) * 100 + size_t(percent)) / howmany));
-        }
+    Transfer &x = g_xfer;
+    const QString name = str(pkgname);
+    const int overall =
+        howmany > 0 ? int(((current > 0 ? current - 1 : 0) * 100 + size_t(percent)) / howmany) : percent;
+    switch (progress) {
+    case ALPM_PROGRESS_ADD_START:
+    case ALPM_PROGRESS_UPGRADE_START:
+    case ALPM_PROGRESS_REINSTALL_START:
+    case ALPM_PROGRESS_DOWNGRADE_START:
+        x.phase = QStringLiteral("install");
+        x.text = QStringLiteral("%1 %2").arg(
+            progress == ALPM_PROGRESS_ADD_START ? QStringLiteral("Installing") : QStringLiteral("Upgrading"), name);
+        break;
+    case ALPM_PROGRESS_INTEGRITY_START:
+        x.phase = QStringLiteral("verify");
+        x.text = QStringLiteral("Checking package integrity");
+        break;
+    case ALPM_PROGRESS_CONFLICTS_START:
+        x.phase = QStringLiteral("verify");
+        x.text = QStringLiteral("Checking for file conflicts");
+        break;
+    case ALPM_PROGRESS_DISKSPACE_START:
+        x.phase = QStringLiteral("verify");
+        x.text = QStringLiteral("Checking there is enough disk space");
+        break;
+    case ALPM_PROGRESS_LOAD_START:
+        x.phase = QStringLiteral("verify");
+        x.text = QStringLiteral("Loading package files");
+        break;
+    case ALPM_PROGRESS_KEYRING_START:
+        x.phase = QStringLiteral("verify");
+        x.text = QStringLiteral("Checking signing keys");
+        break;
+    case ALPM_PROGRESS_REMOVE_START:
+        x.phase = QStringLiteral("remove");
+        x.text = QStringLiteral("Removing %1").arg(name);
+        break;
     }
+    x.step = int(current);
+    x.steps = int(howmany);
+    x.percent = overall;
+    if (g_ctx && g_ctx->progress && progress != ALPM_PROGRESS_REMOVE_START) {
+        g_ctx->progress(overall);
+    }
+    emitStatus();
 }
 
 int parseSigLevel(const QStringList &tokens, int inherited)
@@ -304,6 +449,7 @@ struct ScopedCtx {
     {
         g_ctx = &c;
         g_warnings = warnings;
+        g_xfer = Transfer(); // a fresh count for each transaction
     }
     ~ScopedCtx()
     {
@@ -628,6 +774,11 @@ Result runTransaction(const Context &in, const QStringList &targets, const QStri
         }
     }
     note(QStringLiteral("installing %1 package(s)").arg(now.install.size() + now.upgrade.size()));
+    g_xfer.expected = now.downloadBytes; // so the download can be shown as a share of what is really coming
+    g_xfer.phase = now.downloadBytes > 0 ? QStringLiteral("download") : QStringLiteral("verify");
+    g_xfer.text = now.downloadBytes > 0 ? QStringLiteral("Starting the download")
+                                        : QStringLiteral("Everything needed is already downloaded");
+    emitStatus(true);
     if (alpm_trans_commit(handle.h, &data) != 0) {
         const QString msg = QStringLiteral("The installation failed: %1").arg(failureText(handle.h, data));
         freeTransData(alpm_errno(handle.h), data);

@@ -90,6 +90,7 @@ JobOutcome runChange(const QString &socket, const QString &name, const QJsonObje
     // Follow the change until snapd says it is ready. A cancel asks snapd to abort the change; snapd undoes what it
     // can and the change still ends with a status, which decides what we report.
     QString lastLine;
+    RateTracker tracker;
     bool abortSent = false;
     for (int polls = 0; polls < 7200; ++polls) {
         if (job.cancelRequested() && !abortSent) {
@@ -109,22 +110,42 @@ JobOutcome runChange(const QString &socket, const QString &name, const QJsonObje
             return {false, QObject::tr("Lost contact with snapd while %1 %2").arg(verb, name)};
         }
         const QJsonObject res = QJsonDocument::fromJson(r.body).object().value(QLatin1String("result")).toObject();
-        int done = 0, total = 0;
+        int tasks = 0, tasksDone = 0;
+        QString doing;
+        qint64 bytesDone = -1, bytesTotal = -1;
         for (const QJsonValue &t : res.value(QLatin1String("tasks")).toArray()) {
             const QJsonObject task = t.toObject();
             const QJsonObject prog = task.value(QLatin1String("progress")).toObject();
-            if (task.value(QLatin1String("status")).toString() == QLatin1String("Doing")) {
-                const QString line = task.value(QLatin1String("summary")).toString();
-                if (line != lastLine) {
-                    job.log(line);
-                    lastLine = line;
+            const QString state = task.value(QLatin1String("status")).toString();
+            ++tasks;
+            tasksDone += state == QLatin1String("Done");
+            if (state == QLatin1String("Doing")) {
+                doing = task.value(QLatin1String("summary")).toString();
+                if (doing != lastLine) {
+                    job.log(doing);
+                    lastLine = doing;
+                }
+                // Only the download task counts bytes; the others count steps of their own.
+                if (task.value(QLatin1String("kind")).toString() == QLatin1String("download-snap")) {
+                    bytesDone = qint64(prog.value(QLatin1String("done")).toDouble());
+                    bytesTotal = qint64(prog.value(QLatin1String("total")).toDouble());
                 }
             }
-            done += prog.value(QLatin1String("done")).toInt();
-            total += prog.value(QLatin1String("total")).toInt();
         }
-        if (total > 0) {
-            job.reportProgress(done * 100 / total);
+        if (tasks > 0) {
+            const bool downloading = bytesTotal > 0;
+            const double rate = downloading ? tracker.update(bytesDone) : 0;
+            job.reportStatus(
+                {{QStringLiteral("phase"), downloading ? QStringLiteral("download") : QStringLiteral("work")},
+                 {QStringLiteral("text"), doing},
+                 {QStringLiteral("done"), double(downloading ? bytesDone : -1)},
+                 {QStringLiteral("total"), double(downloading ? bytesTotal : -1)},
+                 {QStringLiteral("rate"), rate},
+                 {QStringLiteral("step"), qMin(tasksDone + 1, tasks)},
+                 {QStringLiteral("steps"), tasks},
+                 {QStringLiteral("percent"),
+                  downloading ? int(bytesDone * 100 / bytesTotal) : tasksDone * 100 / tasks}});
+            job.reportProgress(downloading ? int(bytesDone * 100 / bytesTotal) : tasksDone * 100 / tasks);
         }
         if (res.value(QLatin1String("ready")).toBool()) {
             if (res.value(QLatin1String("status")).toString() == QLatin1String("Done")) {

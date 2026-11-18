@@ -42,6 +42,67 @@ class JobsTest : public QObject
 {
     Q_OBJECT
   private Q_SLOTS:
+    void whatAJobIsDoingReachesThePageAndClearsWhenItEnds()
+    {
+        JobQueue q;
+        ManualJob *job = nullptr;
+        const int id = q.enqueue(QStringLiteral("download"), Source::Native, [&] { return job = new ManualJob; });
+        QTRY_VERIFY(job);
+        QVERIFY(q.job(id).value(QStringLiteral("status")).toMap().isEmpty());
+        QSignalSpy changed(&q, &JobQueue::jobChanged);
+        job->reportStatus({{QStringLiteral("phase"), QStringLiteral("download")},
+                           {QStringLiteral("done"), 400.0},
+                           {QStringLiteral("total"), 1000.0},
+                           {QStringLiteral("rate"), 50.0},
+                           {QStringLiteral("percent"), 40}});
+        QTRY_VERIFY(!q.job(id).value(QStringLiteral("status")).toMap().isEmpty());
+        const QVariantMap st = q.job(id).value(QStringLiteral("status")).toMap();
+        QCOMPARE(st.value(QStringLiteral("done")).toDouble(), 400.0);
+        QCOMPARE(st.value(QStringLiteral("percent")).toInt(), 40);
+        QVERIFY(changed.count() > 0); // the page is told, so the bar moves
+        QVERIFY(q.job(id).value(QStringLiteral("startedMs")).toDouble() > 0);
+
+        job->done(true);
+        QTRY_COMPARE(q.stateOf(id), JobQueue::Succeeded);
+        QVERIFY(q.job(id).value(QStringLiteral("status")).toMap().isEmpty()); // not "downloading" any more
+    }
+
+    void aSequenceShowsItsCurrentStepsStatus()
+    {
+        JobQueue q;
+        QList<SequenceJob::Step> steps;
+        steps.append({QStringLiteral("only step"), [] {
+                          auto *j = new ManualJob;
+                          QTimer::singleShot(0, j, [j] {
+                              j->reportStatus({{QStringLiteral("text"), QStringLiteral("Downloading mesa")}});
+                              QTimer::singleShot(50, j, [j] { j->done(true); });
+                          });
+                          return j;
+                      }});
+        QSignalSpy seen(&q, &JobQueue::jobChanged);
+        const int id = q.enqueue(QStringLiteral("seq"), Source::Native, [steps] { return new SequenceJob(steps); });
+        bool sawText = false;
+        for (int i = 0; i < 100 && !sawText; ++i) {
+            QTest::qWait(20);
+            sawText = q.job(id).value(QStringLiteral("status")).toMap().value(QStringLiteral("text")).toString() ==
+                      QStringLiteral("Downloading mesa");
+        }
+        QVERIFY(sawText);
+        QTRY_COMPARE(q.stateOf(id), JobQueue::Succeeded);
+    }
+
+    void speedIsSmoothedAndTimeLeftFollowsFromIt()
+    {
+        RateTracker r;
+        QCOMPARE(r.update(0), 0.0); // the first sample has nothing to compare with
+        QTest::qWait(700);
+        const double rate = r.update(7'000'000); // about 10 MB/s
+        QVERIFY2(rate > 7'000'000 && rate < 13'000'000, qPrintable(QString::number(rate)));
+        QCOMPARE(r.update(7'000'001), rate); // asked again at once: unchanged, not noisy
+        QCOMPARE(RateTracker::secondsLeft(10'000'000, 10'000'000.0), qint64(2));
+        QCOMPARE(RateTracker::secondsLeft(100, 0.0), qint64(-1)); // speed unknown: no guess
+    }
+
     void jobsRunOneAtATimePerPackageManagerButInParallelAcrossThem()
     {
         JobQueue q;

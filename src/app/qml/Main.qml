@@ -119,6 +119,7 @@ Kirigami.ApplicationWindow {
         }
         else if (kind === "settings") show("settings", settingsPage);
         else if (kind === "sources") show("sources", sourcesPage);
+        else if (kind === "job") showJob(parseInt(name));
         else if (kind === "games") { filtered.sourceMask = 1 << 5; filtered.sortMode = 1; show("installed", installedPage); }
         else if (kind === "map-nogames") { mapHiddenSources = ["5"]; show("map", mapPage); }
         else if (kind === "runtimes") { filtered.runtimesOnly = true; filtered.sortMode = 1; show("installed", installedPage); }
@@ -135,7 +136,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         if (startup !== "" && inventory.count > 0) Qt.callLater(applyStartup);
         if (openAppImage !== "") importPrompt.open();
-        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "games", "runtimes", "map-nogames", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
+        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "games", "runtimes", "map-nogames", "job", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
     }
 
     // The service menu / MIME handler starts us with `--appimage <file>`.

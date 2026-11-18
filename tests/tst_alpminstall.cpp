@@ -142,6 +142,40 @@ class AlpmInstallTest : public QObject
         QCOMPARE(s.reason(QStringLiteral("libfoo")), 1);
     }
 
+    void aTransactionReportsWhatItIsDoingAndHowFarItHasGot()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"),
+                           {{QStringLiteral("app"), QStringLiteral("1.0-1"), {QStringLiteral("libfoo")}},
+                            {QStringLiteral("libfoo")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        const Plan p = planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::Yes);
+        QVERIFY(p.ok);
+        QList<QVariantMap> statuses;
+        s.ctx.status = [&](const QVariantMap &m) { statuses << m; };
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, p.names());
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(!statuses.isEmpty());
+
+        bool installing = false;
+        for (const QVariantMap &m : statuses) {
+            const double total = m.value(QStringLiteral("total")).toDouble();
+            if (total > 0) {
+                QVERIFY(m.value(QStringLiteral("done")).toDouble() <= total); // never past the whole
+                QVERIFY(m.value(QStringLiteral("done")).toDouble() >= 0);
+            }
+            const int pct = m.value(QStringLiteral("percent")).toInt();
+            QVERIFY(pct >= -1 && pct <= 100);
+            if (m.value(QStringLiteral("phase")).toString() == QLatin1String("install")) {
+                installing = true;
+                QVERIFY(m.value(QStringLiteral("steps")).toInt() >= 1); // "installing 1 of 2"
+                QVERIFY(m.value(QStringLiteral("step")).toInt() <= m.value(QStringLiteral("steps")).toInt());
+                QVERIFY(m.value(QStringLiteral("text")).toString().startsWith(QStringLiteral("Installing")));
+            }
+        }
+        QVERIFY(installing);
+    }
+
     void aChangedPlanStopsBeforeAnythingIsInstalled()
     {
         ScratchRoot s;
