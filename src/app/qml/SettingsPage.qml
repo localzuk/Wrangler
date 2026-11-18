@@ -158,7 +158,17 @@ Kirigami.ScrollablePage {
         QQC2.Switch {
             text: i18n("Show an update counter in the system tray")
             checked: page.prefs.trayEnabled
-            onToggled: page.prefs.trayEnabled = checked
+            onToggled: {
+                page.prefs.trayEnabled = checked;
+                // Turning the counter on also starts it at login, which is what it is for; the switch below undoes that.
+                page.prefs.trayAutostart = checked;
+            }
+        }
+        QQC2.Switch {
+            enabled: page.prefs.trayEnabled
+            text: i18n("Start the tray icon automatically when I log in")
+            checked: page.prefs.trayAutostart
+            onToggled: page.prefs.trayAutostart = checked
         }
         RowLayout {
             enabled: page.prefs.trayEnabled
@@ -168,7 +178,7 @@ Kirigami.ScrollablePage {
         }
         QQC2.Label {
             Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
-            text: i18n("The tray icon appears the next time Wrangler starts. Start it at login with “wrangler --tray” to keep just the icon running. It only counts and tells you; it never installs anything.")
+            text: i18n("At login, only the icon starts (“wrangler --tray”), with no window until you open it. The icon appears the next time Wrangler starts. It only counts and tells you; it never installs anything.")
         }
 
         Kirigami.Separator { Layout.fillWidth: true }

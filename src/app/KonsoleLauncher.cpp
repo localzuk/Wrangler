@@ -88,8 +88,29 @@ void KonsoleLauncher::launch(const QString &title, const QStringList &command)
     };
     connect(part, &QObject::destroyed, this, finish);
     connect(window, &TerminalWindow::closed, this, finish);
+    // The Konsole part does not go away when its program ends: it stays on screen showing the end of the output, and
+    // says so with this signal. That is the moment the build is over.
+    if (part->metaObject()->indexOfSignal("terminalExited()") >= 0) {
+        connect(part, SIGNAL(terminalExited()), this, SLOT(onProgramExited()));
+    }
+    m_window = window;
+    m_finish = finish;
     window->show();
     terminal->startProgram(command.first(), command);
+}
+
+void KonsoleLauncher::onProgramExited()
+{
+    if (m_finish) {
+        m_finish();
+    }
+}
+
+void KonsoleLauncher::closeWindow()
+{
+    if (m_window) {
+        m_window->close();
+    }
 }
 
 void KonsoleLauncher::launchExternal(const QStringList &command)

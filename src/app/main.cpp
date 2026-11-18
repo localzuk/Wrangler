@@ -267,6 +267,7 @@ int main(int argc, char *argv[])
 
     // Browse and install: a catalogue index, the user's preferences, and the controller that previews and installs.
     Wrangler::Preferences prefs(appPaths.configFile);
+    prefs.setAutostartDir(appPaths.autostart);
     Wrangler::CatalogService catalogService(catalogPath);
     Wrangler::InstallController installer(&catalogService, &inventory, &jobs, removal.executors(), &removal, &prefs,
                                           appPaths);

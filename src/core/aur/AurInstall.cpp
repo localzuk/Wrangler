@@ -101,6 +101,12 @@ void AurTerminalJob::launchTerminal()
             const bool ok = m_verify && m_verify();
             log(ok ? tr("The package is installed.")
                    : tr("The package is not installed (the build was cancelled or failed)."));
+            if (ok) {
+                m_launcher->closeWindow();
+            } else {
+                log(tr(
+                    "The terminal window is left open so you can read what went wrong. Close it when you are done."));
+            }
             finish({ok, ok ? tr("Installed from the AUR")
                            : tr("Not installed: the terminal was closed before the build finished")});
         },

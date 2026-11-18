@@ -32,6 +32,9 @@ class TerminalLauncher : public QObject
     virtual void launch(const QString &title, const QStringList &command) = 0;
     // A terminal from an earlier launch is still open.
     virtual bool isRunning() const { return false; }
+    // Closes the window of the last launch, if it is still open. Called once the build is known to have worked; after
+    // a failure the window is left open so the output can be read.
+    virtual void closeWindow() {}
   Q_SIGNALS:
     void finished();
 };

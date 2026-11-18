@@ -3,6 +3,14 @@
 
 #include "model/Preferences.h"
 
+#include <QFile>
+
+#include <QSaveFile>
+
+#include <QFileInfo>
+
+#include <QDir>
+
 #include <QSettings>
 
 namespace Wrangler
@@ -202,6 +210,37 @@ void Preferences::setTrayEnabled(bool v)
 {
     m_tray = v;
     save();
+    Q_EMIT changed();
+}
+
+bool Preferences::trayAutostart() const
+{
+    return !m_autostartDir.isEmpty() && QFileInfo::exists(m_autostartDir + QLatin1Char('/') + autostartFileName());
+}
+
+void Preferences::setTrayAutostart(bool on)
+{
+    if (m_autostartDir.isEmpty() || on == trayAutostart()) {
+        return;
+    }
+    const QString path = m_autostartDir + QLatin1Char('/') + autostartFileName();
+    if (on) {
+        QDir().mkpath(m_autostartDir);
+        QSaveFile f(path);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            f.write("[Desktop Entry]\n"
+                    "Type=Application\n"
+                    "Name=Wrangler update counter\n"
+                    "Comment=Shows how many updates are waiting; never installs anything by itself\n"
+                    "Exec=wrangler --tray\n"
+                    "Icon=net.tonyayre.wrangler\n"
+                    "Terminal=false\n"
+                    "X-KDE-autostart-after=panel\n");
+            f.commit();
+        }
+    } else {
+        QFile::remove(path);
+    }
     Q_EMIT changed();
 }
 

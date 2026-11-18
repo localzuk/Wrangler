@@ -25,6 +25,7 @@ class Preferences : public QObject
     Q_PROPERTY(bool appImageHub READ appImageHub WRITE setAppImageHub NOTIFY changed)
     Q_PROPERTY(bool checkNews READ checkNews WRITE setCheckNews NOTIFY changed)
     Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
+    Q_PROPERTY(bool trayAutostart READ trayAutostart WRITE setTrayAutostart NOTIFY changed)
     Q_PROPERTY(int updateCheckHours READ updateCheckHours WRITE setUpdateCheckHours NOTIFY changed)
     Q_PROPERTY(
         QString refreshPolicy READ refreshPolicy WRITE setRefreshPolicy NOTIFY changed) // launch | daily | manual
@@ -53,6 +54,13 @@ class Preferences : public QObject
     void setCheckNews(bool v);
     bool trayEnabled() const { return m_tray; }
     void setTrayEnabled(bool v);
+    // Start the tray icon (wrangler --tray) when the user logs in: a desktop entry in the user's autostart folder. The
+    // entry itself is the truth, so this also reflects one made or removed by hand. With no folder set (tests), it
+    // does nothing.
+    void setAutostartDir(const QString &dir) { m_autostartDir = dir; }
+    bool trayAutostart() const;
+    void setTrayAutostart(bool on);
+    static QString autostartFileName() { return QStringLiteral("net.tonyayre.wrangler-tray.desktop"); }
     int updateCheckHours() const { return m_checkHours; }
     void setUpdateCheckHours(int h);
     QString refreshPolicy() const { return m_refresh; }
@@ -75,6 +83,7 @@ class Preferences : public QObject
     void save() const;
 
     QString m_file;
+    QString m_autostartDir;
     QStringList m_order, m_enabled;
     QHash<QString, QStringList> m_categoryOrder;
     bool m_allowSnap = true;
