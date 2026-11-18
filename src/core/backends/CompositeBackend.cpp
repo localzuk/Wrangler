@@ -5,6 +5,7 @@
 
 #include "graph/AppEntities.h"
 
+#include <QCoreApplication>
 #include <QFuture>
 #include <QHash>
 #include <QtConcurrent>
@@ -68,10 +69,21 @@ QFuture<Inventory> CompositeBackend::loadInstalled()
             for (const AppEntity &e : crossSourceDuplicates(all.items)) {
                 for (const ItemRef &m : e.members) {
                     Item &it = all.items[rows.value(m)];
-                    if (!it.duplicate) {
-                        it.duplicate = true;
-                        it.duplicateNote = QStringLiteral("Also installed from another source");
+                    QStringList others;
+                    for (const ItemRef &o : e.members) {
+                        if (o != m) {
+                            it.duplicateOthers << o;
+                            const QString n = sourceName(o.source);
+                            if (!others.contains(n)) {
+                                others << n;
+                            }
+                        }
                     }
+                    it.duplicate = true;
+                    it.duplicateNote = QCoreApplication::translate(
+                                           "CompositeBackend",
+                                           "Also installed from %1. To clear this, keep the copy you prefer and remove the others.")
+                                           .arg(others.join(QStringLiteral(", ")));
                 }
             }
             return all;

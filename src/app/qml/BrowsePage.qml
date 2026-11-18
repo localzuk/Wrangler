@@ -272,6 +272,16 @@ Kirigami.Page {
                                 opacity: 0.6
                                 font: Kirigami.Theme.smallFont
                             }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                visible: card.modelData.newerElsewhere === true
+                                wrapMode: Text.Wrap
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.neutralTextColor
+                                text: i18n("Not an update: %1 has a newer version (%2) than your installed %3 copy (%4)",
+                                           card.modelData.newerSourceName, card.modelData.newerVersion,
+                                           card.modelData.installedSourceName, card.modelData.installedVersion)
+                            }
                             Flow {
                                 Layout.fillWidth: true
                                 spacing: Kirigami.Units.smallSpacing

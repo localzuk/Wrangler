@@ -89,14 +89,28 @@ void InventoryFilterModel::setOrphansOnly(bool v)
     }
 }
 
+void InventoryFilterModel::setDuplicatesOnly(bool v)
+{
+    if (m_duplicatesOnly != v) {
+        m_duplicatesOnly = v;
+        Q_EMIT duplicatesOnlyChanged();
+        refilter();
+    }
+}
+
 bool InventoryFilterModel::acceptsExceptCategory(int row) const
 {
     const QAbstractItemModel *m = sourceModel();
     const QModelIndex idx = m->index(row, 0);
+    if (m_duplicatesOnly && !m->data(idx, ItemListModel::DuplicateRole).toBool()) {
+        return false;
+    }
     if (m_orphansOnly) {
         if (!m->data(idx, ItemListModel::OrphanRole).toBool()) {
             return false;
         }
+    } else if (m_duplicatesOnly) {
+        // the duplicates view shows every copy, whether or not the user chose it
     } else if (m_appsOnly && !m->data(idx, ItemListModel::ExplicitRole).toBool()) {
         return false;
     }

@@ -207,8 +207,8 @@ Inventory AppImageBackend::readInventory() const
             const Item &kept = inv.items.at(keep);
             dup.duplicate = true;
             dup.duplicateNote = dup.sha256 == kept.sha256
-                                    ? QStringLiteral("Identical copy of %1").arg(kept.path)
-                                    : QStringLiteral("Same app as %1 (different build)").arg(kept.path);
+                                    ? QStringLiteral("Identical copy of %1. Delete this copy to clear the warning.").arg(kept.path)
+                                    : QStringLiteral("Same app as %1 (different build). Keep one and remove the other.").arg(kept.path);
         }
     }
     return inv;

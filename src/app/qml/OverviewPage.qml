@@ -12,6 +12,7 @@ Kirigami.ScrollablePage {
     required property QtObject inventory
 
     signal showOrphans()
+    signal showDuplicates()
 
     title: i18n("Overview")
 
@@ -68,6 +69,19 @@ Kirigami.ScrollablePage {
                 text: i18n("Review")
                 icon.name: "view-list-details"
                 onTriggered: page.showOrphans()
+            }
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.duplicates > 0
+            type: Kirigami.MessageType.Warning
+            text: i18n("%1 installed more than once, from different sources. To clear one, open it and remove all but the copy you want to keep.",
+                       i18np("%1 item is", "%1 items are", page.duplicates))
+            actions: Kirigami.Action {
+                text: i18n("Review")
+                icon.name: "view-list-details"
+                onTriggered: page.showDuplicates()
             }
         }
 

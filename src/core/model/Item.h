@@ -51,6 +51,7 @@ struct Item {
     QString categoryReason;
     bool duplicate = false;
     QString duplicateNote;
+    QList<ItemRef> duplicateOthers; // the other copies of the same app (cross-source duplicates)
 };
 
 struct Edge {

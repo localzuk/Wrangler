@@ -81,6 +81,17 @@ Kirigami.Page {
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
+            visible: page.filtered.duplicatesOnly
+            type: Kirigami.MessageType.Warning
+            text: i18n("Showing apps installed from more than one source. Open one to see the other copies, then remove all but the one you want to keep.")
+            actions: Kirigami.Action {
+                text: i18n("Show all")
+                icon.name: "edit-clear"
+                onTriggered: page.filtered.duplicatesOnly = false
+            }
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
             visible: page.filtered.orphansOnly
             type: Kirigami.MessageType.Warning
             text: i18n("Showing orphans: items nothing you chose needs.")

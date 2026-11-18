@@ -229,6 +229,17 @@ QVariantMap ItemListModel::details(const QString &key) const
     for (auto f = fp.cbegin(); f != fp.cend(); ++f) {
         base.insert(f.key(), f.value());
     }
+    QVariantList others;
+    for (const ItemRef &o : i.duplicateOthers) {
+        const QString k = refKey(o);
+        const auto row = m_rowByKey.constFind(k);
+        if (row != m_rowByKey.constEnd()) {
+            others.append(QVariantMap{{QStringLiteral("refKey"), k},
+                                      {QStringLiteral("name"), m_items.at(*row).name},
+                                      {QStringLiteral("sourceName"), sourceName(o.source)}});
+        }
+    }
+    base.insert(QStringLiteral("duplicateOthers"), others);
     return base;
 }
 

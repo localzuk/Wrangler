@@ -63,6 +63,20 @@ QQC2.ScrollView {
             type: Kirigami.MessageType.Warning
             text: page.d.duplicateNote
         }
+        Flow {
+            Layout.fillWidth: true
+            visible: page.d.duplicate === true && (page.d.duplicateOthers ?? []).length > 0
+            spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: page.d.duplicateOthers ?? []
+                delegate: QQC2.Button {
+                    required property var modelData
+                    icon.name: "go-next"
+                    text: i18n("Open the %1 copy to remove it", modelData.sourceName)
+                    onClicked: page.openItem(modelData.refKey)
+                }
+            }
+        }
 
         Kirigami.FormLayout {
             Layout.fillWidth: true

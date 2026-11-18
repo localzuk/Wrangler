@@ -150,7 +150,14 @@ Kirigami.ApplicationWindow {
         id: overviewPage
         OverviewPage {
             inventory: root.inventory
+            onShowDuplicates: {
+                root.filtered.duplicatesOnly = true;
+                root.filtered.orphansOnly = false;
+                root.filtered.category = "";
+                root.show("installed", installedPage);
+            }
             onShowOrphans: {
+                root.filtered.duplicatesOnly = false;
                 root.filtered.orphansOnly = true;
                 root.filtered.category = "";
                 root.show("installed", installedPage);

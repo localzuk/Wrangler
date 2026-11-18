@@ -19,6 +19,7 @@ class InventoryFilterModel : public QSortFilterProxyModel
     // 0 = name, 1 = installed size, 2 = exclusive footprint (what removing it would really free)
     Q_PROPERTY(int sortMode READ sortMode WRITE setSortMode NOTIFY sortModeChanged)
     Q_PROPERTY(bool orphansOnly READ orphansOnly WRITE setOrphansOnly NOTIFY orphansOnlyChanged)
+    Q_PROPERTY(bool duplicatesOnly READ duplicatesOnly WRITE setDuplicatesOnly NOTIFY duplicatesOnlyChanged)
     Q_PROPERTY(QVariantList categories READ categories NOTIFY categoriesChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
   public:
@@ -38,6 +39,8 @@ class InventoryFilterModel : public QSortFilterProxyModel
     void setSortMode(int m);
     bool orphansOnly() const { return m_orphansOnly; }
     void setOrphansOnly(bool v);
+    bool duplicatesOnly() const { return m_duplicatesOnly; }
+    void setDuplicatesOnly(bool v);
     int count() const { return rowCount(); }
 
     // [{name, count}] for rows passing every filter except the category itself; "" = all.
@@ -50,6 +53,7 @@ class InventoryFilterModel : public QSortFilterProxyModel
     void categoryChanged();
     void sortModeChanged();
     void orphansOnlyChanged();
+    void duplicatesOnlyChanged();
     void categoriesChanged();
     void countChanged();
 
@@ -67,5 +71,6 @@ class InventoryFilterModel : public QSortFilterProxyModel
     QString m_category;
     int m_sortMode = 0;
     bool m_orphansOnly = false;
+    bool m_duplicatesOnly = false;
 };
 } // namespace Wrangler

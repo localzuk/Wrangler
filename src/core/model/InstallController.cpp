@@ -338,9 +338,28 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
             }
         }
     }
+    // The version of whichever member is installed, to tell the user when another format has a newer one.
+    QString installedVersion;
+    QString installedSourceName;
+    for (const CatalogEntry &e : app.members) {
+        const QString k = installedKeyFor(e);
+        if (!k.isEmpty()) {
+            installedVersion = m_inventory->details(k).value(QStringLiteral("version")).toString();
+            installedSourceName = sourceName(e.ref.source);
+            break;
+        }
+    }
+    QString newerSource;
+    QString newerVersion;
     for (const CatalogEntry &e : app.members) {
         const QString installedKey = installedKeyFor(e);
         anyInstalled = anyInstalled || !installedKey.isEmpty();
+        const bool newer = installedKey.isEmpty() && !installedVersion.isEmpty() && !e.version.isEmpty() &&
+                           Alpm::versionCompare(installedVersion, e.version) < 0;
+        if (newer && (newerVersion.isEmpty() || Alpm::versionCompare(newerVersion, e.version) < 0)) {
+            newerSource = sourceName(e.ref.source);
+            newerVersion = e.version;
+        }
         members.append(
             QVariantMap{{QStringLiteral("key"), e.key()},
                         {QStringLiteral("source"), int(e.ref.source)},
@@ -351,6 +370,7 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
                         {QStringLiteral("origin"), e.origin},
                         {QStringLiteral("downloadSize"), e.downloadSize},
                         {QStringLiteral("installed"), !installedKey.isEmpty()},
+                        {QStringLiteral("newerThanInstalled"), newer},
                         {QStringLiteral("installedKey"), installedKey},
                         {QStringLiteral("confidence"), app.confidence.value(e.key(), 1.0)},
                         {QStringLiteral("recommended"), e.key() == recommended},
@@ -366,6 +386,11 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
             {QStringLiteral("categories"), app.categories},
             {QStringLiteral("uncertain"), app.uncertain()},
             {QStringLiteral("installed"), anyInstalled},
+            {QStringLiteral("installedVersion"), installedVersion},
+            {QStringLiteral("installedSourceName"), installedSourceName},
+            {QStringLiteral("newerElsewhere"), !newerVersion.isEmpty()},
+            {QStringLiteral("newerSourceName"), newerSource},
+            {QStringLiteral("newerVersion"), newerVersion},
             {QStringLiteral("members"), members}};
 }
 

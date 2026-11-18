@@ -80,6 +80,14 @@ Kirigami.Dialog {
             text: dialog.installedMember ? i18n("Already installed from %1. Installing from another source offers to switch: the new one goes in first, the old one is removed only after it works.", dialog.installedMember.sourceName) : ""
         }
 
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: dialog.app.newerElsewhere === true
+            type: Kirigami.MessageType.Warning
+            text: i18n("This is not an update. You have version %1 installed from %2; version %3 exists only as %4. Switching changes the format you use, and the %2 copy is removed once the new one works. Your %2 copy will keep getting its own updates.",
+                       dialog.app.installedVersion ?? "", dialog.app.installedSourceName ?? "", dialog.app.newerVersion ?? "", dialog.app.newerSourceName ?? "")
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: Kirigami.Units.largeSpacing
@@ -108,6 +116,14 @@ Kirigami.Dialog {
                             QQC2.Label { visible: col.modelData.installed; text: i18n("Installed ✓"); opacity: 0.7 }
                         }
                         QQC2.Label { text: col.modelData.version ? i18n("Version %1", col.modelData.version) : ""; visible: text.length > 0; opacity: 0.7 }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: col.modelData.newerThanInstalled === true
+                            wrapMode: Text.Wrap
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.neutralTextColor
+                            text: i18n("Newer than your installed version, but a different format")
+                        }
                         QQC2.Label { text: col.modelData.origin ? i18n("From %1", col.modelData.origin) : ""; visible: text.length > 0; opacity: 0.7; font: Kirigami.Theme.smallFont }
                         Kirigami.Separator { Layout.fillWidth: true }
 
