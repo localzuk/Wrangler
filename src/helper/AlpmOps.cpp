@@ -418,4 +418,44 @@ Result removeCacheFiles(const Context &ctx, const QStringList &files)
     }
     return r;
 }
+QString enableMultilibText(const QString &conf, bool *already, bool *changed)
+{
+    *already = *changed = false;
+    const QStringList lines = conf.split(QLatin1Char('\n'));
+    QStringList out;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString t = lines.at(i).trimmed();
+        if (t == QLatin1String("[multilib]")) {
+            *already = true;
+        }
+        if (!*already && !*changed && t == QLatin1String("#[multilib]")) {
+            // The Include line that belongs to it follows (possibly after comments, never after another header).
+            int inc = -1;
+            for (int j = i + 1; j < lines.size() && j <= i + 3; ++j) {
+                const QString u = lines.at(j).trimmed();
+                if (u.startsWith(QLatin1Char('[')) || u.startsWith(QLatin1String("#["))) {
+                    break;
+                }
+                if (u.startsWith(QLatin1String("#Include")) || u.startsWith(QLatin1String("# Include"))) {
+                    inc = j;
+                    break;
+                }
+            }
+            if (inc > 0) {
+                out << QStringLiteral("[multilib]");
+                for (int j = i + 1; j < inc; ++j) {
+                    out << lines.at(j);
+                }
+                QString includeLine = lines.at(inc);
+                includeLine.remove(QRegularExpression(QStringLiteral("^\\s*#\\s*")));
+                out << includeLine;
+                i = inc;
+                *changed = true;
+                continue;
+            }
+        }
+        out << lines.at(i);
+    }
+    return *changed ? out.join(QLatin1Char('\n')) : conf;
+}
 } // namespace Wrangler::Alpm

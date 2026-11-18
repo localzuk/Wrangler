@@ -46,6 +46,9 @@ class Executors
     // Source setup: switch snapd on (socket and /snap link, as root through the helper), and add Flathub to Flatpak.
     Job *setupSnapd() const;
     Job *addFlathubRemote() const;
+    // Switches on the [multilib] repository in /etc/pacman.conf (as root, through the helper); Steam needs it.
+    Job *enableMultilib() const;
+    static QStringList multilibCommands();
     static QStringList snapdSetupCommands();
     static QString flathubRemoteCommand();
 

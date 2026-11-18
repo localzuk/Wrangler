@@ -50,6 +50,7 @@ wrangler_add_test(tst_history)
 wrangler_add_test(tst_news)
 wrangler_add_test(tst_sourcesetup)
 wrangler_add_test(tst_autostart)
+wrangler_add_test(tst_games)
 
 add_executable(tst_updates tst_updates.cpp)
 target_link_libraries(tst_updates PRIVATE wrangler-core PkgConfig::ALPM Qt6::Test)

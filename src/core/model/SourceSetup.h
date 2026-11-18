@@ -32,13 +32,15 @@ class SourceSetup : public QObject
         std::function<bool(const QString &)> inRepo;         // a package the configured repositories offer
         std::function<Alpm::Plan(const QStringList &)> plan; // what installing these would do (with a system upgrade)
         std::function<QString()> aurHelper;
+        std::function<bool()> multilibEnabled;
         static Probe system();
     };
 
     SourceSetup(JobQueue *queue, const Executors &exec, Preferences *prefs, Probe probe, QObject *parent = nullptr);
 
     // [{id, name, icon, summary, state, stateText, detail, canEnable, action}] for every source.
-    //   state: ready | available | needsAur | needsAurSetup | manual
+    //   state: ready | available | needsAur | needsAurSetup | needsMultilib | manual
+    //   action: "" | "aur:<package>" (find it in the AUR) | "setupAur" | "setup:<id>" (set that up first)
     Q_INVOKABLE QVariantList sources() const;
     // What switching `id` on would do: {ok, error, title, steps:[{title, detail, commands}], packages, downloadBytes,
     // upgradeCount, systemUpgrade, notes, needsHelper}.
@@ -53,7 +55,7 @@ class SourceSetup : public QObject
 
   private:
     struct StepSpec {
-        enum Kind { Packages, FlathubRemote, SnapdService } kind = Packages;
+        enum Kind { Packages, FlathubRemote, SnapdService, EnableMultilib, RefreshDatabases } kind = Packages;
         QString title;
         QString detail;
         QStringList commands;

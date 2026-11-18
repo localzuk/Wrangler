@@ -137,4 +137,9 @@ struct InstalledPackage {
 // Installed packages that are in none of the sync repositories: built locally or from the AUR.
 QList<InstalledPackage> foreignPackages(const Context &ctx);
 int versionCompare(const QString &a, const QString &b); // like vercmp(8): <0, 0, >0
+
+// The text of pacman.conf with its [multilib] section switched on: only "#[multilib]" and the "#Include" line that
+// belongs to it are uncommented ([multilib-testing] and everything else is left alone). `already` is set when it was
+// on, `changed` when something was uncommented; if neither, the text comes back as it was.
+QString enableMultilibText(const QString &conf, bool *already, bool *changed);
 } // namespace Wrangler::Alpm

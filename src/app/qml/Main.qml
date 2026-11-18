@@ -19,6 +19,7 @@ Kirigami.ApplicationWindow {
     required property QtObject history
     required property QtObject jobs
     required property QtObject sourceSetup
+    required property QtObject gamesModel
     property string openAppImage: ""
 
     title: i18n("Wrangler")
@@ -115,6 +116,7 @@ Kirigami.ApplicationWindow {
         }
         else if (kind === "settings") show("settings", settingsPage);
         else if (kind === "sources") show("sources", sourcesPage);
+        else if (kind === "games") show("games", gamesPage);
         else if (kind === "activity") show("activity", activityPage);
         else if (kind === "detail" || kind === "deps" || kind === "why" || kind === "remove") {
             const key = inventory.findKeyByName(name ?? "");
@@ -128,7 +130,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         if (startup !== "" && inventory.count > 0) Qt.callLater(applyStartup);
         if (openAppImage !== "") importPrompt.open();
-        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
+        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "games", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
     }
 
     // The service menu / MIME handler starts us with `--appimage <file>`.
@@ -162,6 +164,12 @@ Kirigami.ApplicationWindow {
             root.showPassiveNotification(message);
         }
     }
+
+    // Short messages from the controllers ("the old copy was left in place", "Steam is not installed"...).
+    Connections { target: root.installer; function onNotice(message) { root.showPassiveNotification(message); } }
+    Connections { target: root.updates; function onNotice(message) { root.showPassiveNotification(message); } }
+    Connections { target: root.sourceSetup; function onNotice(message) { root.showPassiveNotification(message); } }
+    Connections { target: root.gamesModel; function onNotice(message) { root.showPassiveNotification(message); } }
 
     Component {
         id: overviewPage
@@ -223,11 +231,18 @@ Kirigami.ApplicationWindow {
         }
     }
     Component {
+        id: gamesPage
+        GamesPage {
+            games: root.gamesModel
+            onOpenSources: root.show("sources", sourcesPage)
+        }
+    }
+    Component {
         id: sourcesPage
         SourcesPage {
             setup: root.sourceSetup
             jobs: root.jobs
-            onFindSnapdInAur: root.openChooser("snapd")
+            onFindInAur: pkg => root.openChooser(pkg)
             onSetupStarted: id => root.showJob(id)
         }
     }
@@ -341,6 +356,12 @@ Kirigami.ApplicationWindow {
                 icon.name: "edit-clear-all"
                 checked: root.currentPage === "cleanup"
                 onTriggered: root.show("cleanup", cleanupPage)
+            },
+            Kirigami.Action {
+                text: i18n("Games")
+                icon.name: "applications-games"
+                checked: root.currentPage === "games"
+                onTriggered: root.show("games", gamesPage)
             },
             Kirigami.Action {
                 text: i18n("Get more sources")

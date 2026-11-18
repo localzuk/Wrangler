@@ -16,8 +16,9 @@ namespace
 {
 const QStringList &allIds()
 {
-    static const QStringList ids{QStringLiteral("flatpak"), QStringLiteral("snap"), QStringLiteral("aur"),
-                                 QStringLiteral("appimage")};
+    static const QStringList ids{QStringLiteral("flatpak"),  QStringLiteral("snap"),     QStringLiteral("aur"),
+                                 QStringLiteral("appimage"), QStringLiteral("multilib"), QStringLiteral("steam"),
+                                 QStringLiteral("lutris"),   QStringLiteral("heroic")};
     return ids;
 }
 
@@ -70,6 +71,17 @@ SourceSetup::Probe SourceSetup::Probe::system()
         return Alpm::planInstall(ctx, targets, Alpm::SystemUpgrade::Yes);
     };
     p.aurHelper = [] { return detectAurHelper(); };
+    p.multilibEnabled = [] {
+        QProcess proc;
+        proc.start(QStringLiteral("pacman-conf"), {QStringLiteral("--repo-list")});
+        if (!proc.waitForFinished(5000)) {
+            proc.kill();
+            return true; // cannot tell: do not offer to edit pacman.conf
+        }
+        return QString::fromUtf8(proc.readAllStandardOutput())
+            .split(QLatin1Char('\n'))
+            .contains(QStringLiteral("multilib"));
+    };
     return p;
 }
 
@@ -86,6 +98,12 @@ SourceSetup::SourceSetup(JobQueue *queue, const Executors &exec, Preferences *pr
             if (source == QLatin1String("aur")) {
                 m_prefs->setIncludeAur(true);
             } else {
+                if (source != QLatin1String("flatpak") && source != QLatin1String("snap") &&
+                    source != QLatin1String("appimage")) {
+                    Q_EMIT sourcesChanged();
+                    Q_EMIT setupFinished(source, ok);
+                    return; // a game launcher or a repository: nothing to switch on in Wrangler
+                }
                 const QString name = source == QLatin1String("flatpak") ? QStringLiteral("Flatpak")
                                      : source == QLatin1String("snap")  ? QStringLiteral("Snap")
                                                                         : QStringLiteral("AppImage");
@@ -111,6 +129,18 @@ QString SourceSetup::nameOf(const QString &id)
     }
     if (id == QLatin1String("aur")) {
         return tr("AUR (Arch User Repository)");
+    }
+    if (id == QLatin1String("multilib")) {
+        return tr("The multilib repository");
+    }
+    if (id == QLatin1String("steam")) {
+        return tr("Steam");
+    }
+    if (id == QLatin1String("lutris")) {
+        return tr("Lutris");
+    }
+    if (id == QLatin1String("heroic")) {
+        return tr("Heroic Games Launcher");
     }
     return tr("AppImage");
 }
@@ -197,6 +227,57 @@ SourceSetup::Setup SourceSetup::build(const QString &id, bool withPlan) const
         }
         addPackages({QStringLiteral("fuse2")}, tr("Install FUSE 2"),
                     tr("AppImages need the old FUSE 2 library to start. Installs the fuse2 package."));
+    } else if (id == QLatin1String("multilib")) {
+        if (m_probe.multilibEnabled()) {
+            s.state = QStringLiteral("ready");
+            return s;
+        }
+        StepSpec on;
+        on.kind = StepSpec::EnableMultilib;
+        on.title = tr("Switch on the multilib repository");
+        on.detail =
+            tr("Uncomments the [multilib] section of /etc/pacman.conf, which holds the 32-bit libraries Steam and "
+               "many games need. A copy of the file is kept as /etc/pacman.conf.wrangler-bak.");
+        on.commands = Executors::multilibCommands();
+        StepSpec sync;
+        sync.kind = StepSpec::RefreshDatabases;
+        sync.title = tr("Download the new package list");
+        sync.detail =
+            tr("Fetches the package lists again so the multilib packages can be found. Nothing is installed.");
+        sync.commands = {QStringLiteral("pacman -Sy")};
+        s.steps << on << sync;
+        s.notes << tr("Refreshing the package lists on its own is safe only because Wrangler always updates the whole "
+                      "system with any install. Install Steam (or update) soon after.");
+        return s;
+    } else if (id == QLatin1String("steam") || id == QLatin1String("lutris") || id == QLatin1String("heroic")) {
+        const QString program = id == QLatin1String("heroic") ? QStringLiteral("heroic") : id;
+        if (m_probe.hasExecutable(program)) {
+            s.state = QStringLiteral("ready");
+            return s;
+        }
+        QString package = id;
+        if (id == QLatin1String("heroic")) {
+            package = m_probe.inRepo(QStringLiteral("heroic-games-launcher-bin"))
+                          ? QStringLiteral("heroic-games-launcher-bin")
+                      : m_probe.inRepo(QStringLiteral("heroic-games-launcher"))
+                          ? QStringLiteral("heroic-games-launcher")
+                          : QString();
+        }
+        if (package.isEmpty() || !m_probe.inRepo(package)) {
+            if (id == QLatin1String("steam") && !m_probe.multilibEnabled()) {
+                s.state = QStringLiteral("needsMultilib");
+            } else if (id == QLatin1String("heroic")) {
+                s.state = m_probe.aurHelper().isEmpty() ? QStringLiteral("needsAurSetup") : QStringLiteral("needsAur");
+            } else {
+                s.state = QStringLiteral("manual");
+                s.notes << tr("%1 is not in your configured repositories. Check that the right repositories are on, or "
+                              "install the Flatpak version from the Browse page.")
+                               .arg(nameOf(id));
+            }
+            return s;
+        }
+        addPackages({package}, tr("Install %1").arg(nameOf(id)),
+                    tr("Installs the %1 package from your configured repositories.").arg(package));
     } else {
         s.error = tr("Unknown source");
         return s;
@@ -269,22 +350,50 @@ QVariantList SourceSetup::sources() const
         } else if (id == QLatin1String("aur")) {
             summary = tr("Community recipes, built on this machine from source after you read them.");
             icon = QStringLiteral("package-x-generic");
+        } else if (id == QLatin1String("multilib")) {
+            summary =
+                tr("32-bit libraries that Steam and many games need. Part of Arch, just switched off by default.");
+            icon = QStringLiteral("preferences-system");
+        } else if (id == QLatin1String("steam")) {
+            summary = tr("Valve's game store and launcher, installed natively.");
+            icon = QStringLiteral("steam");
+        } else if (id == QLatin1String("lutris")) {
+            summary = tr("Runs games from many stores and platforms, with Wine and emulators.");
+            icon = QStringLiteral("lutris");
+        } else if (id == QLatin1String("heroic")) {
+            summary = tr("An open launcher for Epic, GOG and Amazon games.");
+            icon = QStringLiteral("heroic");
         } else {
             summary = tr("Single-file apps you download, run and keep yourself.");
             icon = QStringLiteral("application-x-executable");
         }
         QString action;
+        const bool launcher =
+            id == QLatin1String("steam") || id == QLatin1String("lutris") || id == QLatin1String("heroic");
+        if (id == QLatin1String("multilib") && s.state == QLatin1String("ready")) {
+            continue; // only worth a card while Steam is waiting for it
+        }
         if (s.state == QLatin1String("ready")) {
             text = tr("Ready to use");
         } else if (!s.error.isEmpty()) {
             text = tr("Cannot be set up here: %1").arg(s.error);
         } else if (s.state == QLatin1String("needsAur")) {
-            text = tr("snapd is not in your repositories; it comes from the AUR. Build it from there, and Wrangler "
-                      "will switch it on afterwards.");
-            action = QStringLiteral("aurSnapd");
+            const QString pkg =
+                id == QLatin1String("heroic") ? QStringLiteral("heroic-games-launcher-bin") : QStringLiteral("snapd");
+            text =
+                id == QLatin1String("heroic")
+                    ? tr("Heroic is not in your repositories; it comes from the AUR. Find and build it there.")
+                    : tr("snapd is not in your repositories; it comes from the AUR. Build it from there, and Wrangler "
+                         "will switch it on afterwards.");
+            action = QStringLiteral("aur:") + pkg;
         } else if (s.state == QLatin1String("needsAurSetup")) {
-            text = tr("snapd comes from the AUR, so set up the AUR first.");
+            text = id == QLatin1String("heroic") ? tr("Heroic comes from the AUR, so set up the AUR first.")
+                                                 : tr("snapd comes from the AUR, so set up the AUR first.");
             action = QStringLiteral("setupAur");
+        } else if (s.state == QLatin1String("needsMultilib")) {
+            text =
+                tr("Steam lives in the multilib repository, which is switched off on this system. Switch it on first.");
+            action = QStringLiteral("setup:multilib");
         } else if (s.state == QLatin1String("manual")) {
             text = s.notes.join(QLatin1Char(' '));
         } else {
@@ -300,6 +409,8 @@ QVariantList SourceSetup::sources() const
             {QStringLiteral("canEnable"),
              s.state == QLatin1String("available") && s.error.isEmpty() && !s.steps.isEmpty()},
             {QStringLiteral("action"), action},
+            {QStringLiteral("group"),
+             launcher || id == QLatin1String("multilib") ? QStringLiteral("launchers") : QStringLiteral("sources")},
         });
     }
     return out;
@@ -359,6 +470,12 @@ int SourceSetup::enable(const QString &id)
             break;
         case StepSpec::SnapdService:
             steps.append({st.title, [ex] { return ex.setupSnapd(); }});
+            break;
+        case StepSpec::EnableMultilib:
+            steps.append({st.title, [ex] { return ex.enableMultilib(); }});
+            break;
+        case StepSpec::RefreshDatabases:
+            steps.append({st.title, [ex] { return ex.refreshDatabases(); }});
             break;
         }
     }

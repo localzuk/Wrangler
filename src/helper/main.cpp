@@ -10,6 +10,8 @@
 #include <QFileInfo>
 #include <QObject>
 #include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QVariantMap>
 
 using namespace KAuth;
@@ -51,6 +53,53 @@ class AlpmHelper : public QObject
     ActionReply cleancache(const QVariantMap &args)
     {
         return reply(Wrangler::Alpm::removeCacheFiles(context(), args.value(QStringLiteral("files")).toStringList()));
+    }
+
+    // Turns on the [multilib] repository: uncomments its header and its Include line, nothing else, keeping a copy
+    // of the file first. No arguments from the caller.
+    ActionReply enablemultilib(const QVariantMap &)
+    {
+        const QString path = QStringLiteral("/etc/pacman.conf");
+        QFile in(path);
+        if (!in.open(QIODevice::ReadOnly)) {
+            ActionReply r = ActionReply::HelperErrorReply();
+            r.setErrorDescription(QStringLiteral("Could not read /etc/pacman.conf"));
+            return r;
+        }
+        bool already = false, changed = false;
+        const QString text = Wrangler::Alpm::enableMultilibText(QString::fromUtf8(in.readAll()), &already, &changed);
+        in.close();
+        if (already) {
+            HelperSupport::progressStep(
+                QVariantMap{{QStringLiteral("log"), QStringLiteral("[multilib] is already enabled")}});
+            return ActionReply::SuccessReply();
+        }
+        if (!changed) {
+            ActionReply r = ActionReply::HelperErrorReply();
+            r.setErrorDescription(
+                QStringLiteral("No commented-out [multilib] section was found in /etc/pacman.conf. "
+                               "Add it by hand (see the Arch wiki: Official repositories, multilib)."));
+            return r;
+        }
+        QFile::remove(path + QStringLiteral(".wrangler-bak"));
+        if (!QFile::copy(path, path + QStringLiteral(".wrangler-bak"))) {
+            ActionReply r = ActionReply::HelperErrorReply();
+            r.setErrorDescription(
+                QStringLiteral("Could not make a backup copy of /etc/pacman.conf, so nothing was changed"));
+            return r;
+        }
+        QSaveFile save(path);
+        save.setDirectWriteFallback(false);
+        if (!save.open(QIODevice::WriteOnly) || save.write(text.toUtf8()) < 0 || !save.commit()) {
+            ActionReply r = ActionReply::HelperErrorReply();
+            r.setErrorDescription(QStringLiteral("Could not write /etc/pacman.conf"));
+            return r;
+        }
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+        HelperSupport::progressStep(QVariantMap{
+            {QStringLiteral("log"),
+             QStringLiteral("[multilib] enabled in /etc/pacman.conf (a copy is at /etc/pacman.conf.wrangler-bak)")}});
+        return ActionReply::SuccessReply();
     }
 
     // Switches snapd on after the snapd package is installed. Fixed commands, no arguments from the caller.

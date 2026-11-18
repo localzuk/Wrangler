@@ -14,7 +14,7 @@ Kirigami.Page {
     required property QtObject setup
     required property QtObject jobs
 
-    signal findSnapdInAur()
+    signal findInAur(string packageName)
     signal setupStarted(int jobId)
 
     title: i18n("Get more sources")
@@ -65,9 +65,21 @@ Kirigami.Page {
 
             Repeater {
                 model: page.list
-                delegate: Kirigami.AbstractCard {
-                    id: card
+                delegate: ColumnLayout {
+                    id: entry
                     required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+                    Kirigami.Heading {
+                        visible: entry.index === 0 || page.list[entry.index - 1].group !== entry.modelData.group
+                        level: 2
+                        Layout.topMargin: entry.index === 0 ? 0 : Kirigami.Units.largeSpacing
+                        text: entry.modelData.group === "launchers" ? i18n("Game launchers") : i18n("Software sources")
+                    }
+                Kirigami.AbstractCard {
+                    id: card
+                    property var modelData: entry.modelData
                     Layout.fillWidth: true
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.largeSpacing
@@ -101,10 +113,10 @@ Kirigami.Page {
                         }
                         QQC2.Button {
                             Layout.alignment: Qt.AlignTop
-                            visible: card.modelData.action === "aurSnapd"
+                            visible: card.modelData.action.startsWith("aur:")
                             icon.name: "edit-find"
-                            text: i18n("Find snapd in the AUR…")
-                            onClicked: page.findSnapdInAur()
+                            text: i18n("Find it in the AUR…")
+                            onClicked: page.findInAur(card.modelData.action.substring(4))
                         }
                         QQC2.Button {
                             Layout.alignment: Qt.AlignTop
@@ -113,7 +125,15 @@ Kirigami.Page {
                             text: i18n("Set up the AUR first…")
                             onClicked: page.openPlan("aur")
                         }
+                        QQC2.Button {
+                            Layout.alignment: Qt.AlignTop
+                            visible: card.modelData.action.startsWith("setup:")
+                            icon.name: "go-up"
+                            text: i18n("Switch on multilib first…")
+                            onClicked: page.openPlan(card.modelData.action.substring(6))
+                        }
                     }
+                }
                 }
             }
         }

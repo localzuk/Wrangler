@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QList>
+#include <QPair>
+#include <QString>
+
+namespace Wrangler
+{
+// A node of Valve's KeyValues text format (appmanifest_*.acf, libraryfolders.vdf): a value, or named children.
+struct VdfNode {
+    QString value;
+    QList<QPair<QString, VdfNode>> kids;
+    const VdfNode *child(const QString &key) const;
+    QString text(const QString &key) const; // the child's value, or empty
+};
+// A malformed file gives an empty node rather than an error: game lists are best-effort.
+VdfNode parseVdf(const QByteArray &data);
+
+// One installed game, or one runtime or tool a launcher keeps for running games (Proton, Wine builds, DXVK...).
+struct GameEntry {
+    QString launcher; // steam | lutris | heroic
+    QString id;       // the launcher's own id (Steam appid, Lutris game id, Heroic app name)
+    QString title;
+    QString detail;   // what it runs on: the Lutris runner, the Heroic store, "Proton"...
+    QString path;     // where it is on disk, when known
+    qint64 size = -1; // bytes on disk; -1 until measured or when unknown
+    bool runtime = false;
+    bool flatpak = false; // the launcher is the Flatpak one
+};
+
+struct GamePaths {
+    QString home;
+    static GamePaths system();
+};
+
+// Reads what the launchers say is installed. Reads files only: nothing is run and nothing is changed. Sizes the
+// launchers do not record are left at -1; measureSizes() fills them in (it walks directories, so run it off the
+// main thread).
+QList<GameEntry> scanGames(const GamePaths &paths);
+void measureSizes(QList<GameEntry> &entries);
+qint64 directorySize(const QString &path);
+
+// "34.85 GiB" and the like, as Heroic writes them; -1 when it is not a size.
+qint64 parseHumanSize(const QString &text);
+} // namespace Wrangler

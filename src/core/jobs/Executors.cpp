@@ -132,6 +132,20 @@ Job *Executors::setupSnapd() const
     return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.setupsnapd"), {});
 }
 
+QStringList Executors::multilibCommands()
+{
+    return {QStringLiteral(
+        "sed -i '/^#\\[multilib\\]/,+1 s/^#//' /etc/pacman.conf   (a copy is kept as pacman.conf.wrangler-bak)")};
+}
+
+Job *Executors::enableMultilib() const
+{
+    if (m_mode != Real) {
+        return new DryRunJob(multilibCommands());
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.enablemultilib"), {});
+}
+
 Job *Executors::addFlathubRemote() const
 {
     if (m_mode != Real) {

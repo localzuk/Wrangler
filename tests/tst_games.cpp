@@ -1,0 +1,241 @@
+// SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "games/GameScanner.h"
+#include "model/GamesController.h"
+
+#include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace Wrangler;
+
+// A made-up home directory with the files the launchers really write.
+class GamesTest : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir home;
+
+    static void write(const QString &path, const QByteArray &data)
+    {
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+    static QByteArray manifest(const QString &id, const QString &name, int flags, qint64 size, const QString &dir)
+    {
+        return QStringLiteral(
+                   "\"AppState\"\n{\n\t\"appid\"\t\t\"%1\"\n\t\"name\"\t\t\"%2\"\n\t\"StateFlags\"\t\t\"%3\"\n"
+                   "\t\"installdir\"\t\t\"%5\"\n\t\"SizeOnDisk\"\t\t\"%4\"\n\t\"InstalledDepots\"\n\t{\n"
+                   "\t\t\"228981\"\n\t\t{\n\t\t\t\"manifest\"\t\t\"1\"\n\t\t}\n\t}\n}\n")
+            .arg(id, name)
+            .arg(flags)
+            .arg(size)
+            .arg(dir)
+            .toUtf8();
+    }
+    QString p(const QString &rel) const { return home.filePath(rel); }
+
+    static const GameEntry *find(const QList<GameEntry> &l, const QString &launcher, const QString &title)
+    {
+        for (const GameEntry &e : l) {
+            if (e.launcher == launcher && e.title == title) {
+                return &e;
+            }
+        }
+        return nullptr;
+    }
+
+  private Q_SLOTS:
+    void initTestCase()
+    {
+        // ---- Steam: two libraries, a game, a runtime, a half-installed game, and a hand-added Proton.
+        const QString steam = p(QStringLiteral(".local/share/Steam"));
+        const QString second = p(QStringLiteral("SteamLibrary"));
+        write(steam + QStringLiteral("/steamapps/libraryfolders.vdf"),
+              QStringLiteral("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"%1\"\n\t\t\"apps\"\n\t\t{\n"
+                             "\t\t\t\"1\"\t\t\"2\"\n\t\t}\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"%2\"\n\t}\n}\n")
+                  .arg(steam, second)
+                  .toUtf8());
+        write(steam + QStringLiteral("/steamapps/appmanifest_100.acf"),
+              manifest(QStringLiteral("100"), QStringLiteral("Factorio"), 4, 1000, QStringLiteral("Factorio")));
+        write(steam + QStringLiteral("/steamapps/appmanifest_228980.acf"),
+              manifest(QStringLiteral("228980"), QStringLiteral("Steamworks Common Redistributables"), 4, 500,
+                       QStringLiteral("Steamworks Shared")));
+        write(steam + QStringLiteral("/steamapps/appmanifest_1493710.acf"),
+              manifest(QStringLiteral("1493710"), QStringLiteral("Proton Experimental"), 4, 800,
+                       QStringLiteral("Proton - Experimental")));
+        write(steam + QStringLiteral("/steamapps/appmanifest_300.acf"),
+              manifest(QStringLiteral("300"), QStringLiteral("Downloading Game"), 1026, 5, QStringLiteral("DG")));
+        write(second + QStringLiteral("/steamapps/appmanifest_200.acf"),
+              manifest(QStringLiteral("200"), QStringLiteral("Baldur's Gate 3"), 4, 3000, QStringLiteral("BG3")));
+        write(steam + QStringLiteral("/compatibilitytools.d/GE-Proton10-27/compatibilitytool.vdf"), "x");
+
+        // ---- Lutris: a Wine game, a game it runs through Steam (listed under Steam only), a runner.
+        const QString lutris = p(QStringLiteral(".local/share/lutris"));
+        QVERIFY(QDir().mkpath(lutris));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("fixture"));
+            db.setDatabaseName(lutris + QStringLiteral("/pga.db"));
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, runner TEXT, "
+                                          "directory TEXT, installed INTEGER, service TEXT)")));
+            q.prepare(QStringLiteral("INSERT INTO games VALUES (?,?,?,?,?,?)"));
+            const QList<QVariantList> rows{
+                {4, QStringLiteral("Ubisoft Connect"), QStringLiteral("wine"), p(QStringLiteral("Games/ubisoft")), 1,
+                 QString()},
+                {1, QStringLiteral("Cyberpunk 2077"), QStringLiteral("steam"), QString(), 1, QStringLiteral("steam")},
+                {9, QStringLiteral("Not Installed"), QStringLiteral("linux"), QString(), 0, QString()}};
+            for (const QVariantList &r : rows) {
+                for (const QVariant &v : r) {
+                    q.addBindValue(v);
+                }
+                QVERIFY(q.exec());
+            }
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("fixture"));
+        write(p(QStringLiteral("Games/ubisoft/game.bin")), QByteArray(2048, 'x'));
+        write(lutris + QStringLiteral("/runners/wine/lutris-7.2-2-x86_64/bin/wine"), "w");
+
+        // ---- Heroic: GOG (size as text, title from the library cache), Epic, a sideloaded app, a tool.
+        const QString heroic = p(QStringLiteral(".config/heroic"));
+        write(
+            heroic + QStringLiteral("/gog_store/installed.json"),
+            R"({"installed":[{"appName":"1998527297","install_path":"/g/Fallout 4 GOTY","install_size":"2 KiB","is_dlc":false},
+                  {"appName":"555","install_path":"/g/dlc","install_size":"1 KiB","is_dlc":true}]})");
+        write(heroic + QStringLiteral("/store_cache/gog_library.json"),
+              R"({"games":[{"app_name":"1998527297","title":"Fallout 4"}]})");
+        write(heroic + QStringLiteral("/legendaryConfig/legendary/installed.json"),
+              R"({"Fortnite":{"title":"Fortnite","install_path":"/e/Fortnite","install_size":4096}})");
+        write(heroic + QStringLiteral("/nile_config/nile/installed.json"), "[]");
+        write(
+            heroic + QStringLiteral("/sideload_apps/library.json"),
+            R"({"games":[{"app_name":"abc","title":"Vortex Mod Manager","folder_name":"/s/Vortex","is_installed":true},
+                  {"app_name":"def","title":"Gone","folder_name":"/s/Gone","is_installed":false}]})");
+        write(heroic + QStringLiteral("/tools/proton/GE-Proton9-1/proton"), "p");
+        write(heroic + QStringLiteral("/tools/winetricks"), "a file, not a build");
+    }
+
+    void parsesKeyValues()
+    {
+        const VdfNode n = parseVdf("\"A\"\n{\n  // comment\n  \"k\" \"v w\"\n  \"B\" { \"x\" \"1\" }\n}\n");
+        const VdfNode *a = n.child(QStringLiteral("A"));
+        QVERIFY(a);
+        QCOMPARE(a->text(QStringLiteral("k")), QStringLiteral("v w"));
+        QCOMPARE(a->child(QStringLiteral("B"))->text(QStringLiteral("x")), QStringLiteral("1"));
+        QVERIFY(parseVdf("\"unterminated").kids.size() <= 1); // junk does not crash
+    }
+
+    void humanSizes()
+    {
+        QCOMPARE(parseHumanSize(QStringLiteral("2 KiB")), qint64(2048));
+        QCOMPARE(parseHumanSize(QStringLiteral("34.85 GiB")), qint64(34.85 * 1024 * 1024 * 1024));
+        QCOMPARE(parseHumanSize(QStringLiteral("nonsense")), qint64(-1));
+    }
+
+    void steamGamesAndRuntimesAreSeparated()
+    {
+        const QList<GameEntry> all = scanGames({home.path()});
+        const GameEntry *f = find(all, QStringLiteral("steam"), QStringLiteral("Factorio"));
+        QVERIFY(f);
+        QVERIFY(!f->runtime);
+        QCOMPARE(f->size, qint64(1000));
+        QVERIFY(find(all, QStringLiteral("steam"), QStringLiteral("Baldur's Gate 3")));   // the second library
+        QVERIFY(!find(all, QStringLiteral("steam"), QStringLiteral("Downloading Game"))); // not fully installed
+        for (const QString &rt :
+             {QStringLiteral("Proton Experimental"), QStringLiteral("Steamworks Common Redistributables"),
+              QStringLiteral("GE-Proton10-27")}) {
+            const GameEntry *e = find(all, QStringLiteral("steam"), rt);
+            QVERIFY2(e, qPrintable(rt));
+            QVERIFY(e->runtime);
+        }
+    }
+
+    void lutrisReadsItsDatabaseAndSkipsSteamGames()
+    {
+        const QList<GameEntry> all = scanGames({home.path()});
+        QVERIFY(find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect")));
+        QCOMPARE(find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect"))->detail,
+                 QStringLiteral("wine"));
+        QVERIFY(!find(all, QStringLiteral("lutris"), QStringLiteral("Cyberpunk 2077")));
+        QVERIFY(!find(all, QStringLiteral("lutris"), QStringLiteral("Not Installed")));
+        const GameEntry *runner = find(all, QStringLiteral("lutris"), QStringLiteral("lutris-7.2-2-x86_64"));
+        QVERIFY(runner);
+        QVERIFY(runner->runtime);
+    }
+
+    void heroicReadsEveryStore()
+    {
+        const QList<GameEntry> all = scanGames({home.path()});
+        const GameEntry *gog = find(all, QStringLiteral("heroic"), QStringLiteral("Fallout 4")); // title from the cache
+        QVERIFY(gog);
+        QCOMPARE(gog->detail, QStringLiteral("GOG"));
+        QCOMPARE(gog->size, qint64(2048));
+        QVERIFY(!find(all, QStringLiteral("heroic"), QStringLiteral("dlc")));
+        QCOMPARE(find(all, QStringLiteral("heroic"), QStringLiteral("Fortnite"))->size, qint64(4096));
+        QVERIFY(find(all, QStringLiteral("heroic"), QStringLiteral("Vortex Mod Manager")));
+        QVERIFY(!find(all, QStringLiteral("heroic"), QStringLiteral("Gone")));
+        const GameEntry *tool = find(all, QStringLiteral("heroic"), QStringLiteral("GE-Proton9-1"));
+        QVERIFY(tool && tool->runtime);
+        QVERIFY(!find(all, QStringLiteral("heroic"), QStringLiteral("winetricks")));
+    }
+
+    void sizesAreMeasuredForWhatTheLauncherDoesNotRecord()
+    {
+        QList<GameEntry> all = scanGames({home.path()});
+        measureSizes(all);
+        QCOMPARE(find(all, QStringLiteral("lutris"), QStringLiteral("Ubisoft Connect"))->size, qint64(2048));
+        QVERIFY(find(all, QStringLiteral("steam"), QStringLiteral("GE-Proton10-27"))->size > 0);
+        QCOMPARE(find(all, QStringLiteral("steam"), QStringLiteral("Factorio"))->size,
+                 qint64(1000)); // kept as recorded
+    }
+
+    void theControllerSplitsGamesFromRuntimesAndOpensTheLauncher()
+    {
+        GamesController c({home.path()});
+        QStringList started;
+        c.setLauncherCheck(
+            [](const QString &prog) { return prog == QLatin1String("steam") || prog == QLatin1String("lutris"); });
+        c.setStarter([&](const QString &prog, const QStringList &args) {
+            started << prog + QLatin1Char(' ') + args.join(QLatin1Char(' '));
+            return true;
+        });
+        QSignalSpy changed(&c, &GamesController::changed);
+        c.refresh();
+        QVERIFY(changed.wait(10000));
+        QVERIFY(!c.scanning());
+
+        QStringList gameTitles, runtimeTitles;
+        for (const QVariant &v : c.games()) {
+            QVERIFY(!v.toMap().value(QStringLiteral("runtime")).toBool());
+            gameTitles << v.toMap().value(QStringLiteral("title")).toString();
+        }
+        for (const QVariant &v : c.runtimes()) {
+            runtimeTitles << v.toMap().value(QStringLiteral("title")).toString();
+        }
+        QVERIFY(gameTitles.contains(QStringLiteral("Factorio")));
+        QVERIFY(!gameTitles.contains(QStringLiteral("Proton Experimental")));
+        QVERIFY(runtimeTitles.contains(QStringLiteral("Proton Experimental")));
+
+        QVERIFY(c.modify(QStringLiteral("steam"), QStringLiteral("100"), false));
+        QCOMPARE(started.last(), QStringLiteral("steam steam://nav/games/details/100"));
+        QVERIFY(c.modify(QStringLiteral("lutris"), QStringLiteral("4"), false));
+        QCOMPARE(started.last(), QStringLiteral("lutris "));
+
+        QSignalSpy notices(&c, &GamesController::notice);
+        QVERIFY(!c.modify(QStringLiteral("heroic"), QStringLiteral("abc"), false)); // not installed
+        QCOMPARE(notices.count(), 1);
+
+        const QVariantList launchers = c.launchers();
+        QCOMPARE(launchers.size(), 3);
+        QVERIFY(launchers.at(0).toMap().value(QStringLiteral("installed")).toBool());
+        QVERIFY(!launchers.at(2).toMap().value(QStringLiteral("installed")).toBool());
+    }
+};
+
+QTEST_MAIN(GamesTest)
+#include "tst_games.moc"

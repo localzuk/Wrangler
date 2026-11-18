@@ -46,3 +46,9 @@ Name=Switch on Snap support
 Description=Wrangler needs permission to start the snapd service and link /snap
 Policy=auth_admin
 Persistence=session
+
+[net.tonyayre.wrangler.alpm.enablemultilib]
+Name=Switch on the multilib repository
+Description=Wrangler needs permission to enable the [multilib] section of /etc/pacman.conf, which Steam needs
+Policy=auth_admin
+Persistence=session

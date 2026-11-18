@@ -14,6 +14,7 @@
 #include "graph/SystemGraph.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
+#include "model/GamesController.h"
 #include "model/HistoryModel.h"
 #include "model/InstallController.h"
 #include "model/InventoryFilterModel.h"
@@ -285,6 +286,9 @@ int main(int argc, char *argv[])
     QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &installer,
                      [&installer] { installer.search(installer.query()); });
 
+    // Games: what Steam, Lutris and Heroic have installed, and a way to open the launcher that manages each.
+    Wrangler::GamesController gamesModel;
+
     // "Get more sources": what this machine is ready for, and switching Flatpak, Snap, AUR and AppImage support on.
     Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs, Wrangler::SourceSetup::Probe::system());
     QObject::connect(&sourceSetup, &Wrangler::SourceSetup::setupFinished, &installer,
@@ -325,6 +329,7 @@ int main(int argc, char *argv[])
                                  {u"history"_s, QVariant::fromValue(&history)},
                                  {u"jobs"_s, QVariant::fromValue(&jobs)},
                                  {u"sourceSetup"_s, QVariant::fromValue(&sourceSetup)},
+                                 {u"gamesModel"_s, QVariant::fromValue(&gamesModel)},
                                  {u"openAppImage"_s, parser.value(appImageOpt)}});
     engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty()) {

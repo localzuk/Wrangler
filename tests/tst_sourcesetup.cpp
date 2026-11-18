@@ -41,6 +41,7 @@ class SourceSetupTest : public QObject
         p.inRepo = [](const QString &n) { return n != QLatin1String("snapd"); };
         p.plan = planOf;
         p.aurHelper = [] { return QString(); };
+        p.multilibEnabled = [] { return false; };
         return p;
     }
 
@@ -70,6 +71,92 @@ class SourceSetupTest : public QObject
         // snapd is not in the repositories, and there is no AUR helper to build it with.
         QCOMPARE(find(l, QStringLiteral("snap")).value(QStringLiteral("state")).toString(),
                  QStringLiteral("needsAurSetup"));
+    }
+
+    void multilibIsUncommentedAndNothingElse()
+    {
+        const QString conf = QStringLiteral(
+            "[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib-testing]\n#Include = "
+            "/etc/pacman.d/mirrorlist\n\n"
+            "#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n\n#[custom]\n#SigLevel = Optional TrustAll\n");
+        bool already = true, changed = false;
+        const QString out = Alpm::enableMultilibText(conf, &already, &changed);
+        QVERIFY(!already);
+        QVERIFY(changed);
+        QVERIFY(out.contains(QStringLiteral("\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n")));
+        QVERIFY(out.contains(QStringLiteral("#[multilib-testing]\n#Include")));
+        QVERIFY(out.contains(QStringLiteral("#[custom]\n#SigLevel")));
+        QCOMPARE(out.count(QStringLiteral("Include = /etc/pacman.d/mirrorlist")),
+                 3); // extra, multilib, and the commented testing one
+        QCOMPARE(out.split(QLatin1Char('\n')).size(), conf.split(QLatin1Char('\n')).size()); // no lines gained or lost
+
+        // Already on: untouched.
+        bool a2 = false, c2 = true;
+        QCOMPARE(Alpm::enableMultilibText(out, &a2, &c2), out);
+        QVERIFY(a2);
+        QVERIFY(!c2);
+        // Absent: untouched, and says so.
+        bool a3 = true, c3 = true;
+        QCOMPARE(Alpm::enableMultilibText(QStringLiteral("[core]\nInclude = x\n"), &a3, &c3),
+                 QStringLiteral("[core]\nInclude = x\n"));
+        QVERIFY(!a3 && !c3);
+    }
+
+    void steamNeedsMultilibWhenItIsSwitchedOff()
+    {
+        JobQueue queue;
+        Preferences prefs(dir.filePath(QStringLiteral("g.ini")));
+        SourceSetup::Probe pr = bare();
+        pr.inRepo = [](const QString &n) { return n == QLatin1String("lutris"); }; // steam lives in multilib
+        SourceSetup s(&queue, Executors(Executors::DryRun), &prefs, pr);
+        const QVariantList l = s.sources();
+        QCOMPARE(find(l, QStringLiteral("steam")).value(QStringLiteral("state")).toString(),
+                 QStringLiteral("needsMultilib"));
+        QCOMPARE(find(l, QStringLiteral("steam")).value(QStringLiteral("action")).toString(),
+                 QStringLiteral("setup:multilib"));
+        QCOMPARE(find(l, QStringLiteral("lutris")).value(QStringLiteral("state")).toString(),
+                 QStringLiteral("available"));
+        QCOMPARE(find(l, QStringLiteral("lutris")).value(QStringLiteral("group")).toString(),
+                 QStringLiteral("launchers"));
+
+        // The multilib card is the way forward: switch it on, then fetch the package lists.
+        const QVariantMap p = s.preview(QStringLiteral("multilib"));
+        QVERIFY(p.value(QStringLiteral("ok")).toBool());
+        const QVariantList steps = p.value(QStringLiteral("steps")).toList();
+        QCOMPARE(steps.size(), 2);
+        QVERIFY(steps.at(0).toMap().value(QStringLiteral("detail")).toString().contains(QLatin1String("wrangler-bak")));
+        QCOMPARE(steps.at(1).toMap().value(QStringLiteral("commands")).toStringList(),
+                 QStringList{QStringLiteral("pacman -Sy")});
+    }
+
+    void steamInstallsDirectlyOnceMultilibIsOn()
+    {
+        JobQueue queue;
+        Preferences prefs(dir.filePath(QStringLiteral("h.ini")));
+        SourceSetup::Probe pr = bare();
+        pr.multilibEnabled = [] { return true; };
+        SourceSetup s(&queue, Executors(Executors::DryRun), &prefs, pr);
+        const QVariantList l = s.sources();
+        QCOMPARE(find(l, QStringLiteral("steam")).value(QStringLiteral("state")).toString(),
+                 QStringLiteral("available"));
+        QVERIFY(find(l, QStringLiteral("multilib")).isEmpty()); // no card once it is on
+        const QVariantMap p = s.preview(QStringLiteral("steam"));
+        QVERIFY(p.value(QStringLiteral("ok")).toBool());
+        QVERIFY(p.value(QStringLiteral("packages")).toStringList().contains(QStringLiteral("steam")));
+    }
+
+    void heroicComesFromTheAurWhenTheRepositoriesLackIt()
+    {
+        JobQueue queue;
+        Preferences prefs(dir.filePath(QStringLiteral("i.ini")));
+        SourceSetup::Probe pr = bare();
+        pr.aurHelper = [] { return QStringLiteral("paru"); };
+        pr.inRepo = [](const QString &n) { return !n.startsWith(QLatin1String("heroic")); };
+        SourceSetup s(&queue, Executors(Executors::DryRun), &prefs, pr);
+        const QVariantMap h = find(s.sources(), QStringLiteral("heroic"));
+        QCOMPARE(h.value(QStringLiteral("state")).toString(), QStringLiteral("needsAur"));
+        QCOMPARE(h.value(QStringLiteral("action")).toString(), QStringLiteral("aur:heroic-games-launcher-bin"));
+        QVERIFY(!h.value(QStringLiteral("canEnable")).toBool());
     }
 
     void flatpakPreviewListsInstallThenFlathub()
