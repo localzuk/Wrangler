@@ -36,6 +36,9 @@ Kirigami.Page {
         field.text = "";
         installer.browseCategory(key, "");
     }
+    // A search across everything (no category chosen): the way back to the category list is the same as out of a category.
+    readonly property bool searchingAll: activeCategory === "" && (installer.query.length >= 2 || field.text.trim().length > 0)
+    readonly property bool canGoBack: activeCategory !== "" || searchingAll
     function leaveCategory() {
         activeCategory = "";
         activeCategoryName = "";
@@ -54,14 +57,14 @@ Kirigami.Page {
     }
     // While inside a category, back (the button, Alt+Left, the mouse's back button) returns to the category list.
     onBackRequested: event => {
-        if (page.activeCategory !== "") {
+        if (page.canGoBack) {
             page.leaveCategory();
             event.accepted = true;
         }
     }
     Shortcut {
         sequences: [StandardKey.Cancel]
-        enabled: page.activeCategory !== "" && page.isCurrentPage
+        enabled: page.canGoBack && page.isCurrentPage
         onActivated: page.leaveCategory()
     }
     SourceChooserDialog {
@@ -101,15 +104,17 @@ Kirigami.Page {
         RowLayout {
             Layout.leftMargin: Kirigami.Units.smallSpacing
             Layout.rightMargin: Kirigami.Units.smallSpacing
-            visible: page.activeCategory !== ""
+            visible: page.canGoBack
             QQC2.ToolButton {
                 icon.name: "go-previous"
                 text: i18n("All categories")
                 display: QQC2.AbstractButton.TextBesideIcon
                 onClicked: page.leaveCategory()
             }
-            Kirigami.Heading { level: 3; text: page.activeCategoryName }
+            Kirigami.Heading { level: 3; text: page.activeCategory !== "" ? page.activeCategoryName : i18n("Search results") }
+            Item { Layout.fillWidth: true; visible: page.activeCategory === "" }
             QQC2.Label {
+                visible: page.activeCategory !== ""
                 Layout.fillWidth: true
                 opacity: 0.7
                 readonly property int total: {
