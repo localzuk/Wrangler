@@ -70,9 +70,14 @@ class AurFlowTest : public QObject
         MockTerminal *terminal = nullptr;
         std::unique_ptr<QObject> owner = std::make_unique<QObject>();
 
-        void init(Executors::Mode mode)
+        void init(Executors::Mode mode, const QString &coolVersion = {})
         {
-            QVERIFY(root.install({{QStringLiteral("localdep")}, {QStringLiteral("myaur"), QStringLiteral("1.0-1")}}));
+            QList<ScratchRoot::Pkg> installed{{QStringLiteral("localdep")},
+                                              {QStringLiteral("myaur"), QStringLiteral("1.0-1")}};
+            if (!coolVersion.isEmpty()) {
+                installed.append({QStringLiteral("coolapp"), coolVersion});
+            }
+            QVERIFY(root.install(installed));
             QVERIFY(
                 root.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("repodep")}, {QStringLiteral("dupeapp")}}));
             QVERIFY(Alpm::refreshDatabases(root.ctx).ok);
@@ -288,6 +293,34 @@ class AurFlowTest : public QObject
 
         // Next time the build finishes and the package is there.
         e.terminal->whenLaunched = [&] { QVERIFY(e.root.install({{QStringLiteral("coolapp")}})); };
+        const int ok = e.install->installAur(key, true);
+        QTRY_COMPARE_WITH_TIMEOUT(e.queue.stateOf(ok), JobQueue::Succeeded, 10000);
+    }
+
+    void anInstalledAurPackageWithANewerVersionCanBeUpdated()
+    {
+        if (geteuid() == 0) {
+            QSKIP("AUR builds refuse to run as root (CI containers run tests as root)");
+        }
+        Env e;
+        e.init(Executors::Direct, QStringLiteral("1.0-1")); // coolapp 1.0-1 is installed; the AUR has 2.0-1
+        QString key;
+        QVERIFY(e.planCool(&key).value(QStringLiteral("ok")).toBool());
+        const QVariantMap member =
+            e.findApp(QStringLiteral("coolapp")).value(QStringLiteral("members")).toList().first().toMap();
+        QVERIFY(member.value(QStringLiteral("installed")).toBool());
+        QVERIFY(member.value(QStringLiteral("updateAvailable")).toBool());
+        QCOMPARE(member.value(QStringLiteral("installedVersion")).toString(), QStringLiteral("1.0-1"));
+
+        // Closing the terminal without the build changing anything is not a success, even though it is "installed".
+        const int failed = e.install->installAur(key, true);
+        QVERIFY(failed > 0);
+        QTRY_COMPARE_WITH_TIMEOUT(e.queue.stateOf(failed), JobQueue::Failed, 10000);
+        QVERIFY(e.queue.data(e.queue.index(0), JobQueue::TitleRole).toString().startsWith(QStringLiteral("Update")));
+
+        e.terminal->whenLaunched = [&] {
+            QVERIFY(e.root.install({{QStringLiteral("coolapp"), QStringLiteral("2.0-1")}}));
+        };
         const int ok = e.install->installAur(key, true);
         QTRY_COMPARE_WITH_TIMEOUT(e.queue.stateOf(ok), JobQueue::Succeeded, 10000);
     }

@@ -75,11 +75,18 @@ Kirigami.Dialog {
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            visible: dialog.installedMember !== undefined
+            visible: dialog.installedMember !== undefined && dialog.installedMember.updateAvailable !== true
             type: Kirigami.MessageType.Positive
             text: dialog.installedMember ? i18n("Already installed from %1. Installing from another source offers to switch: the new one goes in first, the old one is removed only after it works.", dialog.installedMember.sourceName) : ""
         }
 
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: dialog.installedMember !== undefined && dialog.installedMember.updateAvailable === true
+            type: Kirigami.MessageType.Information
+            text: dialog.installedMember ? i18n("You have version %1 from the AUR; version %2 is available. Read the recipe below (it shows what changed since you last approved it), then update. The build runs in a terminal you can see.",
+                                                dialog.installedMember.installedVersion ?? "", dialog.installedMember.version ?? "") : ""
+        }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: dialog.app.newerElsewhere === true
@@ -104,7 +111,7 @@ Kirigami.Dialog {
                     readonly property bool aur: plan !== undefined && plan.review !== undefined
                     readonly property bool readIt: dialog.reviewed[modelData.key] === true
                     readonly property bool accepted: dialog.consent[modelData.key] === true
-                    readonly property bool canInstall: plan !== undefined && plan.ok === true && !modelData.installed
+                    readonly property bool canInstall: plan !== undefined && plan.ok === true && (!modelData.installed || modelData.updateAvailable === true)
                         && !(plan.needsHelper === true) && (!classic || accepted) && (!aur || readIt)
 
                     contentItem: ColumnLayout {
@@ -113,7 +120,11 @@ Kirigami.Dialog {
                             SourceBadge { source: col.modelData.source; text: col.modelData.sourceName }
                             QQC2.Label { visible: col.modelData.recommended; text: i18n("★ your preference") ; font: Kirigami.Theme.smallFont }
                             Item { Layout.fillWidth: true }
-                            QQC2.Label { visible: col.modelData.installed; text: i18n("Installed ✓"); opacity: 0.7 }
+                            QQC2.Label {
+                                visible: col.modelData.installed
+                                text: col.modelData.updateAvailable === true ? i18n("Installed %1", col.modelData.installedVersion) : i18n("Installed ✓")
+                                opacity: 0.7
+                            }
                         }
                         QQC2.Label { text: col.modelData.version ? i18n("Version %1", col.modelData.version) : ""; visible: text.length > 0; opacity: 0.7 }
                         QQC2.Label {
@@ -194,7 +205,9 @@ Kirigami.Dialog {
                         Item { Layout.fillHeight: true }
                         QQC2.Button {
                             Layout.fillWidth: true
-                            text: col.modelData.installed ? i18n("Installed") : (col.aur ? (dialog.installer.dryRun ? i18n("Dry run: build in a terminal") : i18n("Build in a terminal"))
+                            text: col.modelData.installed && col.modelData.updateAvailable === true
+                                ? (dialog.installer.dryRun ? i18n("Dry run: update in a terminal") : i18n("Update to %1 in a terminal", col.modelData.version))
+                                : col.modelData.installed ? i18n("Installed") : (col.aur ? (dialog.installer.dryRun ? i18n("Dry run: build in a terminal") : i18n("Build in a terminal"))
                                 : (dialog.installedMember ? i18n("Switch to %1", col.modelData.sourceName) : (dialog.installer.dryRun ? i18n("Dry run") : i18n("Install"))))
                             icon.name: dialog.installedMember ? "exchange-positions" : "download"
                             highlighted: col.modelData.recommended

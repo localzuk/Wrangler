@@ -354,6 +354,12 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
     for (const CatalogEntry &e : app.members) {
         const QString installedKey = installedKeyFor(e);
         anyInstalled = anyInstalled || !installedKey.isEmpty();
+        // The installed copy of this very member has a newer version waiting (an AUR update, say).
+        const QString ownVersion = installedKey.isEmpty()
+                                       ? QString()
+                                       : m_inventory->details(installedKey).value(QStringLiteral("version")).toString();
+        const bool updateAvailable = e.ref.source == Source::Aur && !ownVersion.isEmpty() && !e.version.isEmpty() &&
+                                     Alpm::versionCompare(ownVersion, e.version) < 0;
         const bool newer = installedKey.isEmpty() && !installedVersion.isEmpty() && !e.version.isEmpty() &&
                            Alpm::versionCompare(installedVersion, e.version) < 0;
         if (newer && (newerVersion.isEmpty() || Alpm::versionCompare(newerVersion, e.version) < 0)) {
@@ -371,6 +377,8 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
                         {QStringLiteral("downloadSize"), e.downloadSize},
                         {QStringLiteral("installed"), !installedKey.isEmpty()},
                         {QStringLiteral("newerThanInstalled"), newer},
+                        {QStringLiteral("updateAvailable"), updateAvailable},
+                        {QStringLiteral("installedVersion"), ownVersion},
                         {QStringLiteral("installedKey"), installedKey},
                         {QStringLiteral("confidence"), app.confidence.value(e.key(), 1.0)},
                         {QStringLiteral("recommended"), e.key() == recommended},
@@ -963,7 +971,12 @@ int InstallController::installAur(const QString &memberKey, bool reviewedConfirm
     const CatalogEntry e = *mi;
     // Remember exactly what was shown and approved, so an update can show what changed.
     ReviewStore(m_reviewDir).save(e.ref.id, b.reviewFiles);
-    const QString title = tr("Install %1 (AUR, built in a terminal)").arg(e.name);
+    const QString installedKey = installedKeyFor(e);
+    const QString oldVersion = installedKey.isEmpty()
+                                   ? QString()
+                                   : m_inventory->details(installedKey).value(QStringLiteral("version")).toString();
+    const QString title = oldVersion.isEmpty() ? tr("Install %1 (AUR, built in a terminal)").arg(e.name)
+                                               : tr("Update %1 (AUR, built in a terminal)").arg(e.name);
     const QStringList cmd = b.aurCommand;
     const QStringList commandLines{cmd.join(QLatin1Char(' '))};
     if (m_exec.mode() == Executors::DryRun) {
@@ -973,11 +986,24 @@ int InstallController::installAur(const QString &memberKey, bool reviewedConfirm
     TerminalLauncher *launcher = m_launcher;
     const Alpm::Context ctx = nativeContext();
     const QString name = e.ref.id;
+    // An update: the package is already installed, so "installed" proves nothing. Success is the version changing.
     return m_queue->enqueue(
         title, Source::Aur,
-        [launcher, title, cmd, ctx, name, base = b.aurBase, files = b.reviewFiles, aurBase = m_aurBase] {
+        [launcher, title, cmd, ctx, name, oldVersion, base = b.aurBase, files = b.reviewFiles, aurBase = m_aurBase] {
             auto *job = new AurTerminalJob(
-                launcher, title, cmd, [ctx, name] { return Alpm::isInstalled(ctx, name); }, geteuid() == 0);
+                launcher, title, cmd,
+                [ctx, name, oldVersion] {
+                    if (oldVersion.isEmpty()) {
+                        return Alpm::isInstalled(ctx, name);
+                    }
+                    for (const Alpm::InstalledPackage &p : Alpm::foreignPackages(ctx)) {
+                        if (p.name == name) {
+                            return Alpm::versionCompare(oldVersion, p.version) < 0;
+                        }
+                    }
+                    return false;
+                },
+                geteuid() == 0);
             // The helper clones the recipe again when it builds. Make sure that is still what the user read; the
             // remaining window is the few seconds until the helper clones, and the helper shows its own review.
             job->setPrecheck([base, files, aurBase] { return recipeChangedSince(base, files, aurBase); });
