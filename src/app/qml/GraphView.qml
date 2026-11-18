@@ -22,7 +22,13 @@ Item {
     // Opaque, so nothing from a page behind a dialog shows through the graph.
     Rectangle { anchors.fill: parent; color: Kirigami.Theme.backgroundColor; z: -1 }
 
+    // Until the user zooms by hand the graph stays fitted: the view is often laid out (or hidden in another tab) at
+    // a different size from the one it ends up with, so it is refitted whenever its size or visibility settles.
+    property bool userZoomed: false
     function fit() {
+        if (width <= 0 || height <= 0) {
+            return; // not laid out yet: the size change below fits it
+        }
         const w = graphModel.contentWidth + 40, h = graphModel.contentHeight + 40;
         if (w > 0 && h > 0) {
             zoom = Math.min(1.0, Math.max(0.2, Math.min(width / w, height / h)));
@@ -30,8 +36,12 @@ Item {
     }
     Connections {
         target: view.graphModel
-        function onLayoutChanged() { Qt.callLater(view.fit); }
+        function onLayoutChanged() { view.userZoomed = false; Qt.callLater(view.fit); }
     }
+    onWidthChanged: if (!userZoomed) Qt.callLater(fit)
+    onHeightChanged: if (!userZoomed) Qt.callLater(fit)
+    onVisibleChanged: if (visible && !userZoomed) Qt.callLater(fit)
+    Component.onCompleted: Qt.callLater(fit)
 
     Flickable {
         id: flick
@@ -46,6 +56,7 @@ Item {
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
             onWheel: event => {
+                view.userZoomed = true;
                 view.zoom = Math.max(0.2, Math.min(2.0, view.zoom * (event.angleDelta.y > 0 ? 1.1 : 1 / 1.1)));
             }
         }
@@ -139,9 +150,9 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Kirigami.Units.largeSpacing
-        QQC2.Button { icon.name: "zoom-out"; Accessible.name: i18n("Zoom out"); onClicked: view.zoom = Math.max(0.2, view.zoom / 1.2) }
-        QQC2.Button { icon.name: "zoom-fit-best"; Accessible.name: i18n("Fit the graph to the window"); onClicked: view.fit() }
-        QQC2.Button { icon.name: "zoom-in"; Accessible.name: i18n("Zoom in"); onClicked: view.zoom = Math.min(2.0, view.zoom * 1.2) }
+        QQC2.Button { icon.name: "zoom-out"; Accessible.name: i18n("Zoom out"); onClicked: { view.userZoomed = true; view.zoom = Math.max(0.2, view.zoom / 1.2); } }
+        QQC2.Button { icon.name: "zoom-fit-best"; Accessible.name: i18n("Fit the graph to the window"); onClicked: { view.userZoomed = false; view.fit(); } }
+        QQC2.Button { icon.name: "zoom-in"; Accessible.name: i18n("Zoom in"); onClicked: { view.userZoomed = true; view.zoom = Math.min(2.0, view.zoom * 1.2); } }
     }
 
     QQC2.BusyIndicator {
