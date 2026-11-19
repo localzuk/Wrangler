@@ -33,6 +33,7 @@ class FakeServer : public QObject
         int status = 200;
         QByteArray type = "application/octet-stream";
         QByteArray body;
+        QByteArray headers; // extra header lines, each ending in \r\n
     };
     QHash<QString, Reply> routes;
     QStringList requested;
@@ -55,8 +56,8 @@ class FakeServer : public QObject
                     const Reply r = routes.value(path, Reply{404, "text/plain", "nope"});
                     const bool head = parts[0] == "HEAD";
                     s->write("HTTP/1.1 " + QByteArray::number(r.status) + " X\r\nContent-Type: " + r.type +
-                             "\r\nContent-Length: " + QByteArray::number(r.body.size()) +
-                             "\r\nConnection: close\r\n\r\n");
+                             "\r\nContent-Length: " + QByteArray::number(r.body.size()) + "\r\n" + r.headers +
+                             "Connection: close\r\n\r\n");
                     if (!head) {
                         s->write(r.body);
                     }
@@ -189,6 +190,216 @@ class AppImageUpdaterTest : public QObject
 
         QVERIFY(mgr.rollback(app2).ok);
         QVERIFY(QFile::exists(app));
+    }
+
+    // ---- CurseForge: an Electron app with no AppImage update information of its own
+
+    // Incompressible, so the image is clearly bigger than the small ones (squashfs pads small ones to the same size).
+    static QByteArray bigPayload()
+    {
+        QByteArray b;
+        quint32 x = 12345;
+        for (int i = 0; i < 40000; ++i) {
+            x = x * 1664525u + 1013904223u;
+            b.append(char(x >> 24));
+        }
+        return b;
+    }
+
+    static QString writePending(const QString &cache, const QString &name, const QByteArray &bytes,
+                                const QString &sha512b64)
+    {
+        const QString dir = cache + QStringLiteral("/curseforge-updater/pending");
+        QDir().mkpath(dir);
+        QFile f(dir + QLatin1Char('/') + name);
+        f.open(QIODevice::WriteOnly);
+        f.write(bytes);
+        f.close();
+        QFile m(dir + QStringLiteral("/update-info.json"));
+        m.open(QIODevice::WriteOnly);
+        m.write(QJsonDocument(QJsonObject{{QStringLiteral("fileName"), name},
+                                          {QStringLiteral("sha512"), sha512b64},
+                                          {QStringLiteral("isAdminRightsRequired"), false}})
+                    .toJson());
+        return dir;
+    }
+    static QString sha512Of(const QByteArray &b)
+    {
+        return QString::fromLatin1(QCryptographicHash::hash(b, QCryptographicHash::Sha512).toBase64());
+    }
+
+    void curseForgeNamesAreRecognised()
+    {
+        QVERIFY(AppImageUpdater::isCurseForge(QStringLiteral("/home/u/Applications/curseforge-latest-linux.AppImage")));
+        QVERIFY(AppImageUpdater::isCurseForge(QStringLiteral("/x/CurseForge.AppImage")));
+        QVERIFY(!AppImageUpdater::isCurseForge(QStringLiteral("/x/Proj-1.AppImage")));
+    }
+
+    void curseForgeUpdateAlreadyDownloadedIsAppliedFromItsCacheAndChecked()
+    {
+        const QByteArray v1 = buildImage({}, "curse one");
+        const QByteArray v2 = buildImage({}, bigPayload());
+        AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/cf1"));
+        AppImageManager mgr(paths);
+        const QString app = install(paths.library, QStringLiteral("curseforge-latest-linux.AppImage"), v1);
+        QFile::setPermissions(app, QFile::permissions(app) | QFile::ExeOwner);
+        const QString cache = m_root.path() + QStringLiteral("/cf1cache");
+        const QString pending =
+            writePending(cache, QStringLiteral("CurseForge-1.327.0-43047.AppImage"), v2, sha512Of(v2));
+
+        QVERIFY(readCurseForgePending(cache).valid);
+        QCOMPARE(readCurseForgePending(cache).tag, QStringLiteral("1.327.0-43047"));
+        AppImageUpdater up(mgr);
+        up.setCacheHome(cache);
+        QSignalSpy checked(&up, &AppImageUpdater::checked);
+        up.check(app);
+        QVERIFY(checked.count() > 0 || checked.wait(5000)); // a local check answers at once
+        const auto c = checked.first().at(1).value<UpdateCheck>();
+        QVERIFY2(c.ok, qPrintable(c.error));
+        QVERIFY(c.available);
+        QCOMPARE(c.tag, QStringLiteral("1.327.0-43047"));
+        QCOMPARE(c.latestName, QStringLiteral("curseforge-latest-linux.AppImage")); // keeps the file's own name
+        QVERIFY(c.downloadUrl.startsWith(QLatin1String("file:")));
+
+        QSignalSpy done(&up, &AppImageUpdater::updated);
+        up.update(app, c);
+        QVERIFY(done.count() > 0 || done.wait(10000));
+        const auto r = done.first().at(1).value<OpResult>();
+        QVERIFY2(r.ok, qPrintable(r.message));
+        QCOMPARE(r.path, app);
+        QFile now(app);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll(), v2);
+        QVERIFY(!mgr.previousVersion(app).isEmpty()); // the old one can be rolled back to
+        QVERIFY(
+            !QFile::exists(pending + QStringLiteral("/CurseForge-1.327.0-43047.AppImage"))); // nothing left to apply
+        QVERIFY(!QFile::exists(pending + QStringLiteral("/update-info.json")));
+        QVERIFY(QDir(paths.updateDir()).entryList(QDir::Files).isEmpty());
+    }
+
+    void aCurseForgeUpdateThatDoesNotMatchItsChecksumIsRefused()
+    {
+        const QByteArray v1 = buildImage({}, "curse one");
+        const QByteArray v2 = buildImage({}, bigPayload());
+        AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/cf2"));
+        AppImageManager mgr(paths);
+        const QString app = install(paths.library, QStringLiteral("CurseForge.AppImage"), v1);
+        const QString cache = m_root.path() + QStringLiteral("/cf2cache");
+        const QString pending = writePending(cache, QStringLiteral("CurseForge-1.400.0-50000.AppImage"), v2,
+                                             sha512Of(QByteArray("something else")));
+        AppImageUpdater up(mgr);
+        up.setCacheHome(cache);
+        QSignalSpy checked(&up, &AppImageUpdater::checked);
+        up.check(app);
+        QVERIFY(checked.count() > 0 || checked.wait(5000)); // a local check answers at once
+        QSignalSpy done(&up, &AppImageUpdater::updated);
+        up.update(app, checked.first().at(1).value<UpdateCheck>());
+        QVERIFY(done.count() > 0 || done.wait(10000));
+        const auto r = done.first().at(1).value<OpResult>();
+        QVERIFY(!r.ok);
+        QVERIFY(r.message.contains(QLatin1String("checksum")));
+        QFile now(app);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll(), v1); // untouched
+        QVERIFY(QFile::exists(pending +
+                              QStringLiteral("/CurseForge-1.400.0-50000.AppImage"))); // CurseForge's own copy kept
+        QVERIFY(QDir(paths.updateDir()).entryList(QDir::Files).isEmpty());
+    }
+
+    void aPendingFileWithAnUnexpectedNameIsIgnoredAndAFileOutsideTheCacheIsRefused()
+    {
+        const QString cache = m_root.path() + QStringLiteral("/cf3cache");
+        writePending(cache, QStringLiteral("evil.AppImage"), "x", sha512Of("x"));
+        QVERIFY(!readCurseForgePending(cache).valid);
+        writePending(cache, QStringLiteral("CurseForge-1.2-3.AppImage"), "x", sha512Of("x"));
+        QVERIFY(readCurseForgePending(cache).valid);
+
+        const QByteArray v1 = buildImage({}, "curse one");
+        AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/cf3"));
+        AppImageManager mgr(paths);
+        const QString app = install(paths.library, QStringLiteral("CurseForge.AppImage"), v1);
+        AppImageUpdater up(mgr);
+        up.setCacheHome(cache);
+        UpdateCheck forged;
+        forged.ok = forged.available = true;
+        forged.latestName = QStringLiteral("CurseForge.AppImage");
+        forged.downloadUrl = QUrl::fromLocalFile(QStringLiteral("/etc/passwd")).toString();
+        QSignalSpy done(&up, &AppImageUpdater::updated);
+        up.update(app, forged);
+        QVERIFY(done.count() > 0 || done.wait(5000));
+        QVERIFY(!done.first().at(1).value<OpResult>().ok);
+    }
+
+    void curseForgeWithNothingWaitingComparesItsLatestDownloadWithYourCopy()
+    {
+        FakeServer srv;
+        const QByteArray v1 = buildImage({}, "curse one");
+        const QByteArray v2 = buildImage({}, bigPayload());
+        const QString route = QStringLiteral("/downloads/curseforge-latest-linux.AppImage");
+        srv.routes[route] = {200, "application/octet-stream", v2, "Last-Modified: Thu, 19 Nov 2026 12:49:49 GMT\r\n"};
+
+        AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/cf4"));
+        AppImageManager mgr(paths);
+        const QString app = install(paths.library, QStringLiteral("curseforge-latest-linux.AppImage"), v1);
+        QFile::setPermissions(app, QFile::permissions(app) | QFile::ExeOwner);
+        QFile(app).open(QIODevice::ReadOnly);
+        {
+            QFile f(app);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(QDateTime(QDate(2026, 11, 13), QTime(15, 0)), QFileDevice::FileModificationTime));
+        }
+        AppImageUpdater up(mgr);
+        up.setCacheHome(m_root.path() + QStringLiteral("/cf4cache-empty"));
+        up.setCurseForgeUrl(srv.base() + route);
+        QSignalSpy checked(&up, &AppImageUpdater::checked);
+        up.check(app);
+        QVERIFY(checked.count() > 0 || checked.wait(5000)); // a local check answers at once
+        auto c = checked.first().at(1).value<UpdateCheck>();
+        QVERIFY2(c.ok, qPrintable(c.error));
+        QVERIFY(c.available); // another size, published after this copy was written
+        QCOMPARE(c.size, qint64(v2.size()));
+        QCOMPARE(c.tag, QStringLiteral("2026-11-19"));
+        QVERIFY(srv.requested.first().startsWith(QLatin1String("HEAD ")));
+
+        QSignalSpy done(&up, &AppImageUpdater::updated);
+        up.update(app, c);
+        QVERIFY(done.count() > 0 || done.wait(10000));
+        const auto r = done.first().at(1).value<OpResult>();
+        QVERIFY2(r.ok, qPrintable(r.message));
+        QCOMPARE(r.path, app);
+        QFile now(app);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll(), v2);
+
+        // Same size now, so nothing newer.
+        checked.clear();
+        up.check(app);
+        QVERIFY(checked.count() > 0 || checked.wait(5000)); // a local check answers at once
+        QVERIFY(!checked.first().at(1).value<UpdateCheck>().available);
+    }
+
+    void aCopyNewerThanTheDownloadIsNotCalledOutOfDate()
+    {
+        FakeServer srv;
+        const QByteArray v1 = buildImage({}, "curse one");
+        const QByteArray v2 = buildImage({}, bigPayload());
+        const QString route = QStringLiteral("/downloads/curseforge-latest-linux.AppImage");
+        srv.routes[route] = {200, "application/octet-stream", v2, "Last-Modified: Thu, 19 Nov 2026 12:49:49 GMT\r\n"};
+        AppImagePaths paths = AppImagePaths::sandbox(m_root.path() + QStringLiteral("/cf5"));
+        AppImageManager mgr(paths);
+        const QString app = install(paths.library, QStringLiteral("CurseForge.AppImage"), v1);
+        {
+            QFile f(app);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(QDateTime(QDate(2026, 11, 25), QTime(9, 0)), QFileDevice::FileModificationTime));
+        }
+        AppImageUpdater up(mgr);
+        up.setCacheHome(m_root.path() + QStringLiteral("/cf5cache-empty"));
+        up.setCurseForgeUrl(srv.base() + route);
+        QSignalSpy checked(&up, &AppImageUpdater::checked);
+        up.check(app);
+        QVERIFY(checked.count() > 0 || checked.wait(5000)); // a local check answers at once
+        QVERIFY(!checked.first().at(1).value<UpdateCheck>().available);
     }
 
     void aFailedDownloadLeavesTheInstalledVersionAlone()

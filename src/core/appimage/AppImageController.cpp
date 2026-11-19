@@ -30,12 +30,19 @@ AppImageController::AppImageController(const AppImagePaths &paths, QObject *pare
 {
     connect(&m_updater, &AppImageUpdater::checked, this, [this](const QString &path, const UpdateCheck &c) {
         m_checks.insert(path, c);
-        Q_EMIT updateChecked(path, {{QStringLiteral("ok"), c.ok},
-                                    {QStringLiteral("available"), c.available},
-                                    {QStringLiteral("latestName"), c.latestName},
-                                    {QStringLiteral("tag"), c.tag},
-                                    {QStringLiteral("error"), c.error},
-                                    {QStringLiteral("note"), c.note}});
+        Q_EMIT updateChecked(
+            path, {{QStringLiteral("ok"), c.ok},
+                   {QStringLiteral("available"), c.available},
+                   {QStringLiteral("latestName"), c.latestName},
+                   {QStringLiteral("label"),
+                    AppImageUpdater::isCurseForge(path)
+                        ? (c.downloadUrl.startsWith(QLatin1String("file:"))
+                               ? tr("version %1").arg(c.tag)
+                               : (c.tag.isEmpty() ? tr("the latest download") : tr("the download of %1").arg(c.tag)))
+                        : c.latestName},
+                   {QStringLiteral("tag"), c.tag},
+                   {QStringLiteral("error"), c.error},
+                   {QStringLiteral("note"), c.note}});
     });
     connect(&m_updater, &AppImageUpdater::progress, this, [this](const QString &path, qint64 got, qint64 total) {
         Q_EMIT updateProgress(path, double(got), double(total));
@@ -258,7 +265,14 @@ QVariantMap stateMap(const AppImageManager &mgr, const QString &path)
             {QStringLiteral("env"), a.env.join(QLatin1Char('\n'))},
             {QStringLiteral("firejail"), a.firejail},
             {QStringLiteral("hasPrevious"), !mgr.previousVersion(path).isEmpty()},
-            {QStringLiteral("hasUpdateInfo"), !readUpdateInformation(path).isEmpty()}};
+            {QStringLiteral("hasUpdateInfo"),
+             !readUpdateInformation(path).isEmpty() || AppImageUpdater::isCurseForge(path)},
+            // CurseForge downloads its own updates and applies them when it next starts: say so before it does.
+            {QStringLiteral("updateWaiting"), [&path] {
+                 const CurseForgePending w =
+                     AppImageUpdater::isCurseForge(path) ? readCurseForgePending() : CurseForgePending();
+                 return w.valid && w.size != QFileInfo(path).size() ? w.tag : QString();
+             }()}};
 }
 } // namespace
 

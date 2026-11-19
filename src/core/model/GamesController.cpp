@@ -22,7 +22,11 @@ struct LauncherInfo {
 };
 const LauncherInfo kLaunchers[] = {{"steam", "Steam", "steam", "com.valvesoftware.Steam"},
                                    {"lutris", "Lutris", "lutris", "net.lutris.Lutris"},
-                                   {"heroic", "Heroic Games Launcher", "heroic", "com.heroicgameslauncher.hgl"}};
+                                   {"heroic", "Heroic Games Launcher", "heroic", "com.heroicgameslauncher.hgl"},
+                                   {"curseforge", "CurseForge", "curseforge", ""},
+                                   {"prism", "Prism Launcher", "prismlauncher", "org.prismlauncher.PrismLauncher"},
+                                   {"bottles", "Bottles", "bottles", "com.usebottles.bottles"},
+                                   {"itch", "itch.io app", "itch", "io.itch.itch"}};
 
 const LauncherInfo *find(const QString &id)
 {
@@ -41,10 +45,29 @@ GamesController::GamesController(const GamePaths &paths, QObject *parent) : QObj
     m_have = [](const QString &program) { return !QStandardPaths::findExecutable(program).isEmpty(); };
 }
 
+QString GamesController::appImageOf(const QString &launcher) const
+{
+    // CurseForge ships as an AppImage the user keeps in a folder of their choice; the usual one is ~/Applications.
+    if (launcher != QLatin1String("curseforge")) {
+        return {};
+    }
+    for (const QString &dir :
+         {m_paths.home + QStringLiteral("/Applications"), m_paths.home + QStringLiteral("/.local/bin"),
+          m_paths.home + QStringLiteral("/AppImages")}) {
+        const QStringList found =
+            QDir(dir).entryList({QStringLiteral("*urse*orge*.AppImage"), QStringLiteral("*URSE*ORGE*.AppImage")},
+                                QDir::Files | QDir::Executable, QDir::Name);
+        if (!found.isEmpty()) {
+            return dir + QLatin1Char('/') + found.first();
+        }
+    }
+    return {};
+}
+
 bool GamesController::haveNative(const QString &launcher) const
 {
     const LauncherInfo *l = find(launcher);
-    return l && m_have(QString::fromLatin1(l->program));
+    return l && (m_have(QString::fromLatin1(l->program)) || !appImageOf(launcher).isEmpty());
 }
 
 bool GamesController::haveFlatpak(const QString &launcher) const
@@ -54,7 +77,7 @@ bool GamesController::haveFlatpak(const QString &launcher) const
         return false;
     }
     const QString id = QString::fromLatin1(l->flatpakId);
-    return QFileInfo::exists(m_paths.home + QStringLiteral("/.var/app/") + id) ||
+    return !id.isEmpty() && QFileInfo::exists(m_paths.home + QStringLiteral("/.var/app/") + id) ||
            QFileInfo::exists(QStringLiteral("/var/lib/flatpak/app/") + id);
 }
 
@@ -116,6 +139,9 @@ bool GamesController::modify(const QString &launcher, const QString &id, const Q
     } else if (useFlatpak) {
         ok = m_start(QStringLiteral("flatpak"),
                      QStringList{QStringLiteral("run"), QString::fromLatin1(l->flatpakId)} + args);
+    } else if (const QString appImage = appImageOf(launcher);
+               !appImage.isEmpty() && !m_have(QString::fromLatin1(l->program))) {
+        ok = m_start(appImage, args);
     } else {
         ok = m_start(QString::fromLatin1(l->program), args);
     }

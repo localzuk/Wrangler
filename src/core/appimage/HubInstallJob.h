@@ -23,6 +23,10 @@ class HubInstallJob : public Job
     HubInstallJob(const AppImagePaths &paths, const QString &repo, const QString &displayName, bool addToMenu,
                   QObject *parent = nullptr);
     void setApiBase(const QString &base) { m_apiBase = base; } // tests use a local server
+    // A job for an app whose publisher serves one fixed AppImage address (CurseForge): no GitHub lookup, and no
+    // "unverified catalogue" warning. `fileName` is what it is called in the library.
+    static HubInstallJob *official(const AppImagePaths &paths, const QString &url, const QString &fileName,
+                                   const QString &displayName, bool addToMenu, QObject *parent = nullptr);
 
     void start() override;
     void cancel() override;
@@ -38,6 +42,7 @@ class HubInstallJob : public Job
     AppImagePaths m_paths;
     AppImageManager m_manager;
     QString m_repo, m_display, m_apiBase = QStringLiteral("https://api.github.com");
+    QString m_directUrl, m_directName; // official(): the fixed download
     bool m_addToMenu;
     QNetworkAccessManager m_net;
     QNetworkReply *m_reply = nullptr;

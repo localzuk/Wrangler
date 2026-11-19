@@ -147,6 +147,13 @@ Kirigami.AbstractCard {
 
             Kirigami.Separator { Layout.fillWidth: true }
 
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: (card.st.updateWaiting ?? "") !== ""
+                type: Kirigami.MessageType.Information
+                text: i18n("CurseForge has already downloaded version %1 and is waiting to apply it the next time it starts. Check for updates to put it in place now.", card.st.updateWaiting)
+            }
+
             // Updates: nothing is contacted until the button is pressed.
             RowLayout {
                 Layout.fillWidth: true
@@ -162,7 +169,7 @@ Kirigami.AbstractCard {
                 QQC2.Button {
                     visible: card.upd !== null && card.upd.ok && card.upd.available
                     enabled: !card.downloading
-                    text: i18n("Update to %1", card.upd ? card.upd.latestName : "")
+                    text: i18n("Update to %1", card.upd ? (card.upd.label ?? card.upd.latestName) : "")
                     icon.name: "download"
                     onClicked: card.appImages.update(card.item.path)
                 }
@@ -181,7 +188,7 @@ Kirigami.AbstractCard {
                         if (card.downloading) return i18n("Downloading… %1 of %2", Qt.locale().formattedDataSize(card.got), Qt.locale().formattedDataSize(card.total));
                         if (card.upd === null) return "";
                         if (!card.upd.ok) return card.upd.error;
-                        return card.upd.available ? i18n("%1 is available. %2.", card.upd.latestName, card.upd.note) : i18n("Up to date. %1.", card.upd.note);
+                        return card.upd.available ? i18n("%1 is available. %2.", card.upd.label ?? card.upd.latestName, card.upd.note) : i18n("Up to date. %1.", card.upd.note);
                     }
                 }
             }

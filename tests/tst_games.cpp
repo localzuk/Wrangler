@@ -466,7 +466,7 @@ class GamesTest : public QObject
         QCOMPARE(notices.count(), 1);
 
         const QVariantList launchers = c.launchers();
-        QCOMPARE(launchers.size(), 3);
+        QCOMPARE(launchers.size(), 7);
         QVERIFY(launchers.at(0).toMap().value(QStringLiteral("installed")).toBool());
         QVERIFY(!launchers.at(2).toMap().value(QStringLiteral("installed")).toBool());
     }

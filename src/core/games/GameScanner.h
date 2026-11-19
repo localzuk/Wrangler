@@ -21,7 +21,7 @@ VdfNode parseVdf(const QByteArray &data);
 
 // One installed game, or one runtime or tool a launcher keeps for running games (Proton, Wine builds, DXVK...).
 struct GameEntry {
-    QString launcher; // steam | lutris | heroic
+    QString launcher; // steam | lutris | heroic | curseforge | prism | bottles | itch
     QString id;       // the launcher's own id (Steam appid, Lutris game id, Heroic app name)
     QString title;
     QString detail;   // what it runs on: the Lutris runner, the Heroic store, "Proton"...
@@ -48,7 +48,9 @@ struct GamePaths {
 };
 
 // What a folder the user added holds, by what is in it: "steam" (a Steam folder or library: it has steamapps),
-// "lutris" (it has pga.db), "heroic" (a Heroic config folder), or "" when it is none of those.
+// "lutris" (it has pga.db), "heroic" (a Heroic config folder), "curseforge" (the folder with minecraft/Instances),
+// "prism" (Prism Launcher's data folder), "bottles" (Bottles' data folder), "itch" (itch's settings folder), or ""
+// when it is none of those.
 QString classifyLauncherFolder(const QString &path);
 
 // Reads what the launchers say is installed. Reads files only: nothing is run and nothing is changed. Sizes the

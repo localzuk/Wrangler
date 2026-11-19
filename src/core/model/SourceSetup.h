@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "appimage/AppImagePaths.h"
 #include "helper/AlpmOps.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
@@ -33,6 +34,8 @@ class SourceSetup : public QObject
         std::function<Alpm::Plan(const QStringList &)> plan; // what installing these would do (with a system upgrade)
         std::function<QString()> aurHelper;
         std::function<bool()> multilibEnabled;
+        // Is there a file in `dir` that matches one of these patterns (for an AppImage the user keeps somewhere)?
+        std::function<bool(const QString &dir, const QStringList &patterns)> hasFile;
         static Probe system();
         // A machine with nothing set up, for demos and screenshots (the fixture data is not about the real one).
         static Probe demo();
@@ -49,6 +52,10 @@ class SourceSetup : public QObject
     Q_INVOKABLE QVariantMap preview(const QString &id) const;
     // Queues the setup as one task; returns its job id (0 when there is nothing to do or it cannot be done).
     Q_INVOKABLE int enable(const QString &id);
+    // Where AppImages go (CurseForge is downloaded into the library), and tests' stand-ins.
+    void setAppImagePaths(const AppImagePaths &paths) { m_appImagePaths = paths; }
+    void setHome(const QString &home) { m_home = home; }
+    void setCurseForgeUrl(const QString &url) { m_curseForgeUrl = url; }
 
   Q_SIGNALS:
     void sourcesChanged();
@@ -57,12 +64,22 @@ class SourceSetup : public QObject
 
   private:
     struct StepSpec {
-        enum Kind { Packages, FlathubRemote, SnapdService, EnableMultilib, RefreshDatabases } kind = Packages;
+        enum Kind {
+            Packages,
+            FlathubRemote,
+            SnapdService,
+            EnableMultilib,
+            RefreshDatabases,
+            FlatpakApp,
+            DownloadAppImage
+        } kind = Packages;
         QString title;
         QString detail;
         QStringList commands;
-        QStringList targets;  // Packages
-        QStringList expected; // Packages: the plan the user saw
+        QStringList targets;   // Packages
+        QStringList expected;  // Packages: the plan the user saw
+        QString flatpakId;     // FlatpakApp: "org.prismlauncher.PrismLauncher"
+        QString url, fileName; // DownloadAppImage
     };
     struct Setup {
         QString id;
@@ -84,5 +101,9 @@ class SourceSetup : public QObject
     Preferences *m_prefs;
     Probe m_probe;
     QHash<int, QString> m_pending; // job id -> source id
+    AppImagePaths m_appImagePaths = AppImagePaths::forHome();
+    QString m_home;
+    QString m_curseForgeUrl =
+        QStringLiteral("https://curseforge.overwolf.com/downloads/curseforge-latest-linux.AppImage");
 };
 } // namespace Wrangler

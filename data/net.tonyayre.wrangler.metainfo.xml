@@ -14,7 +14,7 @@
     <ul>
       <li>One list of everything installed, with apps separated from the libraries behind them</li>
       <li>A dependency graph for any item, and a plain answer to "why is this installed?"</li>
-      <li>Your Steam, Lutris and Heroic games in the same list, with their runtimes and real sizes</li>
+      <li>Your Steam, Lutris, Heroic, CurseForge, Prism, Bottles and itch.io games and instances in the same list, with their runtimes and real sizes</li>
       <li>A map of where the disk space goes, grouped by source and category, with any of them hideable</li>
       <li>Removal previews that show exactly what would go, before anything is removed</li>
       <li>One search across every source, with the install options compared side by side, filters for source, licence and rating, and ratings and reviews from ODRS</li>
@@ -71,6 +71,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.0" date="2026-11-19"/>
     <release version="0.8.0" date="2026-11-19"/>
     <release version="0.7.0" date="2026-11-19"/>
     <release version="0.6.4" date="2026-11-19"/>

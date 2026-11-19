@@ -22,6 +22,18 @@ QString GamesBackend::launcherName(const QString &launcher)
     if (launcher == QLatin1String("heroic")) {
         return QStringLiteral("Heroic");
     }
+    if (launcher == QLatin1String("curseforge")) {
+        return QStringLiteral("CurseForge");
+    }
+    if (launcher == QLatin1String("prism")) {
+        return QStringLiteral("Prism Launcher");
+    }
+    if (launcher == QLatin1String("bottles")) {
+        return QStringLiteral("Bottles");
+    }
+    if (launcher == QLatin1String("itch")) {
+        return QStringLiteral("itch.io");
+    }
     return launcher;
 }
 

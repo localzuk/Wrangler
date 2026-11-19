@@ -3,12 +3,18 @@
 
 #include "model/SourceSetup.h"
 
+#include <algorithm>
+
+#include "appimage/HubInstallJob.h"
 #include "aur/AurInstall.h"
+#include "backends/flatpak/FlatpakOps.h"
 #include "jobs/KAuthJob.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QSysInfo>
 
 namespace Wrangler
 {
@@ -18,8 +24,39 @@ const QStringList &allIds()
 {
     static const QStringList ids{QStringLiteral("flatpak"),  QStringLiteral("snap"),     QStringLiteral("aur"),
                                  QStringLiteral("appimage"), QStringLiteral("multilib"), QStringLiteral("steam"),
-                                 QStringLiteral("lutris"),   QStringLiteral("heroic")};
+                                 QStringLiteral("lutris"),   QStringLiteral("heroic"),   QStringLiteral("prism"),
+                                 QStringLiteral("bottles"),  QStringLiteral("itch"),     QStringLiteral("curseforge")};
     return ids;
+}
+
+// The launchers beyond Steam, Lutris and Heroic, and the ways each can be had.
+struct Launcher {
+    const char *id;
+    const char *name;
+    const char *program;
+    const char *flatpak; // Flathub id, or ""
+    const char *package; // a package the repositories may offer, or ""
+};
+const Launcher kExtraLaunchers[] = {
+    {"prism", "Prism Launcher", "prismlauncher", "org.prismlauncher.PrismLauncher", "prismlauncher"},
+    {"bottles", "Bottles", "bottles", "com.usebottles.bottles", "bottles"},
+    {"itch", "itch.io app", "itch", "io.itch.itch", ""},
+    {"curseforge", "CurseForge", "curseforge", "", ""}};
+
+const Launcher *extraLauncher(const QString &id)
+{
+    for (const Launcher &l : kExtraLaunchers) {
+        if (id == QLatin1String(l.id)) {
+            return &l;
+        }
+    }
+    return nullptr;
+}
+
+QString flatpakArch()
+{
+    const QString cpu = QSysInfo::currentCpuArchitecture();
+    return cpu == QLatin1String("arm64") ? QStringLiteral("aarch64") : cpu;
 }
 
 bool fuse2Present(const std::function<bool(const QString &)> &exists)
@@ -70,6 +107,9 @@ SourceSetup::Probe SourceSetup::Probe::system()
         }
         return Alpm::planInstall(ctx, targets, Alpm::SystemUpgrade::Yes);
     };
+    p.hasFile = [](const QString &dir, const QStringList &patterns) {
+        return !QDir(dir).entryList(patterns, QDir::Files | QDir::NoDotAndDotDot).isEmpty();
+    };
     p.aurHelper = [] { return detectAurHelper(); };
     p.multilibEnabled = [] {
         QProcess proc;
@@ -103,6 +143,7 @@ SourceSetup::Probe SourceSetup::Probe::demo()
         }
         return plan;
     };
+    p.hasFile = [](const QString &, const QStringList &) { return false; };
     p.aurHelper = [] { return QString(); };
     p.multilibEnabled = [] { return false; };
     return p;
@@ -164,6 +205,9 @@ QString SourceSetup::nameOf(const QString &id)
     }
     if (id == QLatin1String("heroic")) {
         return tr("Heroic Games Launcher");
+    }
+    if (const Launcher *l = extraLauncher(id)) {
+        return tr(l->name);
     }
     return tr("AppImage");
 }
@@ -301,6 +345,65 @@ SourceSetup::Setup SourceSetup::build(const QString &id, bool withPlan) const
         }
         addPackages({package}, tr("Install %1").arg(nameOf(id)),
                     tr("Installs the %1 package from your configured repositories.").arg(package));
+    } else if (const Launcher *l = extraLauncher(id)) {
+        const QString home = m_home.isEmpty() ? QDir::homePath() : m_home;
+        const QString flatpakId = QString::fromLatin1(l->flatpak);
+        const bool isAppImage = id == QLatin1String("curseforge");
+        const bool haveApp =
+            m_probe.hasExecutable(QString::fromLatin1(l->program)) ||
+            (!flatpakId.isEmpty() && (m_probe.pathExists(home + QStringLiteral("/.var/app/") + flatpakId) ||
+                                      m_probe.pathExists(QStringLiteral("/var/lib/flatpak/app/") + flatpakId))) ||
+            (isAppImage && m_probe.hasFile && [&] {
+                for (const QString &dir :
+                     QStringList{m_appImagePaths.library, home + QStringLiteral("/Applications")}) {
+                    if (m_probe.hasFile(dir, {QStringLiteral("*urse*orge*.AppImage")})) {
+                        return true;
+                    }
+                }
+                return false;
+            }());
+        if (haveApp) {
+            s.state = QStringLiteral("ready");
+            return s;
+        }
+        const QString package = QString::fromLatin1(l->package);
+        if (isAppImage) {
+            // The publisher's own AppImage. It needs the old FUSE 2 library to start.
+            if (!fuse2Present(m_probe.pathExists)) {
+                addPackages({QStringLiteral("fuse2")}, tr("Install FUSE 2"),
+                            tr("AppImages need the old FUSE 2 library to start. Installs the fuse2 package."));
+            }
+            StepSpec dl;
+            dl.kind = StepSpec::DownloadAppImage;
+            dl.title = tr("Download CurseForge");
+            dl.detail = tr("Downloads CurseForge's AppImage from curseforge.overwolf.com, CurseForge's own download "
+                           "address, into your AppImage library, and adds it to the application menu. CurseForge "
+                           "publishes no checksum, so Wrangler checks it is a real AppImage and records its SHA-256. "
+                           "CurseForge keeps itself up to date from then on, and Wrangler tells you when a newer "
+                           "version is waiting.");
+            dl.url = m_curseForgeUrl;
+            dl.fileName = QStringLiteral("CurseForge.AppImage");
+            dl.commands = {QStringLiteral("curl -L -o %1/CurseForge.AppImage %2").arg(m_appImagePaths.library, dl.url),
+                           QStringLiteral("chmod +x %1/CurseForge.AppImage").arg(m_appImagePaths.library)};
+            s.steps << dl;
+            s.notes << tr("CurseForge officially supports Ubuntu. It runs as an AppImage on other distributions, "
+                          "including this one, but is not tested there.");
+        } else if (!package.isEmpty() && m_probe.inRepo(package)) {
+            addPackages({package}, tr("Install %1").arg(nameOf(id)),
+                        tr("Installs the %1 package from your configured repositories.").arg(package));
+        } else if (!m_probe.hasExecutable(QStringLiteral("flatpak")) || !m_probe.flathubConfigured()) {
+            s.state = QStringLiteral("needsFlatpak");
+            return s;
+        } else {
+            StepSpec fp;
+            fp.kind = StepSpec::FlatpakApp;
+            fp.title = tr("Install %1 from Flathub").arg(nameOf(id));
+            fp.detail =
+                tr("Installs the %1 Flatpak from Flathub. Flatpak asks you to authenticate for this.").arg(flatpakId);
+            fp.flatpakId = flatpakId;
+            fp.commands = {QStringLiteral("flatpak install -y flathub %1").arg(flatpakId)};
+            s.steps << fp;
+        }
     } else {
         s.error = tr("Unknown source");
         return s;
@@ -355,6 +458,9 @@ SourceSetup::Setup SourceSetup::build(const QString &id, bool withPlan) const
         s.notes << tr("A restart or logging out and in again may be needed before snap apps appear in the "
                       "application menu.");
     }
+    // Downloading comes after the packages it needs (an AppImage wants FUSE 2 to start).
+    std::stable_partition(s.steps.begin(), s.steps.end(),
+                          [](const StepSpec &st) { return st.kind != StepSpec::DownloadAppImage; });
     return s;
 }
 
@@ -386,13 +492,25 @@ QVariantList SourceSetup::sources() const
         } else if (id == QLatin1String("heroic")) {
             summary = tr("An open launcher for Epic, GOG and Amazon games.");
             icon = QStringLiteral("heroic");
+        } else if (id == QLatin1String("prism")) {
+            summary = tr("Minecraft instances with their own mods and Java, side by side.");
+            icon = QStringLiteral("prismlauncher");
+        } else if (id == QLatin1String("bottles")) {
+            summary = tr("Windows apps and games in separate Wine prefixes, each with its own settings.");
+            icon = QStringLiteral("com.usebottles.bottles");
+        } else if (id == QLatin1String("itch")) {
+            summary = tr("The itch.io app: indie games and tools you bought or downloaded there.");
+            icon = QStringLiteral("itch");
+        } else if (id == QLatin1String("curseforge")) {
+            summary = tr("Minecraft modpacks and mods from CurseForge, as the publisher's own AppImage.");
+            icon = QStringLiteral("curseforge");
         } else {
             summary = tr("Single-file apps you download, run and keep yourself.");
             icon = QStringLiteral("application-x-executable");
         }
         QString action;
-        const bool launcher =
-            id == QLatin1String("steam") || id == QLatin1String("lutris") || id == QLatin1String("heroic");
+        const bool launcher = id == QLatin1String("steam") || id == QLatin1String("lutris") ||
+                              id == QLatin1String("heroic") || extraLauncher(id) != nullptr;
         if (id == QLatin1String("multilib") && s.state == QLatin1String("ready")) {
             continue; // only worth a card while Steam is waiting for it
         }
@@ -413,6 +531,9 @@ QVariantList SourceSetup::sources() const
             text = id == QLatin1String("heroic") ? tr("Heroic comes from the AUR, so set up the AUR first.")
                                                  : tr("snapd comes from the AUR, so set up the AUR first.");
             action = QStringLiteral("setupAur");
+        } else if (s.state == QLatin1String("needsFlatpak")) {
+            text = tr("%1 comes from Flathub as a Flatpak. Set up Flatpak and Flathub first.").arg(s.name);
+            action = QStringLiteral("setup:flatpak");
         } else if (s.state == QLatin1String("needsMultilib")) {
             text =
                 tr("Steam lives in the multilib repository, which is switched off on this system. Switch it on first.");
@@ -499,6 +620,23 @@ int SourceSetup::enable(const QString &id)
             break;
         case StepSpec::RefreshDatabases:
             steps.append({st.title, [ex] { return ex.refreshDatabases(); }});
+            break;
+        case StepSpec::FlatpakApp:
+            steps.append({st.title, [ex, id = st.flatpakId] {
+                              const QString ref = QStringLiteral("app/%1/%2/stable").arg(id, flatpakArch());
+                              return ex.installFlatpak(FlatpakOps::installationForRemote(QStringLiteral("flathub")),
+                                                       QStringLiteral("flathub"), ref);
+                          }});
+            break;
+        case StepSpec::DownloadAppImage:
+            steps.append(
+                {st.title,
+                 [ex, paths = m_appImagePaths, url = st.url, name = st.fileName, cmds = st.commands]() -> Job * {
+                     if (ex.mode() == Executors::DryRun) {
+                         return new DryRunJob(cmds);
+                     }
+                     return HubInstallJob::official(paths, url, name, tr("CurseForge"), true);
+                 }});
             break;
         }
     }

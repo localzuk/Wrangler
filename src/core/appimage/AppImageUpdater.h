@@ -35,8 +35,17 @@ struct UpdateCheck {
     QString sha256;  // expected hex digest, from the release (GitHub's asset "digest"), if it gives one
     QString sha1;    // expected hex digest, from the .zsync control file, if there is one
     QString tag;
-    QString note; // how "available" was decided
+    QString note;   // how "available" was decided
+    QString sha512; // expected digest, base64 (as electron-updater's update-info.json records it), if there is one
 };
+
+// An update CurseForge downloaded for itself and has not applied yet.
+struct CurseForgePending {
+    bool valid = false;
+    QString file, name, tag, sha512; // tag: "1.327.0-43047"
+    qint64 size = 0;
+};
+CurseForgePending readCurseForgePending(const QString &cacheHome = {});
 
 // The header of a .zsync control file: what the full file must look like.
 struct ZsyncHeader {
@@ -58,6 +67,12 @@ class AppImageUpdater : public QObject
     explicit AppImageUpdater(const AppImageManager &manager, QObject *parent = nullptr);
 
     void setApiBase(const QString &base) { m_apiBase = base; } // tests point this at a local server
+    // CurseForge (an Electron app) has no AppImage update information. It downloads its own updates into
+    // <cache>/curseforge-updater/pending and applies them when it starts; Wrangler reads that, and otherwise compares
+    // its published "latest" download with the copy in the library.
+    void setCurseForgeUrl(const QString &url) { m_curseForgeUrl = url; }
+    void setCacheHome(const QString &dir) { m_cacheHome = dir; }
+    static bool isCurseForge(const QString &path);
 
     void check(const QString &path);
     void update(const QString &path, const UpdateCheck &check);
@@ -81,10 +96,15 @@ class AppImageUpdater : public QObject
                           const ZsyncHeader &header);
     void checkZsyncImage(const QString &path, const QString &imageUrl, const ZsyncHeader &header);
     void emitFailure(const QString &path, const QString &error);
+    void checkCurseForge(const QString &path);
+    void installLocalUpdate(const QString &path, const UpdateCheck &check);
 
     AppImageManager m_manager;
     QNetworkAccessManager m_net;
     QString m_apiBase = QStringLiteral("https://api.github.com");
+    QString m_curseForgeUrl =
+        QStringLiteral("https://curseforge.overwolf.com/downloads/curseforge-latest-linux.AppImage");
+    QString m_cacheHome;
     QHash<QString, Download *> m_active;
 };
 } // namespace Wrangler

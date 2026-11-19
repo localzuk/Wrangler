@@ -197,7 +197,7 @@ Kirigami.ScrollablePage {
         Kirigami.Heading { level: 2; text: i18n("Game launchers") }
         QQC2.Label {
             Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
-            text: i18n("Wrangler looks for Steam, Lutris and Heroic in their usual places, including the Flatpak and Snap copies and any moved XDG folders. If one keeps its files somewhere else, add that folder: a Steam folder or library (it has a “steamapps” folder), a Lutris data folder (it has “pga.db”), or a Heroic config folder.")
+            text: i18n("Wrangler looks for Steam, Lutris, Heroic, CurseForge, Prism Launcher, Bottles and the itch.io app in their usual places, including the Flatpak and Snap copies and any moved XDG folders. CurseForge is found through its own settings, wherever you told it to keep Minecraft. If one keeps its files somewhere else, add that folder: a Steam folder or library (it has a “steamapps” folder), a Lutris data folder (it has “pga.db”), a Heroic config folder, the folder that holds CurseForge’s “minecraft” folder, Prism’s data folder, Bottles’ data folder, or itch’s settings folder.")
         }
         Repeater {
             model: page.prefs.gameFolders
@@ -220,12 +220,12 @@ Kirigami.ScrollablePage {
         }
         FolderDialog {
             id: launcherFolderPicker
-            title: i18n("Choose a Steam, Lutris or Heroic folder")
+            title: i18n("Choose a game launcher folder")
             onAccepted: {
                 const path = decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""));
                 const what = applicationWindow().gamesModel.describeFolder(path);
                 if (what === "") {
-                    applicationWindow().showPassiveNotification(i18n("That folder does not look like a Steam, Lutris or Heroic folder (no steamapps, pga.db or Heroic config found)."));
+                    applicationWindow().showPassiveNotification(i18n("That folder does not look like a game launcher folder Wrangler knows (Steam, Lutris, Heroic, CurseForge, Prism, Bottles or itch)."));
                     return;
                 }
                 page.prefs.gameFolders = page.prefs.gameFolders.concat([path]);

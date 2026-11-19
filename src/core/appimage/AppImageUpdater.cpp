@@ -13,6 +13,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QUrl>
 
 #include <memory>
@@ -138,6 +139,10 @@ bool allowedScheme(const QUrl &u)
 void AppImageUpdater::check(const QString &path)
 {
     const UpdateInfo info = parseUpdateInfo(readUpdateInformation(path));
+    if (info.kind == UpdateInfo::None && isCurseForge(path)) {
+        checkCurseForge(path);
+        return;
+    }
     if (info.kind == UpdateInfo::None) {
         emitFailure(path, info.raw.isEmpty() ? tr("This AppImage does not say where its updates come from.")
                                              : tr("Unsupported update information: %1").arg(info.raw));
@@ -276,8 +281,151 @@ void AppImageUpdater::finishCheckZsync(const QString &path, QNetworkReply *reply
     Q_EMIT checked(path, c);
 }
 
+bool AppImageUpdater::isCurseForge(const QString &path)
+{
+    return QFileInfo(path).fileName().contains(QLatin1String("curseforge"), Qt::CaseInsensitive);
+}
+
+CurseForgePending readCurseForgePending(const QString &cacheHome)
+{
+    CurseForgePending p;
+    const QString cache =
+        cacheHome.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) : cacheHome;
+    const QString dir = cache + QStringLiteral("/curseforge-updater/pending");
+    QFile f(dir + QStringLiteral("/update-info.json"));
+    if (!f.open(QIODevice::ReadOnly)) {
+        return p;
+    }
+    const QJsonObject meta = QJsonDocument::fromJson(f.readAll()).object();
+    const QString name = meta.value(QLatin1String("fileName")).toString();
+    // Only the file name CurseForge gives its own downloads, so a crafted file cannot point anywhere else.
+    static const QRegularExpression safeName(QStringLiteral("^CurseForge-([0-9][0-9.]*-[0-9]+)\\.AppImage$"));
+    const auto m = safeName.match(name);
+    const QFileInfo file(dir + QLatin1Char('/') + name);
+    if (!m.hasMatch() || !file.isFile() || file.size() <= 0) {
+        return p;
+    }
+    p.valid = true;
+    p.file = file.absoluteFilePath();
+    p.name = name;
+    p.tag = m.captured(1);
+    p.sha512 = meta.value(QLatin1String("sha512")).toString();
+    p.size = file.size();
+    return p;
+}
+
+void AppImageUpdater::checkCurseForge(const QString &path)
+{
+    const QFileInfo installed(path);
+    const QStringList remembered = m_manager.installedAsset(path);
+    const qint64 known =
+        (!remembered.isEmpty() && !remembered.at(1).isEmpty()) ? remembered.at(1).toLongLong() : installed.size();
+
+    // 1. An update CurseForge has already downloaded itself and is waiting to apply at its next start.
+    const CurseForgePending waiting = readCurseForgePending(m_cacheHome);
+    if (waiting.valid) {
+        UpdateCheck c;
+        c.ok = true;
+        c.downloadUrl = QUrl::fromLocalFile(waiting.file).toString();
+        c.latestName = installed.fileName(); // it takes the place of the file in the library, under the same name
+        c.size = waiting.size;
+        c.sha512 = waiting.sha512;
+        c.tag = waiting.tag;
+        c.available = c.size != known;
+        c.note = tr("CurseForge has already downloaded version %1 itself and would apply it the next time it starts. "
+                    "Updating here puts that same file in place now, checked against the checksum CurseForge "
+                    "recorded for it.")
+                     .arg(c.tag);
+        Q_EMIT checked(path, c);
+        return;
+    }
+
+    // 2. Nothing waiting: compare what CurseForge publishes as the latest download with this copy.
+    const QUrl url(m_curseForgeUrl);
+    if (!allowedScheme(url)) {
+        emitFailure(path, tr("Refusing to contact %1").arg(url.toString()));
+        return;
+    }
+    QNetworkReply *reply = m_net.head(request(url, false));
+    connect(reply, &QNetworkReply::finished, this, [this, path, reply, installed, known, url] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            emitFailure(path, tr("Could not reach CurseForge's download server: %1").arg(reply->errorString()));
+            return;
+        }
+        UpdateCheck c;
+        c.ok = true;
+        c.downloadUrl = url.toString();
+        c.latestName = installed.fileName();
+        c.size = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+        const QDateTime published = reply->header(QNetworkRequest::LastModifiedHeader).toDateTime();
+        c.tag = published.isValid() ? published.toLocalTime().date().toString(Qt::ISODate) : QString();
+        // A different size, and published after this copy was last written: newer. Either alone is not enough, as a
+        // file copied or restored later has a new date, and a rebuild can keep its size.
+        c.available = c.size > 0 && c.size != known && (!published.isValid() || published > installed.lastModified());
+        c.note = tr("CurseForge publishes no version number for its download, so this compares the size and date of "
+                    "its current download with your copy.");
+        Q_EMIT checked(path, c);
+    });
+}
+
+void AppImageUpdater::installLocalUpdate(const QString &path, const UpdateCheck &check)
+{
+    OpResult r;
+    const QString fileName = QFileInfo(check.latestName).fileName();
+    const QFileInfo source(QUrl(check.downloadUrl).toLocalFile());
+    // Only the file CurseForge itself put in its cache: never an arbitrary path.
+    const QString cache =
+        m_cacheHome.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) : m_cacheHome;
+    const QString pendingDir = QDir(cache + QStringLiteral("/curseforge-updater/pending")).canonicalPath();
+    if (pendingDir.isEmpty() || source.canonicalPath() != pendingDir || !source.isFile() || fileName.isEmpty() ||
+        fileName.startsWith(QLatin1Char('.'))) {
+        r.message = tr("Refusing to use this file");
+        Q_EMIT updated(path, r);
+        return;
+    }
+    QDir().mkpath(m_manager.paths().updateDir());
+    const QString part = m_manager.paths().updateDir() + QLatin1Char('/') + fileName + QStringLiteral(".part");
+    QFile::remove(part);
+    // A copy, not a move: if anything fails, CurseForge's own pending update is untouched.
+    if (!QFile::copy(source.absoluteFilePath(), part)) {
+        r.message =
+            tr("Could not copy the downloaded update into %1; nothing was changed").arg(m_manager.paths().updateDir());
+        Q_EMIT updated(path, r);
+        return;
+    }
+    QString mismatch = verifyDownload(part, check);
+    if (mismatch.isEmpty() && !check.sha512.isEmpty()) {
+        QFile f(part);
+        QCryptographicHash h(QCryptographicHash::Sha512);
+        if (!f.open(QIODevice::ReadOnly) || !h.addData(&f) ||
+            QString::fromLatin1(h.result().toBase64()) != check.sha512) {
+            mismatch = tr("The update does not match the checksum CurseForge recorded for it; nothing was changed");
+        }
+    }
+    if (!mismatch.isEmpty()) {
+        QFile::remove(part);
+        r.message = mismatch;
+        Q_EMIT updated(path, r);
+        return;
+    }
+    r = m_manager.installUpdate(path, part, fileName, check.latestName, check.size, check.tag);
+    if (!r.ok) {
+        QFile::remove(part);
+    } else {
+        // It is applied, so CurseForge has nothing left to apply.
+        QFile::remove(source.absoluteFilePath());
+        QFile::remove(source.absolutePath() + QStringLiteral("/update-info.json"));
+    }
+    Q_EMIT updated(path, r);
+}
+
 void AppImageUpdater::update(const QString &path, const UpdateCheck &check)
 {
+    if (check.downloadUrl.startsWith(QLatin1String("file:"))) {
+        installLocalUpdate(path, check);
+        return;
+    }
     auto fail = [&](const QString &msg) {
         OpResult r;
         r.message = msg;

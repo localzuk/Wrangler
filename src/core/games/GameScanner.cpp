@@ -3,6 +3,9 @@
 
 #include "games/GameScanner.h"
 
+#include "categorise/Yaml.h"
+
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -219,6 +222,34 @@ QString classifyLauncherFolder(const QString &path)
         if (d.exists(QLatin1String(marker))) {
             return QStringLiteral("heroic");
         }
+    }
+    // CurseForge: the folder holding "minecraft" (its Instances, Install and Backups), or that "minecraft" folder.
+    if (QDir(path + QStringLiteral("/minecraft/Instances")).exists() ||
+        (QDir(path + QStringLiteral("/Instances")).exists() &&
+         (d.exists(QStringLiteral("Install")) || d.exists(QStringLiteral("Backups")) ||
+          !QDir(path + QStringLiteral("/Instances"))
+               .entryList({QStringLiteral("*")}, QDir::Dirs | QDir::NoDotAndDotDot)
+               .isEmpty()))) {
+        return QStringLiteral("curseforge");
+    }
+    // Prism Launcher: the data folder, with its instances and instance groups.
+    if (d.exists(QStringLiteral("instances")) &&
+        (d.exists(QStringLiteral("prismlauncher.cfg")) ||
+         QFileInfo::exists(path + QStringLiteral("/instances/instgroups.json")))) {
+        return QStringLiteral("prism");
+    }
+    // Bottles: its data folder (with a "bottles" folder of bottles), or that "bottles" folder itself.
+    for (const QString &base : QStringList{path, path + QStringLiteral("/bottles")}) {
+        for (const QString &k : QDir(base).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            if (QFileInfo::exists(base + QLatin1Char('/') + k + QStringLiteral("/bottle.yml"))) {
+                return QStringLiteral("bottles");
+            }
+        }
+    }
+    // itch: its settings folder, with the database of what it installed.
+    if (QFileInfo::exists(path + QStringLiteral("/db/butler.db")) ||
+        QFileInfo::exists(path + QStringLiteral("/butler.db"))) {
+        return QStringLiteral("itch");
     }
     return {};
 }
@@ -735,6 +766,400 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
         }
     }
 }
+
+// ---------------------------------------------------------------- CurseForge, Prism, Bottles, itch
+
+QString loaderName(const QString &raw)
+{
+    // "neoforge-21.1.248" -> "NeoForge 21.1.248"; "fabric-0.19.5-1.21.1" -> "Fabric 0.19.5"
+    const int dash = raw.indexOf(QLatin1Char('-'));
+    const QString kind = (dash < 0 ? raw : raw.left(dash)).toLower();
+    QString version = dash < 0 ? QString() : raw.mid(dash + 1);
+    QString name = kind == QLatin1String("neoforge") ? QStringLiteral("NeoForge")
+                   : kind == QLatin1String("forge")  ? QStringLiteral("Forge")
+                   : kind == QLatin1String("fabric") ? QStringLiteral("Fabric")
+                   : kind == QLatin1String("quilt")  ? QStringLiteral("Quilt")
+                                                     : kind;
+    if (kind == QLatin1String("fabric") || kind == QLatin1String("quilt")) {
+        version = version.section(QLatin1Char('-'), 0, 0); // the rest is the Minecraft version
+    }
+    return version.isEmpty() ? name : name + QLatin1Char(' ') + version;
+}
+
+QString join(const QStringList &parts)
+{
+    QStringList kept;
+    for (const QString &p : parts) {
+        if (!p.isEmpty()) {
+            kept << p;
+        }
+    }
+    return kept.join(QStringLiteral(" · "));
+}
+
+// Where CurseForge keeps Minecraft: the folder its own settings name, then the usual places, then folders the user
+// added.
+QStringList curseforgeRoots(const GamePaths &p)
+{
+    QStringList roots;
+    const QJsonObject storage =
+        QJsonDocument::fromJson(readFile(p.config() + QStringLiteral("/CurseForge/storage.json"))).object();
+    // "minecraft-settings" is a JSON document stored as a string.
+    const QJsonObject mc =
+        QJsonDocument::fromJson(storage.value(QStringLiteral("minecraft-settings")).toString().toUtf8()).object();
+    if (const QString configured = mc.value(QStringLiteral("minecraftRoot")).toString(); !configured.isEmpty()) {
+        roots << configured;
+    }
+    for (const char *guess : {"/Documents/curseforge/minecraft", "/Documents/CurseForge/minecraft",
+                              "/curseforge/minecraft", "/CurseForge/minecraft"}) {
+        roots << p.home + QLatin1String(guess);
+    }
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("curseforge")) {
+            roots << (QDir(extra + QStringLiteral("/Instances")).exists() ? extra
+                                                                          : extra + QStringLiteral("/minecraft"));
+        }
+    }
+    return roots;
+}
+
+void scanCurseForge(const GamePaths &p, QList<GameEntry> &out)
+{
+    QSet<QString> seen;
+    for (const QString &root : curseforgeRoots(p)) {
+        const QString canon = QFileInfo(root).canonicalFilePath();
+        if (canon.isEmpty() || seen.contains(canon) || !QDir(canon + QStringLiteral("/Instances")).exists()) {
+            continue;
+        }
+        seen.insert(canon);
+        for (const QString &dir : subdirs(canon + QStringLiteral("/Instances"))) {
+            const QString folder = QFileInfo(dir).fileName();
+            const QJsonObject o =
+                QJsonDocument::fromJson(readFile(dir + QStringLiteral("/minecraftinstance.json"))).object();
+            GameEntry e;
+            e.launcher = QStringLiteral("curseforge");
+            e.id = folder;
+            e.title = o.value(QStringLiteral("name")).toString();
+            if (e.title.isEmpty()) {
+                e.title = folder;
+            }
+            const QString game = o.value(QStringLiteral("gameVersion")).toString();
+            const QString loader =
+                o.value(QStringLiteral("baseModLoader")).toObject().value(QStringLiteral("name")).toString();
+            QString pack =
+                o.value(QStringLiteral("installedModpack")).toObject().value(QStringLiteral("name")).toString();
+            if (pack.isEmpty()) {
+                pack = o.value(QStringLiteral("manifest")).toObject().value(QStringLiteral("name")).toString();
+            }
+            const int mods = int(o.value(QStringLiteral("installedAddons")).toArray().size());
+            e.detail = join(
+                {game.isEmpty() ? QString() : QObject::tr("Minecraft %1").arg(game),
+                 loader.isEmpty() ? (o.value(QStringLiteral("isVanilla")).toBool() ? QObject::tr("Vanilla") : QString())
+                                  : loaderName(loader),
+                 pack == e.title ? QString() : pack, mods > 0 ? QObject::tr("%n mod(s)", nullptr, mods) : QString()});
+            e.path = dir;
+            out.append(e);
+        }
+        for (const QString &dir : subdirs(canon + QStringLiteral("/Backups"))) {
+            GameEntry e;
+            e.launcher = QStringLiteral("curseforge");
+            e.id = QStringLiteral("backup:") + QFileInfo(dir).fileName();
+            // "Astro Engineers Expert_1774730802": the number is when it was made.
+            static const QRegularExpression stamp(QStringLiteral("^(.*)_(\\d{9,11})$"));
+            const auto m = stamp.match(QFileInfo(dir).fileName());
+            e.title = m.hasMatch() ? m.captured(1) : QFileInfo(dir).fileName();
+            e.detail =
+                m.hasMatch()
+                    ? QObject::tr("Backup made %1")
+                          .arg(QDateTime::fromSecsSinceEpoch(m.captured(2).toLongLong()).date().toString(Qt::ISODate))
+                    : QObject::tr("Backup of an instance");
+            e.path = dir;
+            e.runtime = true;
+            out.append(e);
+        }
+        if (QDir(canon + QStringLiteral("/Install")).exists()) {
+            GameEntry e;
+            e.launcher = QStringLiteral("curseforge");
+            e.id = QStringLiteral("install");
+            e.title = QObject::tr("Minecraft files");
+            e.detail = QObject::tr("Runtime and libraries shared by every instance");
+            e.path = canon + QStringLiteral("/Install");
+            e.runtime = true;
+            out.append(e);
+        }
+    }
+    // The app's own settings, login data and web cache.
+    const QString appData = p.config() + QStringLiteral("/CurseForge");
+    if (!seen.isEmpty() && QDir(appData).exists()) {
+        GameEntry e;
+        e.launcher = QStringLiteral("curseforge");
+        e.id = QStringLiteral("appdata");
+        e.title = QObject::tr("CurseForge app data");
+        e.detail = QObject::tr("Settings, sign-in and cache of the app itself");
+        e.path = appData;
+        e.runtime = true;
+        out.append(e);
+    }
+}
+
+void scanPrism(const GamePaths &p, QList<GameEntry> &out)
+{
+    QList<QPair<QString, bool>> roots{
+        {p.data() + QStringLiteral("/PrismLauncher"), false},
+        {p.home + QStringLiteral("/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"), true}};
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("prism")) {
+            roots.append({extra, false});
+        }
+    }
+    QSet<QString> seen;
+    for (const auto &r : roots) {
+        const QString canon = QFileInfo(r.first).canonicalFilePath();
+        if (canon.isEmpty() || seen.contains(canon)) {
+            continue;
+        }
+        seen.insert(canon);
+        for (const QString &dir : subdirs(canon + QStringLiteral("/instances"))) {
+            const QString folder = QFileInfo(dir).fileName();
+            if (folder.startsWith(QLatin1Char('_')) || folder.startsWith(QLatin1Char('.'))) {
+                continue; // the launcher's own scratch folders
+            }
+            // instance.cfg is a flat key=value file.
+            QHash<QString, QString> cfg;
+            for (const QByteArray &line : readFile(dir + QStringLiteral("/instance.cfg")).split('\n')) {
+                const int eq = line.indexOf('=');
+                if (eq > 0) {
+                    cfg.insert(QString::fromUtf8(line.left(eq)).trimmed(),
+                               QString::fromUtf8(line.mid(eq + 1)).trimmed());
+                }
+            }
+            if (cfg.isEmpty() && !QFileInfo::exists(dir + QStringLiteral("/mmc-pack.json"))) {
+                continue; // not an instance
+            }
+            QString game, loader;
+            for (const QJsonValue &c : QJsonDocument::fromJson(readFile(dir + QStringLiteral("/mmc-pack.json")))
+                                           .object()
+                                           .value(QStringLiteral("components"))
+                                           .toArray()) {
+                const QJsonObject o = c.toObject();
+                const QString uid = o.value(QStringLiteral("uid")).toString();
+                const QString version = o.value(QStringLiteral("version")).toString();
+                if (uid == QLatin1String("net.minecraft")) {
+                    game = version;
+                } else if (uid == QLatin1String("net.neoforged")) {
+                    loader = QStringLiteral("NeoForge ") + version;
+                } else if (uid == QLatin1String("net.minecraftforge")) {
+                    loader = QStringLiteral("Forge ") + version;
+                } else if (uid == QLatin1String("net.fabricmc.fabric-loader")) {
+                    loader = QStringLiteral("Fabric ") + version;
+                } else if (uid == QLatin1String("org.quiltmc.quilt-loader")) {
+                    loader = QStringLiteral("Quilt ") + version;
+                }
+            }
+            GameEntry e;
+            e.launcher = QStringLiteral("prism");
+            e.id = folder;
+            e.title = cfg.value(QStringLiteral("name"), folder);
+            e.detail = join({game.isEmpty() ? QString() : QObject::tr("Minecraft %1").arg(game), loader});
+            e.path = dir;
+            e.flatpak = r.second;
+            out.append(e);
+        }
+        // What every instance shares.
+        for (const char *shared : {"libraries", "assets", "java", "meta"}) {
+            const QString dir = canon + QLatin1Char('/') + QLatin1String(shared);
+            if (!QDir(dir).exists()) {
+                continue;
+            }
+            GameEntry e;
+            e.launcher = QStringLiteral("prism");
+            e.id = QStringLiteral("shared:") + QLatin1String(shared);
+            e.title = QLatin1String(shared) == QLatin1String("java")     ? QObject::tr("Java runtimes")
+                      : QLatin1String(shared) == QLatin1String("assets") ? QObject::tr("Minecraft assets")
+                      : QLatin1String(shared) == QLatin1String("meta")   ? QObject::tr("Version data")
+                                                                         : QObject::tr("Minecraft libraries");
+            e.detail = QObject::tr("Shared by every instance");
+            e.path = dir;
+            e.runtime = true;
+            e.flatpak = r.second;
+            out.append(e);
+        }
+    }
+}
+
+void scanBottles(const GamePaths &p, QList<GameEntry> &out)
+{
+    QList<QPair<QString, bool>> roots{{p.data() + QStringLiteral("/bottles"), false},
+                                      {p.home + QStringLiteral("/.var/app/com.usebottles.bottles/data/bottles"), true}};
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("bottles")) {
+            // The data folder holds "bottles"; if the user chose that folder itself, its parent is the data folder.
+            roots.append(
+                {QDir(extra + QStringLiteral("/bottles")).exists() ? extra : QFileInfo(extra).absolutePath(), false});
+        }
+    }
+    QSet<QString> seen;
+    for (const auto &r : roots) {
+        const QString canon = QFileInfo(r.first).canonicalFilePath();
+        if (canon.isEmpty() || seen.contains(canon)) {
+            continue;
+        }
+        seen.insert(canon);
+        for (const QString &dir : subdirs(canon + QStringLiteral("/bottles"))) {
+            const QJsonObject y = parseYaml(readFile(dir + QStringLiteral("/bottle.yml"))).toObject();
+            if (y.isEmpty()) {
+                continue;
+            }
+            const QString folder = QFileInfo(dir).fileName();
+            GameEntry e;
+            e.launcher = QStringLiteral("bottles");
+            e.id = folder;
+            e.title = y.value(QStringLiteral("Name")).toString(folder);
+            const QString runner = y.value(QStringLiteral("Runner")).toString();
+            const QString env = y.value(QStringLiteral("Environment")).toString();
+            const int programs = int(y.value(QStringLiteral("External_Programs")).toObject().size());
+            e.detail = join({QObject::tr("Wine prefix"), env, runner,
+                             programs > 0 ? QObject::tr("%n program(s)", nullptr, programs) : QString()});
+            // A bottle kept somewhere else says where.
+            const QString custom = y.value(QStringLiteral("Custom_Path")).toString() == QLatin1String("true")
+                                       ? y.value(QStringLiteral("Path")).toString()
+                                       : QString();
+            e.path = !custom.isEmpty() && QDir(custom).exists() ? custom : dir;
+            e.flatpak = r.second;
+            out.append(e);
+        }
+        // Wine builds and translation layers Bottles downloaded.
+        const QString top = canon;
+        for (const char *kind : {"runners", "dxvk", "vkd3d", "nvapi", "latencyflex", "runtimes", "sdk"}) {
+            for (const QString &item : subdirs(top + QLatin1Char('/') + QLatin1String(kind))) {
+                GameEntry e;
+                e.launcher = QStringLiteral("bottles");
+                e.id = QStringLiteral("tool:") + QLatin1String(kind) + QLatin1Char('/') + QFileInfo(item).fileName();
+                e.title = QFileInfo(item).fileName();
+                e.detail = QLatin1String(kind) == QLatin1String("runners")
+                               ? QObject::tr("Wine runner")
+                               : QObject::tr("%1 build").arg(QString::fromLatin1(kind));
+                e.path = item;
+                e.runtime = true;
+                e.flatpak = r.second;
+                out.append(e);
+            }
+        }
+    }
+}
+
+// itch keeps what it installed ("caves") in a SQLite database. Column names are looked up rather than assumed, so a
+// change in itch's schema loses the details, not the games: its install folders are listed anyway.
+void scanItch(const GamePaths &p, QList<GameEntry> &out)
+{
+    QList<QPair<QString, bool>> roots{{p.config() + QStringLiteral("/itch"), false},
+                                      {p.home + QStringLiteral("/.var/app/io.itch.itch/config/itch"), true}};
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("itch")) {
+            roots.append({extra, false});
+        }
+    }
+    QSet<QString> seen;
+    for (const auto &r : roots) {
+        const QString canon = QFileInfo(r.first).canonicalFilePath();
+        if (canon.isEmpty() || seen.contains(canon)) {
+            continue;
+        }
+        seen.insert(canon);
+        QSet<QString> listed; // folders already described by the database
+        const QString dbFile = QFileInfo::exists(canon + QStringLiteral("/db/butler.db"))
+                                   ? canon + QStringLiteral("/db/butler.db")
+                                   : canon + QStringLiteral("/butler.db");
+        if (QFileInfo::exists(dbFile)) {
+            const QString conn = QStringLiteral("wrangler-itch-") + QUuid::createUuid().toString(QUuid::Id128);
+            {
+                QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+                db.setDatabaseName(dbFile);
+                db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+                if (db.open()) {
+                    auto columns = [&db](const QString &table) {
+                        QSet<QString> cols;
+                        QSqlQuery q(db);
+                        if (q.exec(QStringLiteral("PRAGMA table_info(%1)").arg(table))) {
+                            while (q.next()) {
+                                cols.insert(q.value(1).toString());
+                            }
+                        }
+                        return cols;
+                    };
+                    const QSet<QString> caves = columns(QStringLiteral("caves")),
+                                        games = columns(QStringLiteral("games")),
+                                        places = columns(QStringLiteral("install_locations"));
+                    auto col = [](const QSet<QString> &have, const char *name, const char *otherwise = "''") {
+                        return have.contains(QLatin1String(name)) ? QLatin1String(name) : QLatin1String(otherwise);
+                    };
+                    if (!caves.isEmpty()) {
+                        const bool canJoinGames = games.contains(QStringLiteral("id")) &&
+                                                  games.contains(QStringLiteral("title")) &&
+                                                  caves.contains(QStringLiteral("game_id"));
+                        const bool canJoinPlaces = places.contains(QStringLiteral("id")) &&
+                                                   places.contains(QStringLiteral("path")) &&
+                                                   caves.contains(QStringLiteral("install_location_id"));
+                        const QString sql =
+                            QStringLiteral("SELECT c.id, %1, %2, %3, %4, %5 FROM caves c %6 %7")
+                                .arg(canJoinGames ? QStringLiteral("g.title") : QStringLiteral("''"),
+                                     QStringLiteral("c.") + col(caves, "installed_size", "0"),
+                                     QStringLiteral("c.") + col(caves, "install_folder_name"),
+                                     QStringLiteral("c.") + col(caves, "custom_install_folder"),
+                                     canJoinPlaces ? QStringLiteral("l.path") : QStringLiteral("''"),
+                                     canJoinGames ? QStringLiteral("LEFT JOIN games g ON g.id = c.game_id") : QString(),
+                                     canJoinPlaces
+                                         ? QStringLiteral(
+                                               "LEFT JOIN install_locations l ON l.id = c.install_location_id")
+                                         : QString());
+                        QSqlQuery q(db);
+                        if (q.exec(sql)) {
+                            while (q.next()) {
+                                const QString custom = q.value(4).toString();
+                                const QString place = q.value(5).toString();
+                                const QString folderName = q.value(3).toString();
+                                const QString path = !custom.isEmpty() ? custom
+                                                     : (!place.isEmpty() && !folderName.isEmpty())
+                                                         ? place + QLatin1Char('/') + folderName
+                                                         : QString();
+                                GameEntry e;
+                                e.launcher = QStringLiteral("itch");
+                                e.id = q.value(0).toString();
+                                e.title = !q.value(1).toString().isEmpty() ? q.value(1).toString()
+                                          : !folderName.isEmpty()          ? folderName
+                                                                           : e.id;
+                                e.detail = QStringLiteral("itch.io");
+                                e.path = path;
+                                e.size = q.value(2).toLongLong() > 0 ? q.value(2).toLongLong() : -1;
+                                e.flatpak = r.second;
+                                if (!path.isEmpty()) {
+                                    listed.insert(QDir::cleanPath(path));
+                                }
+                                out.append(e);
+                            }
+                        }
+                    }
+                }
+            }
+            QSqlDatabase::removeDatabase(conn);
+        }
+        // Whatever sits in itch's own install folder that the database did not name.
+        for (const QString &dir : subdirs(canon + QStringLiteral("/apps"))) {
+            if (listed.contains(QDir::cleanPath(dir)) || QFileInfo(dir).fileName().startsWith(QLatin1Char('.'))) {
+                continue;
+            }
+            GameEntry e;
+            e.launcher = QStringLiteral("itch");
+            e.id = QStringLiteral("folder:") + QFileInfo(dir).fileName();
+            e.title = QFileInfo(dir).fileName();
+            e.detail = QStringLiteral("itch.io");
+            e.path = dir;
+            e.flatpak = r.second;
+            out.append(e);
+        }
+    }
+}
+
 } // namespace
 
 QList<GameEntry> scanSteamGames(const GamePaths &paths)
@@ -750,6 +1175,10 @@ QList<GameEntry> scanGames(const GamePaths &paths)
     scanSteam(paths, out);
     scanLutris(paths, out);
     scanHeroic(paths, out);
+    scanCurseForge(paths, out);
+    scanPrism(paths, out);
+    scanBottles(paths, out);
+    scanItch(paths, out);
     return out;
 }
 } // namespace Wrangler

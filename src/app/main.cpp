@@ -341,6 +341,10 @@ int main(int argc, char *argv[])
     Wrangler::SourceSetup sourceSetup(&jobs, removal.executors(), &prefs,
                                       parser.isSet(fakeOpt) ? Wrangler::SourceSetup::Probe::demo()
                                                             : Wrangler::SourceSetup::Probe::system());
+    sourceSetup.setAppImagePaths(appPaths);
+    if (parser.isSet(sandboxOpt)) {
+        sourceSetup.setHome(parser.value(sandboxOpt));
+    }
     QObject::connect(&sourceSetup, &Wrangler::SourceSetup::setupFinished, &installer,
                      [&installer](const QString &, bool ok) {
                          if (ok) {

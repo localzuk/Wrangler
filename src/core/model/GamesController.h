@@ -27,13 +27,14 @@ class GamesController : public QObject
     // Replaces the check for installed launchers (tests).
     void setLauncherCheck(std::function<bool(const QString &program)> have) { m_have = std::move(have); }
 
-    // [{id, name, installed, native, flatpak}] for Steam, Lutris and Heroic.
+    // [{id, name, installed, native, flatpak}] for Steam, Lutris, Heroic, CurseForge, Prism, Bottles and itch.
     QVariantList launchers() const;
 
     // Opens the launcher that manages this entry (Steam on the game's own page). False if it could not be started.
     // `variant` is "", "flatpak" or "snap": which copy of the launcher manages it.
     Q_INVOKABLE bool modify(const QString &launcher, const QString &id, const QString &variant = {});
-    // What a folder the user is adding is: "Steam", "Lutris", "Heroic", or empty if it is none of them.
+    // What a folder the user is adding is: "Steam", "Lutris", "Heroic", "CurseForge", "Prism Launcher", "Bottles",
+    // "itch.io app", or empty if it is none of them.
     Q_INVOKABLE QString describeFolder(const QString &path) const;
     // Where to look (for the Flatpak and Snap checks), kept in step with the backend.
     void setPaths(const GamePaths &paths) { m_paths = paths; }
@@ -43,6 +44,7 @@ class GamesController : public QObject
     void notice(const QString &message);
 
   private:
+    QString appImageOf(const QString &launcher) const; // the AppImage that is this launcher, or empty
     bool haveNative(const QString &launcher) const;
     bool haveFlatpak(const QString &launcher) const;
     bool haveSnap(const QString &launcher) const;

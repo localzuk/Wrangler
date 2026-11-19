@@ -45,6 +45,15 @@ HubInstallJob::HubInstallJob(const AppImagePaths &paths, const QString &repo, co
 {
 }
 
+HubInstallJob *HubInstallJob::official(const AppImagePaths &paths, const QString &url, const QString &fileName,
+                                       const QString &displayName, bool addToMenu, QObject *parent)
+{
+    auto *job = new HubInstallJob(paths, QString(), displayName, addToMenu, parent);
+    job->m_directUrl = url;
+    job->m_directName = fileName;
+    return job;
+}
+
 QString HubInstallJob::pickAsset(const QStringList &names)
 {
     static const QRegularExpression wrongArch(
@@ -75,6 +84,14 @@ void HubInstallJob::fail(const QString &why)
 
 void HubInstallJob::start()
 {
+    if (!m_directUrl.isEmpty()) {
+        log(tr("Downloading %1 from its publisher's own download address, %2. The publisher gives no checksum to "
+               "check it against, so Wrangler checks that it is a real AppImage and shows its SHA-256. It is never "
+               "run by Wrangler.")
+                .arg(m_display, QUrl(m_directUrl).host()));
+        downloadAsset(m_directName, m_directUrl);
+        return;
+    }
     static const QRegularExpression repoRe(QStringLiteral("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"));
     if (!repoRe.match(m_repo).hasMatch()) {
         fail(tr("%1 does not list a GitHub project Wrangler can download from").arg(m_display));
