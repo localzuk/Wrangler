@@ -37,6 +37,8 @@ class UpdateController : public QObject
     // Tests point these at scratch roots and fake services.
     void setNativeContext(const Alpm::Context &ctx);
     void setSnapSocket(const QString &path) { m_snapSocket = path; }
+    // Pretends the last check offered these Flatpak items (key -> ref), so updateAll can be tested without Flatpak.
+    void setOfferedFlatpaks(const QHash<QString, FlatpakRefId> &offered) { m_flatpak = offered; }
     void setAurBase(const QString &base) { m_aurBase = base; }
     void setNewsFeeds(const QList<NewsClient::Feed> &feeds) { m_feeds = feeds; }
     // Where to look for Steam's records of waiting updates. Empty (the default) means not looking: tests and demos

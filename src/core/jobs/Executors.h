@@ -33,6 +33,10 @@ class Executors
     Job *installPackages(const QStringList &targets, const QStringList &expected) const;
     // Full system upgrade, always whole (pacman has no safe partial upgrade). `expected` is what the preview listed.
     Job *upgradeSystem(const QStringList &expected) const;
+    // "Update everything" in one privileged call, so one password covers it: refresh and upgrade the pacman packages
+    // (when `expected` is not empty), then update the system-wide Flatpak items `flatpakRefs`
+    // ("kind/name/arch/branch").
+    Job *updateSystem(const QStringList &expected, const QStringList &flatpakRefs) const;
     Job *updateFlatpaks(const QList<FlatpakRefId> &refs) const;
     Job *refreshSnaps(const QStringList &names) const; // empty: all
     Job *refreshDatabases() const;

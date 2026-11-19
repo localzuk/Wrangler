@@ -254,6 +254,46 @@ class UpdatesTest : public QObject
                     .contains(QStringLiteral("plan changed")));
     }
 
+    void systemFlatpaksJoinThePacmanUpdateInOneTaskAndUserOnesStaySeparate()
+    {
+        Env e;
+        e.init(Executors::DryRun, {{QStringLiteral("alpha"), QStringLiteral("1.0-1")}},
+               {{QStringLiteral("alpha"), QStringLiteral("1.1-1")}});
+        e.checkNow();
+        const FlatpakRefId system{QStringLiteral("app"), QStringLiteral("org.kde.krita"), QStringLiteral("x86_64"),
+                                  QStringLiteral("stable"), QStringLiteral("system")};
+        const FlatpakRefId user{QStringLiteral("app"), QStringLiteral("org.gnome.Foo"), QStringLiteral("x86_64"),
+                                QStringLiteral("stable"), QStringLiteral("user")};
+        e.updates->setOfferedFlatpaks(
+            {{QStringLiteral("flatpak:sys"), system}, {QStringLiteral("flatpak:user"), user}});
+        // A dry run records what each task would run, so the log says what went into which task.
+        auto log = [&](int id) {
+            const QVariant v = e.queue.job(id).value(QStringLiteral("log"));
+            return v.typeId() == QMetaType::QStringList ? v.toStringList().join(QLatin1Char('\n')) : v.toString();
+        };
+
+        // Pacman and the system-wide Flatpak share one task (one privileged call, so one password); the user's own
+        // Flatpak is its own task, and needs none.
+        QCOMPARE(e.updates->updateAll(true, {QStringLiteral("flatpak:sys"), QStringLiteral("flatpak:user")}, {}), 2);
+        waitIdle(e.queue);
+        const QString first = log(1);
+        QVERIFY(first.contains(QStringLiteral("pacman -Sy")));
+        QVERIFY(first.contains(QStringLiteral("pacman -Su")));
+        QVERIFY(first.contains(QStringLiteral("flatpak update --system -y app/org.kde.krita/x86_64/stable")));
+        QVERIFY(!first.contains(QStringLiteral("org.gnome.Foo")));
+        QVERIFY(e.queue.job(1).value(QStringLiteral("title")).toString().contains(QStringLiteral("1 Flatpak")));
+        const QString second = log(2);
+        QVERIFY(second.contains(QStringLiteral("org.gnome.Foo")));
+        QVERIFY(!second.contains(QStringLiteral("org.kde.krita")));
+
+        // Only a system Flatpak ticked: still the privileged task, with no pacman in it.
+        QCOMPARE(e.updates->updateAll(false, {QStringLiteral("flatpak:sys")}, {}), 1);
+        waitIdle(e.queue);
+        const QString only = log(3);
+        QVERIFY(only.contains(QStringLiteral("flatpak update --system")));
+        QVERIFY(!only.contains(QStringLiteral("pacman")));
+    }
+
     void heldBackPackagesAndRestartAdviceAreSurfaced()
     {
         Env e;

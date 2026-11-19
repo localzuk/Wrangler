@@ -25,6 +25,10 @@ wrangler_add_test(tst_removalplanner)
 add_executable(tst_alpmops tst_alpmops.cpp)
 target_link_libraries(tst_alpmops PRIVATE wrangler-alpm-ops PkgConfig::ALPM Qt6::Test)
 add_test(NAME tst_alpmops COMMAND tst_alpmops)
+
+add_executable(tst_flatpaksystem tst_flatpaksystem.cpp)
+target_link_libraries(tst_flatpaksystem PRIVATE wrangler-alpm-ops Qt6::Test)
+add_test(NAME tst_flatpaksystem COMMAND tst_flatpaksystem)
 wrangler_add_test(tst_snapops)
 
 add_executable(tst_jobs tst_jobs.cpp)

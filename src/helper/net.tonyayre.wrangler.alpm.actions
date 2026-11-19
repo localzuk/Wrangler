@@ -29,6 +29,12 @@ Description=Wrangler needs permission to delete software that was put in /opt or
 Policy=auth_admin
 Persistence=session
 
+[net.tonyayre.wrangler.alpm.updatesystem]
+Name=Update the system
+Description=Wrangler needs permission to update the system's packages and its system-wide Flatpak apps
+Policy=auth_admin
+Persistence=session
+
 [net.tonyayre.wrangler.alpm.install]
 Name=Install packages
 Description=Wrangler needs permission to install the packages you selected, and to bring the system up to date with them

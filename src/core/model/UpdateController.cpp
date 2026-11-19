@@ -304,19 +304,45 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
     const Executors ex = m_exec;
     int queued = 0;
     m_lastJobId = 0;
-    if (native && !m_nativeNames.isEmpty()) {
-        const QStringList expected = m_nativeNames;
-        const bool reboot = m_rebootAdvised;
+    // What was ticked, split by who can update it without a second password: system-wide Flatpak items go with the
+    // pacman update in one privileged call; a user's own Flatpaks, and any other Flatpak installation, are done as
+    // the user in their own task.
+    QStringList systemFlatpaks;
+    QList<FlatpakRefId> otherFlatpaks;
+    for (const QString &k : flatpakKeys) {
+        if (!m_flatpak.contains(k)) { // only what the last check offered
+            continue;
+        }
+        const FlatpakRefId r = m_flatpak.value(k);
+        if (r.installation == QLatin1String("system") || r.installation == QLatin1String("default")) {
+            systemFlatpaks << r.full();
+        } else {
+            otherFlatpaks << r;
+        }
+    }
+    const QStringList expected = (native && !m_nativeNames.isEmpty()) ? m_nativeNames : QStringList();
+    if (!expected.isEmpty() || !systemFlatpaks.isEmpty()) {
+        const bool reboot = !expected.isEmpty() && m_rebootAdvised;
+        QStringList commands;
+        if (!expected.isEmpty()) {
+            commands << QStringLiteral("pacman -Sy") << QStringLiteral("pacman -Su");
+        }
+        if (!systemFlatpaks.isEmpty()) {
+            commands << QStringLiteral("flatpak update --system -y %1").arg(systemFlatpaks.join(QLatin1Char(' ')));
+        }
+        const QString title =
+            expected.isEmpty()
+                ? tr("Update %n Flatpak item(s)", nullptr, int(systemFlatpaks.size()))
+                : (systemFlatpaks.isEmpty()
+                       ? tr("Update the system (%n package(s))", nullptr, int(expected.size()))
+                       : tr("Update the system (%n package(s)) and %1 Flatpak item(s)", nullptr, int(expected.size()))
+                             .arg(systemFlatpaks.size()));
+        // One task, one privileged call, one password. The check used its own, newer copy of the package lists; the
+        // update starts from the system's, so the helper refreshes those first and then upgrades exactly what was
+        // shown.
         const int id = m_queue->enqueue(
-            tr("Update the system (%n package(s))", nullptr, int(expected.size())), Source::Native,
-            [ex, expected] {
-                // The check used its own, newer copy of the lists; the real update starts from the system's, so
-                // bring those up to date first and then upgrade exactly what was shown.
-                return new SequenceJob(
-                    {{QObject::tr("Refresh the package lists"), [ex] { return ex.refreshDatabases(); }},
-                     {QObject::tr("Install the updates"), [ex, expected] { return ex.upgradeSystem(expected); }}});
-            },
-            {QStringLiteral("pacman -Sy"), QStringLiteral("pacman -Su")});
+            title, expected.isEmpty() ? Source::Flatpak : Source::Native,
+            [ex, expected, systemFlatpaks] { return ex.updateSystem(expected, systemFlatpaks); }, commands);
         ++queued;
         m_lastJobId = id;
         if (reboot) {
@@ -333,13 +359,8 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
                             });
         }
     }
-    QList<FlatpakRefId> refs;
-    for (const QString &k : flatpakKeys) {
-        if (m_flatpak.contains(k)) { // only what the last check offered
-            refs << m_flatpak.value(k);
-        }
-    }
-    if (!refs.isEmpty()) {
+    if (!otherFlatpaks.isEmpty()) {
+        const QList<FlatpakRefId> refs = otherFlatpaks;
         m_lastJobId = m_queue->enqueue(
             tr("Update %n Flatpak item(s)", nullptr, int(refs.size())), Source::Flatpak,
             [ex, refs] { return ex.updateFlatpaks(refs); }, FlatpakOps::updateCommandLines(refs));

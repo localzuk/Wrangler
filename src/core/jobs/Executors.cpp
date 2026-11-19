@@ -4,6 +4,7 @@
 #include "jobs/Executors.h"
 
 #include "backends/snap/SnapOps.h"
+#include "helper/FlatpakSystem.h"
 #include "jobs/KAuthJob.h"
 
 #include <QProcess>
@@ -63,6 +64,41 @@ Job *Executors::upgradeSystem(const QStringList &expected) const
         break;
     }
     return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.upgrade"), {{QStringLiteral("expected"), expected}});
+}
+
+Job *Executors::updateSystem(const QStringList &expected, const QStringList &flatpakRefs) const
+{
+    switch (m_mode) {
+    case DryRun: {
+        QStringList cmds;
+        if (!expected.isEmpty()) {
+            cmds << QStringLiteral("pacman -Sy") << QStringLiteral("pacman -Su");
+        }
+        if (!flatpakRefs.isEmpty()) {
+            cmds << QStringLiteral("flatpak update --system -y %1").arg(flatpakRefs.join(QLatin1Char(' ')));
+        }
+        return new DryRunJob(cmds);
+    }
+    case Direct:
+        return new FunctionJob([ctx = m_alpm, expected, flatpakRefs](Job &job) {
+            const Alpm::Context c = withCallbacks(ctx, job);
+            if (!expected.isEmpty()) {
+                const Alpm::Result refreshed = Alpm::refreshDatabases(c);
+                if (!refreshed.ok) {
+                    return toOutcome(refreshed, QString());
+                }
+                const Alpm::Result upgraded = Alpm::upgradeSystem(c, expected);
+                if (!upgraded.ok || flatpakRefs.isEmpty()) {
+                    return toOutcome(upgraded, QObject::tr("The system was updated"));
+                }
+            }
+            return toOutcome(Alpm::updateSystemFlatpaks(c, flatpakRefs), QObject::tr("Everything was updated"));
+        });
+    case Real:
+        break;
+    }
+    return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.updatesystem"),
+                        {{QStringLiteral("expected"), expected}, {QStringLiteral("flatpak"), flatpakRefs}});
 }
 
 Job *Executors::updateFlatpaks(const QList<FlatpakRefId> &refs) const
