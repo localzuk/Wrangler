@@ -17,7 +17,7 @@
       <li>Your Steam, Lutris and Heroic games in the same list, with their runtimes and real sizes</li>
       <li>A map of where the disk space goes, grouped by source and category, with any of them hideable</li>
       <li>Removal previews that show exactly what would go, before anything is removed</li>
-      <li>One search across every source, with the install options compared side by side</li>
+      <li>One search across every source, with the install options compared side by side, filters for source, licence and rating, and ratings and reviews from ODRS</li>
       <li>Combined updates, with a check of the distribution's news before a system update</li>
       <li>An AppImage manager: menu entries, shortcuts, updates and rollback</li>
       <li>Optional AUR support, with the recipe shown for review before anything is built</li>
@@ -71,6 +71,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.8.0" date="2026-11-19"/>
     <release version="0.7.0" date="2026-11-19"/>
     <release version="0.6.4" date="2026-11-19"/>
     <release version="0.6.3" date="2026-11-19"/>

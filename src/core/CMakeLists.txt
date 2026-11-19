@@ -12,6 +12,8 @@ add_library(wrangler-core STATIC
     catalog/CatalogTypes.h
     catalog/CatalogIndex.h catalog/CatalogIndex.cpp
     catalog/Matcher.h catalog/Matcher.cpp
+    catalog/BrowseFilter.h catalog/BrowseFilter.cpp
+    catalog/Ratings.h catalog/Ratings.cpp
     catalog/CatalogCategories.h catalog/CatalogCategories.cpp
     catalog/RunnerSearch.h catalog/RunnerSearch.cpp
     catalog/SnapCatalog.h catalog/SnapCatalog.cpp

@@ -38,6 +38,7 @@ QList<CatalogEntry> parseSnapFind(const QByteArray &json)
             e.origin = QStringLiteral("latest/stable");
         }
         e.url = o.value(QLatin1String("store-url")).toString();
+        e.license = o.value(QLatin1String("license")).toString();
         const QJsonArray ids = o.value(QLatin1String("common-ids")).toArray();
         if (!ids.isEmpty()) {
             e.appstreamId = ids.first().toString();

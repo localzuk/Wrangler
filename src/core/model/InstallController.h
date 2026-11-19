@@ -8,6 +8,7 @@
 #include "appimage/AppImagePaths.h"
 #include "aur/AurInstall.h"
 #include "aur/PkgbuildReview.h"
+#include "catalog/BrowseFilter.h"
 #include "catalog/CatalogService.h"
 #include "helper/AlpmOps.h"
 #include "jobs/Executors.h"
@@ -19,6 +20,7 @@
 #include "model/RemovalController.h"
 
 #include <QHash>
+#include <QNetworkAccessManager>
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
@@ -40,6 +42,14 @@ class InstallController : public QObject
     Q_PROPERTY(int page READ page NOTIFY resultsChanged)
     Q_PROPERTY(int pageSize READ pageSize NOTIFY resultsChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY resultsChanged)
+    // Narrowing and ordering what is listed (see setFilter). Sorting by rating, and a minimum rating, only mean
+    // something while ratings are shown.
+    Q_PROPERTY(int filterSources READ filterSources NOTIFY filterChanged)
+    Q_PROPERTY(QString filterLicense READ filterLicense NOTIFY filterChanged)
+    Q_PROPERTY(double filterMinRating READ filterMinRating NOTIFY filterChanged)
+    Q_PROPERTY(int filterSort READ filterSort NOTIFY filterChanged)
+    Q_PROPERTY(bool filterActive READ filterActive NOTIFY filterChanged)
+    Q_PROPERTY(bool ratingsEnabled READ ratingsEnabled NOTIFY ratingsChanged)
     Q_PROPERTY(bool indexReady READ indexReady NOTIFY indexChanged)
     Q_PROPERTY(bool indexBuilding READ indexBuilding NOTIFY indexChanged)
     Q_PROPERTY(QString indexInfo READ indexInfo NOTIFY indexChanged)
@@ -75,6 +85,14 @@ class InstallController : public QObject
     int page() const { return m_page; }
     int pageSize() const { return m_prefs->browsePageSize(); }
     int pageCount() const { return m_categoryTotal <= 0 ? 0 : (m_categoryTotal + pageSize() - 1) / pageSize(); }
+    int filterSources() const { return int(m_filter.sources); }
+    QString filterLicense() const { return m_filter.license; }
+    double filterMinRating() const { return m_filter.minRating; }
+    int filterSort() const { return int(m_filter.sort); }
+    bool filterActive() const { return m_filter.active(); }
+    bool ratingsEnabled() const { return m_prefs->showRatings(); }
+    void setOdrsBase(const QString &base) { m_odrsBase = base; }
+    void setRatingsCache(const QString &file) { m_ratingsCache = file; }
     bool indexReady() const;
     bool indexBuilding() const { return m_building; }
     QString indexInfo() const;
@@ -84,6 +102,16 @@ class InstallController : public QObject
     bool helperInstalled() const;
 
     Q_INVOKABLE void search(const QString &text);
+    // Which sources (a bit mask, 0 = all), which licence family ("" = any, see licenseFamilies), the lowest average
+    // rating (0 = any) and the order (BrowseFilter::Sort). Lists the current search or category again.
+    Q_INVOKABLE void setFilter(int sources, const QString &license, double minRating, int sort);
+    Q_INVOKABLE void clearFilter() { setFilter(0, QString(), 0, 0); }
+    Q_INVOKABLE QVariantList licenseFamilies() const; // [{key, name}]
+    // Ratings are downloaded at most weekly (or when `force`), kept next to the index and written into it.
+    Q_INVOKABLE void refreshRatings(bool force = false);
+    // An app's reviews from ODRS, by its AppStream id. Arrives via reviewsReady: {average, total, bars, reviews}, or
+    // {disabled}, {none}, {error}.
+    Q_INVOKABLE void loadReviews(const QString &appKey);
     // Exploring: [{key, name, icon, count}] for the landing page, and one category's apps (A to Z), optionally
     // narrowed by `filter`. Results arrive in `results`, like a search.
     Q_INVOKABLE QVariantList categories() const;
@@ -122,6 +150,9 @@ class InstallController : public QObject
     void resultsChanged();
     void searchingChanged();
     void indexChanged();
+    void filterChanged();
+    void ratingsChanged();
+    void reviewsReady(const QString &appKey, const QVariantMap &data);
     void planReady(const QString &appKey, const QString &memberKey, const QVariantMap &plan);
     void notice(const QString &message);
 
@@ -178,6 +209,11 @@ class InstallController : public QObject
     QHash<QString, CatalogApp> m_apps;
     QHash<QString, PlanBundle> m_plans;
     QHash<QString, QString> m_memberApp;
+    BrowseFilter m_filter;
+    QNetworkAccessManager *m_net = nullptr;
+    QString m_odrsBase = QString::fromLatin1(OdrsBase), m_ratingsCache;
+    bool m_fetchingRatings = false, m_ratingsWereOn = true;
+    QHash<QString, QVariantMap> m_reviews;
 
   private:
     // Last member: waits for background work that uses this object before the rest is destroyed.

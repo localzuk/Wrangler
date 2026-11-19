@@ -55,6 +55,7 @@ QList<CatalogEntry> parseHubFeed(const QByteArray &json)
                 break;
             }
         }
+        e.license = o.value(QLatin1String("license")).toString();
         const QJsonArray authors = o.value(QLatin1String("authors")).toArray();
         if (!authors.isEmpty()) {
             e.publisher = authors.first().toObject().value(QLatin1String("name")).toString();
@@ -85,6 +86,7 @@ bool saveHubCache(const QString &file, const QList<CatalogEntry> &entries)
                                {QStringLiteral("publisher"), e.publisher},
                                {QStringLiteral("url"), e.url},
                                {QStringLiteral("icon"), e.icon},
+                               {QStringLiteral("license"), e.license},
                                {QStringLiteral("categories"), QJsonArray::fromStringList(e.categories)}});
     }
     QDir().mkpath(QFileInfo(file).absolutePath());
@@ -112,6 +114,7 @@ QList<CatalogEntry> loadHubCache(const QString &file)
         if (!e.icon.startsWith(QLatin1String("https://appimage.github.io/database/"))) {
             e.icon.clear(); // the cache is a file on disk: only our own host's icons are trusted from it
         }
+        e.license = o.value(QLatin1String("license")).toString();
         e.origin = QStringLiteral("AppImageHub (unverified)");
         for (const QJsonValue &c : o.value(QLatin1String("categories")).toArray()) {
             e.categories << c.toString();

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "catalog/BrowseFilter.h"
 #include "catalog/CatalogIndex.h"
 #include "catalog/Matcher.h"
 #include "jobs/PendingWork.h"
@@ -36,7 +37,7 @@ class CatalogService : public QObject
     const CatalogIndex &index() const { return m_index; }
 
     // Blocking; the async versions below call these on a worker thread.
-    QList<CatalogApp> searchBlocking(const QString &text, int maxApps = 60);
+    QList<CatalogApp> searchBlocking(const QString &text, int maxApps = 60, const BrowseFilter &bf = {});
     bool rebuildBlocking(QString *error = nullptr);
 
     // Exploring by category (see CatalogCategories.h): the categories with how many apps each holds, and one
@@ -49,12 +50,15 @@ class CatalogService : public QObject
     // Every app in the category (A to Z), or one page of them: `offset` apps in, at most `limit` (-1: all). `total` is
     // how many apps match in all, so a pager can say "51 to 100 of 635".
     QList<CatalogApp> browseCategoryBlocking(const QString &key, const QString &filter = {}, int offset = 0,
-                                             int limit = -1, int *total = nullptr);
-    void browseCategory(const QString &key, const QString &filter = {}, int offset = 0,
-                        int limit = -1); // result via categoryFinished
+                                             int limit = -1, int *total = nullptr, const BrowseFilter &bf = {});
+    void browseCategory(const QString &key, const QString &filter = {}, int offset = 0, int limit = -1,
+                        const BrowseFilter &bf = {}); // result via categoryFinished
 
-    void search(const QString &text); // result via searchFinished; a newer search supersedes an older one
-    void rebuild();                   // result via rebuilt
+    void search(const QString &text,
+                const BrowseFilter &bf = {}); // result via searchFinished; a newer search supersedes an older one
+    // Writes freshly fetched ratings into the index, off the UI thread; `ratingsApplied` follows.
+    void applyRatings(const QHash<QString, Rating> &ratings);
+    void rebuild(); // result via rebuilt
 
     bool needsBuild() const; // no index yet
 
@@ -63,6 +67,7 @@ class CatalogService : public QObject
     void categoryFinished(const QString &key, const QString &filter, const QList<Wrangler::CatalogApp> &apps,
                           int total);
     void rebuilt(bool ok, const QString &message);
+    void ratingsApplied();
 
   private:
     QString m_path;

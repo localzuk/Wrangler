@@ -183,6 +183,16 @@ QList<CatalogApp> Matcher::group(const QList<CatalogEntry> &input) const
             if (app.categories.isEmpty()) {
                 app.categories = e.categories;
             }
+            if (app.license.isEmpty()) {
+                app.license = e.license;
+            }
+            if (app.appstreamId.isEmpty()) {
+                app.appstreamId = cleanId(e.appstreamId);
+            }
+            if (e.ratingCount > app.ratingCount) {
+                app.rating = e.rating;
+                app.ratingCount = e.ratingCount;
+            }
             app.members.append(e);
             // Certain when the member shares a stronger key with another member; otherwise it rode in on the name.
             bool strong = members.size() == 1;

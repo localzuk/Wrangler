@@ -15,6 +15,10 @@ struct CatalogApp {
     QString key; // AppStream id, or "name:<normalised name>"
     QString name, summary, icon, publisher;
     QStringList categories;
+    QString license;   // the first licence any member states
+    double rating = 0; // of the most rated member (ratings follow the AppStream id, so members mostly agree)
+    int ratingCount = 0;
+    QString appstreamId; // the first member's AppStream id, which reviews are fetched by
     QList<CatalogEntry> members;
     QHash<QString, double> confidence; // member key -> 1.0 certain, lower for "probably the same app"
     bool uncertain() const;

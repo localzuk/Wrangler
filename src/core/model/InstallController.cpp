@@ -4,12 +4,14 @@
 #include "model/InstallController.h"
 
 #include <QCoreApplication>
+#include <memory>
 
 #include "appimage/HubInstallJob.h"
 #include "aur/AurRpc.h"
 #include "backends/flatpak/FlatpakOps.h"
 #include "backends/snap/SnapOps.h"
 #include "catalog/HubFeed.h"
+#include "catalog/Ratings.h"
 #include "jobs/KAuthJob.h"
 
 #include <QCryptographicHash>
@@ -103,6 +105,7 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
       m_removal(removal), m_prefs(prefs), m_graph(new PlanGraphModel(this)), m_appImagePaths(appImagePaths)
 {
     m_hubCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/hub.json");
+    m_ratingsCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/ratings.json");
     m_reviewDir = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/aur-reviewed");
     connect(m_catalog, &CatalogService::searchFinished, this,
             [this](const QString &text, const QList<CatalogApp> &apps) { applySearch(text, apps); });
@@ -116,7 +119,18 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
         Q_EMIT indexChanged();
         if (!ok) {
             Q_EMIT notice(tr("Could not build the catalogue: %1").arg(msg));
-        } else if (!m_query.isEmpty()) {
+        } else {
+            if (!m_query.isEmpty()) {
+                search(m_query);
+            }
+            refreshRatings();
+        }
+    });
+    connect(m_catalog, &CatalogService::ratingsApplied, this, [this] {
+        Q_EMIT ratingsChanged();
+        if (!m_catKey.isEmpty()) {
+            requestPage(m_catKey, m_catFilter, m_page); // the stars on the cards are new
+        } else if (m_query.size() >= 2) {
             search(m_query);
         }
     });
@@ -128,6 +142,20 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
         st.sourceMask = m_prefs->sourceMask();
         m_catalog->setSettings(st);
         m_catalog->setOverrides(m_prefs->matchOverrides());
+        if (m_ratingsWereOn != m_prefs->showRatings()) {
+            m_ratingsWereOn = m_prefs->showRatings();
+            if (m_ratingsWereOn) {
+                refreshRatings(true);
+            } else {
+                m_catalog->applyRatings({}); // switched off: the stars go, and nothing is asked of ODRS any more
+                m_filter.minRating = 0;
+                if (m_filter.sort == BrowseFilter::Rating || m_filter.sort == BrowseFilter::Reviews) {
+                    m_filter.sort = BrowseFilter::Default;
+                }
+                Q_EMIT filterChanged();
+            }
+            Q_EMIT ratingsChanged();
+        }
     });
     Q_EMIT m_prefs->changed();
 }
@@ -198,7 +226,145 @@ void InstallController::ensureIndex()
     }
     if (stale) {
         rebuildIndex();
+    } else {
+        refreshRatings();
     }
+}
+
+void InstallController::refreshRatings(bool force)
+{
+    if (!m_prefs->showRatings() || m_fetchingRatings || m_building) {
+        return;
+    }
+    const QDateTime have = ratingsCacheTime(m_ratingsCache);
+    if (!force && have.isValid() && have.secsTo(QDateTime::currentDateTime()) < 7 * 24 * 3600) {
+        return;
+    }
+    if (!m_net) {
+        m_net = new QNetworkAccessManager(this);
+    }
+    m_fetchingRatings = true;
+    QNetworkRequest req(QUrl(m_odrsBase + QStringLiteral("/ratings")));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Wrangler"));
+    req.setTransferTimeout(60000);
+    QNetworkReply *r = m_net->get(req);
+    connect(r, &QNetworkReply::finished, this, [this, r] {
+        r->deleteLater();
+        m_fetchingRatings = false;
+        if (r->error() != QNetworkReply::NoError) {
+            return; // quietly: stars are a bonus, and the next start tries again
+        }
+        const QHash<QString, Rating> ratings = parseRatings(r->readAll());
+        if (ratings.isEmpty() || !m_prefs->showRatings()) {
+            return;
+        }
+        saveRatingsCache(m_ratingsCache, ratings);
+        m_catalog->applyRatings(ratings);
+    });
+}
+
+void InstallController::loadReviews(const QString &appKey)
+{
+    if (!m_prefs->showRatings()) {
+        Q_EMIT reviewsReady(appKey, {{QStringLiteral("disabled"), true}});
+        return;
+    }
+    const auto app = m_apps.constFind(appKey);
+    const QString id = app == m_apps.constEnd() ? QString() : app->appstreamId;
+    if (id.isEmpty()) {
+        Q_EMIT reviewsReady(appKey, {{QStringLiteral("none"), true}}); // nothing to look it up by
+        return;
+    }
+    const auto cached = m_reviews.constFind(id);
+    if (cached != m_reviews.constEnd()) {
+        Q_EMIT reviewsReady(appKey, *cached);
+        return;
+    }
+    if (!m_net) {
+        m_net = new QNetworkAccessManager(this);
+    }
+    struct Answer {
+        QList<Review> reviews;
+        QByteArray breakdown;
+        QString error;
+        int pending = 2;
+    };
+    auto answer = std::make_shared<Answer>();
+    auto finish = [this, appKey, id, answer] {
+        if (--answer->pending > 0) {
+            return;
+        }
+        QVariantMap data;
+        if (!answer->error.isEmpty() && answer->reviews.isEmpty() && answer->breakdown.isEmpty()) {
+            data.insert(QStringLiteral("error"), answer->error);
+        } else {
+            data = reviewsToVariant(answer->reviews, answer->breakdown);
+            m_reviews.insert(id, data);
+        }
+        Q_EMIT reviewsReady(appKey, data);
+    };
+    auto request = [this](const QString &path) {
+        QNetworkRequest req(QUrl(m_odrsBase + path));
+        req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Wrangler"));
+        req.setTransferTimeout(20000);
+        return req;
+    };
+    QNetworkReply *ratings =
+        m_net->get(request(QStringLiteral("/ratings/") + QString::fromLatin1(QUrl::toPercentEncoding(id))));
+    connect(ratings, &QNetworkReply::finished, this, [ratings, answer, finish] {
+        ratings->deleteLater();
+        if (ratings->error() == QNetworkReply::NoError) {
+            answer->breakdown = ratings->readAll();
+        } else {
+            answer->error = ratings->errorString();
+        }
+        finish();
+    });
+    QNetworkRequest post = request(QStringLiteral("/fetch"));
+    post.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    QNetworkReply *fetch = m_net->post(post, reviewsRequestBody(id, QLocale().name(), 20));
+    connect(fetch, &QNetworkReply::finished, this, [fetch, answer, finish] {
+        fetch->deleteLater();
+        if (fetch->error() == QNetworkReply::NoError) {
+            answer->reviews = parseReviews(fetch->readAll());
+        } else {
+            answer->error = fetch->errorString();
+        }
+        finish();
+    });
+}
+
+void InstallController::setFilter(int sources, const QString &license, double minRating, int sort)
+{
+    BrowseFilter f;
+    f.sources = quint32(qMax(0, sources));
+    f.license = license;
+    f.minRating = m_prefs->showRatings() ? qBound(0.0, minRating, 5.0) : 0.0;
+    f.sort = BrowseFilter::Sort(qBound(0, sort, int(BrowseFilter::Reviews)));
+    if (!m_prefs->showRatings() && (f.sort == BrowseFilter::Rating || f.sort == BrowseFilter::Reviews)) {
+        f.sort = BrowseFilter::Default;
+    }
+    const bool same = f.sources == m_filter.sources && f.license == m_filter.license &&
+                      qFuzzyCompare(f.minRating + 1, m_filter.minRating + 1) && f.sort == m_filter.sort;
+    m_filter = f;
+    Q_EMIT filterChanged();
+    if (same) {
+        return;
+    }
+    if (!m_catKey.isEmpty()) {
+        requestPage(m_catKey, m_catFilter, 0);
+    } else if (m_query.size() >= 2) {
+        search(m_query);
+    }
+}
+
+QVariantList InstallController::licenseFamilies() const
+{
+    QVariantList out;
+    for (const LicenseFamily &f : licenseFamilyList()) {
+        out.append(QVariantMap{{QStringLiteral("key"), f.key}, {QStringLiteral("name"), f.name}});
+    }
+    return out;
 }
 
 void InstallController::rebuildIndex()
@@ -209,6 +375,7 @@ void InstallController::rebuildIndex()
     m_building = true;
     CatalogIndex::BuildOptions opts = m_catalog->buildOptions();
     opts.extra.clear();
+    opts.ratings = m_prefs->showRatings() ? loadRatingsCache(m_ratingsCache) : QHash<QString, Rating>();
     if (m_prefs->appImageHub()) {
         opts.extra = loadHubCache(m_hubCache);
     }
@@ -272,7 +439,7 @@ void InstallController::requestPage(const QString &key, const QString &filter, i
     m_page = qMax(0, page);
     m_searching = true;
     Q_EMIT searchingChanged();
-    m_catalog->browseCategory(key, filter, m_page * pageSize(), pageSize());
+    m_catalog->browseCategory(key, filter, m_page * pageSize(), pageSize(), m_filter);
 }
 
 void InstallController::goToPage(int page)
@@ -311,7 +478,7 @@ void InstallController::search(const QString &text)
     }
     m_searching = true;
     Q_EMIT searchingChanged();
-    m_catalog->search(m_query);
+    m_catalog->search(m_query, m_filter);
 }
 
 QString InstallController::installedKeyFor(const CatalogEntry &e) const
@@ -426,6 +593,10 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
             {QStringLiteral("icon"), app.icon},
             {QStringLiteral("publisher"), app.publisher},
             {QStringLiteral("categories"), app.categories},
+            {QStringLiteral("license"), licenseLabel(app.license)},
+            {QStringLiteral("rating"), app.rating},
+            {QStringLiteral("ratingCount"), app.ratingCount},
+            {QStringLiteral("hasReviews"), !app.appstreamId.isEmpty()},
             {QStringLiteral("uncertain"), app.uncertain()},
             {QStringLiteral("installed"), anyInstalled},
             {QStringLiteral("installedVersion"), installedVersion},

@@ -78,11 +78,17 @@ CatalogEntry fromRow(QSqlQuery &q)
     e.base = q.value(17).toString();
     e.url = q.value(18).toString();
     e.details = q.value(19).toString();
+    e.license = q.value(20).toString();
+    e.rating = q.value(21).toDouble();
+    e.ratingCount = q.value(22).toInt();
     return e;
 }
 
+constexpr int SchemaVersion = 2; // 2: licence and rating columns
+
 constexpr auto Columns = "id, source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
-                         "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details";
+                         "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, "
+                         "license, rating, rating_count";
 
 QString cleanId(QString id)
 {
@@ -90,6 +96,20 @@ QString cleanId(QString id)
         id.chop(8);
     }
     return id;
+}
+
+void applyRatingsTo(QList<CatalogEntry> &entries, const QHash<QString, Rating> &ratings)
+{
+    if (ratings.isEmpty()) {
+        return;
+    }
+    for (CatalogEntry &e : entries) {
+        const auto it = ratings.constFind(ratingKey(e.appstreamId));
+        if (it != ratings.constEnd()) {
+            e.rating = it->average;
+            e.ratingCount = it->count;
+        }
+    }
 }
 
 bool insertEntry(QSqlQuery &q, const CatalogEntry &e)
@@ -113,12 +133,15 @@ bool insertEntry(QSqlQuery &q, const CatalogEntry &e)
     q.addBindValue(e.base);
     q.addBindValue(e.url);
     q.addBindValue(e.details);
+    q.addBindValue(e.license);
+    q.addBindValue(e.rating);
+    q.addBindValue(e.ratingCount);
     q.addBindValue(CatalogIndex::normalise(e.name));
     return q.exec();
 }
 
 struct AppMeta {
-    QString name, summary, id, launchable, icon, publisher, keywords;
+    QString name, summary, id, launchable, icon, publisher, keywords, license;
     QStringList categories;
     bool desktop = false;
 };
@@ -160,6 +183,7 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
         m.categories = c.categories();
         m.keywords = c.keywords().join(QLatin1Char(' '));
         m.publisher = c.developer().name();
+        m.license = c.projectLicense();
         m.desktop = desktop;
         // An image on disk (Flathub ships cached ones, named after the app id, which no icon theme has) beats a
         // theme name; apps without cached images fall back to their theme name.
@@ -201,6 +225,7 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
             e.keywords = m.keywords;
             e.icon = m.icon;
             e.publisher = m.publisher;
+            e.license = m.license;
             e.hasAppData = true;
             flatpaks.append(e);
         }
@@ -237,6 +262,11 @@ QList<CatalogEntry> collectPacman(const CatalogIndex::BuildOptions &o)
             e.installedSize = alpm_pkg_get_isize(pkg);
             e.downloadSize = alpm_pkg_get_size(pkg);
             e.origin = repo;
+            QStringList licenses;
+            for (alpm_list_t *l = alpm_pkg_get_licenses(pkg); l; l = l->next) {
+                licenses << str(static_cast<const char *>(l->data));
+            }
+            e.license = licenses.join(QStringLiteral(" AND "));
             for (alpm_list_t *g = alpm_pkg_get_groups(pkg); g; g = g->next) {
                 e.keywords += str(static_cast<const char *>(g->data)) + QLatin1Char(' ');
             }
@@ -262,6 +292,47 @@ QString CatalogIndex::normalise(const QString &s)
 bool CatalogIndex::exists() const
 {
     return QFileInfo::exists(m_path);
+}
+
+bool CatalogIndex::schemaCurrent() const
+{
+    Db db(m_path);
+    if (!db.ok) {
+        return false;
+    }
+    QSqlQuery q(db.get());
+    return q.exec(QStringLiteral("SELECT value FROM meta WHERE key='schema'")) && q.next() &&
+           q.value(0).toInt() >= SchemaVersion;
+}
+
+void CatalogIndex::applyRatings(const QHash<QString, Rating> &ratings)
+{
+    Db db(m_path, false);
+    if (!db.ok) {
+        return;
+    }
+    QSqlDatabase d = db.get();
+    QList<QPair<qint64, QString>> rows;
+    {
+        QSqlQuery q(d);
+        if (!q.exec(QStringLiteral("SELECT id, appstream_id FROM entry WHERE appstream_id != ''"))) {
+            return;
+        }
+        while (q.next()) {
+            rows.append({q.value(0).toLongLong(), q.value(1).toString()});
+        }
+    }
+    d.transaction();
+    QSqlQuery u(d);
+    u.prepare(QStringLiteral("UPDATE entry SET rating = ?, rating_count = ? WHERE id = ?"));
+    for (const auto &[id, appId] : std::as_const(rows)) {
+        const auto it = ratings.constFind(ratingKey(appId));
+        u.addBindValue(it == ratings.constEnd() ? 0.0 : it->average);
+        u.addBindValue(it == ratings.constEnd() ? 0 : it->count);
+        u.addBindValue(id);
+        u.exec();
+    }
+    d.commit();
 }
 
 QDateTime CatalogIndex::builtAt() const
@@ -507,8 +578,9 @@ void CatalogIndex::cacheEntries(Source source, const QString &query, const QList
         q.exec();
         q.prepare(QStringLiteral(
             "INSERT INTO entry(source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
-            "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, norm_name) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+            "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, license, rating, "
+            "rating_count, norm_name) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         insertEntry(q, e);
     }
     d.commit();
@@ -566,11 +638,15 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
                 e.keywords += it->keywords;
                 e.icon = it->icon;
                 e.publisher = it->publisher;
+                if (e.license.isEmpty()) {
+                    e.license = it->license;
+                }
             }
         }
     }
     entries += flatpaks;
     entries += opt.extra;
+    applyRatingsTo(entries, opt.ratings);
 
     {
         Db db(tmp, false);
@@ -580,11 +656,12 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
         QSqlDatabase d = db.get();
         QSqlQuery q(d);
         const QStringList schema{
-            QStringLiteral(
-                "CREATE TABLE entry(id INTEGER PRIMARY KEY, source INT NOT NULL, ref TEXT NOT NULL, name "
-                "TEXT, summary TEXT, appstream_id TEXT, launchable TEXT, version TEXT, "
-                "isize INT, dsize INT, origin TEXT, categories TEXT, keywords TEXT, icon TEXT, publisher "
-                "TEXT, confinement TEXT, has_appdata INT, base TEXT, url TEXT, details TEXT, norm_name TEXT)"),
+            QStringLiteral("CREATE TABLE entry(id INTEGER PRIMARY KEY, source INT NOT NULL, ref TEXT NOT NULL, name "
+                           "TEXT, summary TEXT, appstream_id TEXT, launchable TEXT, version TEXT, "
+                           "isize INT, dsize INT, origin TEXT, categories TEXT, keywords TEXT, icon TEXT, publisher "
+                           "TEXT, confinement TEXT, has_appdata INT, base TEXT, url TEXT, details TEXT, license TEXT, "
+                           "rating REAL, rating_count INT, "
+                           "norm_name TEXT)"),
             QStringLiteral("CREATE INDEX entry_ref ON entry(source, ref)"),
             QStringLiteral("CREATE INDEX entry_appstream ON entry(appstream_id)"),
             QStringLiteral("CREATE INDEX entry_launch ON entry(launchable)"),
@@ -603,8 +680,9 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
         d.transaction();
         q.prepare(QStringLiteral(
             "INSERT INTO entry(source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
-            "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, norm_name) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+            "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, license, rating, "
+            "rating_count, norm_name) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         for (const CatalogEntry &e : std::as_const(entries)) {
             insertEntry(q, e);
         }
@@ -613,6 +691,7 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
         q.prepare(QStringLiteral("INSERT INTO meta(key, value) VALUES('built', ?)"));
         q.addBindValue(QDateTime::currentSecsSinceEpoch());
         q.exec();
+        q.exec(QStringLiteral("INSERT INTO meta(key, value) VALUES('schema', '%1')").arg(SchemaVersion));
     }
     QFile::remove(path);
     if (!QFile::rename(tmp, path)) {

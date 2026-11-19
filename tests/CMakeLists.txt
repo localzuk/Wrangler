@@ -39,6 +39,7 @@ wrangler_add_test(tst_catalog)
 wrangler_add_test(tst_runner)
 wrangler_add_test(tst_hubfeed)
 wrangler_add_test(tst_browsecat)
+wrangler_add_test(tst_browsefilter)
 wrangler_add_test(tst_iconsource)
 wrangler_add_test(tst_flatpakperms)
 

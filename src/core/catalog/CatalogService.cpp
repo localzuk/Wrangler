@@ -22,7 +22,7 @@ CatalogService::CatalogService(const QString &indexPath, QObject *parent)
 
 bool CatalogService::needsBuild() const
 {
-    return !m_index.exists() || m_index.count() == 0;
+    return !m_index.exists() || !m_index.schemaCurrent() || m_index.count() == 0;
 }
 
 bool CatalogService::rebuildBlocking(QString *error)
@@ -50,13 +50,15 @@ void CatalogService::rebuild()
     }));
 }
 
-QList<CatalogApp> CatalogService::searchBlocking(const QString &text, int maxApps)
+QList<CatalogApp> CatalogService::searchBlocking(const QString &text, int maxApps, const BrowseFilter &bf)
 {
-    QList<CatalogEntry> hits = m_index.search(text, 200, m_settings.sourceMask);
+    // Only the sources switched on in Settings, narrowed by the filter. Licence and rating are judged on whole apps
+    // after grouping, so a narrowing filter looks at more hits to have something left to show.
+    const quint32 mask = bf.effectiveSources(m_settings.sourceMask);
+    QList<CatalogEntry> hits = m_index.search(text, bf.active() ? 800 : 200, mask);
 
     // The Snap store is only asked about what is not already cached, and only if the user allows it.
-    const bool wantSnap =
-        m_settings.allowSnapStore && (m_settings.sourceMask & (1u << int(Source::Snap))) && text.trimmed().size() >= 2;
+    const bool wantSnap = m_settings.allowSnapStore && (mask & (1u << int(Source::Snap))) && text.trimmed().size() >= 2;
     if (wantSnap) {
         QList<CatalogEntry> snaps = m_index.cachedSnaps(text, m_settings.snapCacheSeconds);
         if (snaps.isEmpty()) {
@@ -77,7 +79,7 @@ QList<CatalogApp> CatalogService::searchBlocking(const QString &text, int maxApp
     }
 
     // The AUR, only when switched on. Packages the repositories already have are not offered twice.
-    if (m_settings.allowAur && (m_settings.sourceMask & (1u << int(Source::Aur))) && text.trimmed().size() >= 3) {
+    if (m_settings.allowAur && (mask & (1u << int(Source::Aur))) && text.trimmed().size() >= 3) {
         QList<CatalogEntry> aur = m_index.cachedEntries(Source::Aur, text, m_settings.snapCacheSeconds);
         if (aur.isEmpty()) {
             QString err;
@@ -128,7 +130,7 @@ QList<CatalogApp> CatalogService::searchBlocking(const QString &text, int maxApp
     QList<CatalogEntry> extra;
     for (qsizetype i = 0; i < top; ++i) {
         for (const CatalogEntry &r : m_index.related(hits.at(i))) {
-            if (!have.contains(r.key()) && (m_settings.sourceMask & (1u << int(r.ref.source)))) {
+            if (!have.contains(r.key()) && (mask & (1u << int(r.ref.source)))) {
                 have.insert(r.key());
                 extra.append(r);
             }
@@ -137,6 +139,16 @@ QList<CatalogApp> CatalogService::searchBlocking(const QString &text, int maxApp
     hits += extra;
 
     QList<CatalogApp> apps = Matcher(Matcher::defaultSnapMap(), m_overrides).group(hits);
+    if (bf.active()) {
+        QList<CatalogApp> kept;
+        for (const CatalogApp &a : std::as_const(apps)) {
+            if (bf.passes(a)) {
+                kept.append(a);
+            }
+        }
+        apps = kept;
+        bf.order(apps, false);
+    }
     if (apps.size() > maxApps) {
         apps = apps.mid(0, maxApps);
     }
@@ -159,7 +171,7 @@ QList<CatalogService::CategoryInfo> CatalogService::categoryInfos() const
 }
 
 QList<CatalogApp> CatalogService::browseCategoryBlocking(const QString &key, const QString &filter, int offset,
-                                                         int limit, int *total)
+                                                         int limit, int *total, const BrowseFilter &bf)
 {
     if (total) {
         *total = 0;
@@ -173,10 +185,17 @@ QList<CatalogApp> CatalogService::browseCategoryBlocking(const QString &key, con
     // counted, and one app can be several entries (pacman, Flatpak...) that only grouping turns into one card.
     QList<CatalogApp> apps = Matcher(Matcher::defaultSnapMap(), m_overrides)
                                  .group(m_index.inCategory(other ? allBrowseCategoryTags() : c->raw, filter, 1000000,
-                                                           m_settings.sourceMask, other));
-    std::sort(apps.begin(), apps.end(), [](const CatalogApp &a, const CatalogApp &b) {
-        return QString::compare(a.name, b.name, Qt::CaseInsensitive) < 0;
-    });
+                                                           bf.effectiveSources(m_settings.sourceMask), other));
+    if (bf.active()) {
+        QList<CatalogApp> kept;
+        for (const CatalogApp &a : std::as_const(apps)) {
+            if (bf.passes(a)) {
+                kept.append(a);
+            }
+        }
+        apps = kept;
+    }
+    bf.order(apps, true);
     if (total) {
         *total = int(apps.size());
     }
@@ -186,7 +205,8 @@ QList<CatalogApp> CatalogService::browseCategoryBlocking(const QString &key, con
     return apps;
 }
 
-void CatalogService::browseCategory(const QString &key, const QString &filter, int offset, int limit)
+void CatalogService::browseCategory(const QString &key, const QString &filter, int offset, int limit,
+                                    const BrowseFilter &bf)
 {
     const int gen = ++m_generation; // a search or another category supersedes this one
     struct Page {
@@ -201,14 +221,14 @@ void CatalogService::browseCategory(const QString &key, const QString &filter, i
             Q_EMIT categoryFinished(key, filter, page.apps, page.total);
         }
     });
-    w->setFuture(m_work.track(QtConcurrent::run([this, key, filter, offset, limit] {
+    w->setFuture(m_work.track(QtConcurrent::run([this, key, filter, offset, limit, bf] {
         Page page;
-        page.apps = browseCategoryBlocking(key, filter, offset, limit, &page.total);
+        page.apps = browseCategoryBlocking(key, filter, offset, limit, &page.total, bf);
         return page;
     })));
 }
 
-void CatalogService::search(const QString &text)
+void CatalogService::search(const QString &text, const BrowseFilter &bf)
 {
     const int gen = ++m_generation;
     auto *w = new QFutureWatcher<QList<CatalogApp>>(this);
@@ -219,6 +239,16 @@ void CatalogService::search(const QString &text)
             Q_EMIT searchFinished(text, apps);
         }
     });
-    w->setFuture(m_work.track(QtConcurrent::run([this, text] { return searchBlocking(text); })));
+    w->setFuture(m_work.track(QtConcurrent::run([this, text, bf] { return searchBlocking(text, 60, bf); })));
+}
+
+void CatalogService::applyRatings(const QHash<QString, Rating> &ratings)
+{
+    auto *w = new QFutureWatcher<void>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w] {
+        w->deleteLater();
+        Q_EMIT ratingsApplied();
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this, ratings] { m_index.applyRatings(ratings); })));
 }
 } // namespace Wrangler

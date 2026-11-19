@@ -4,6 +4,7 @@
 #pragma once
 
 #include "catalog/CatalogTypes.h"
+#include "catalog/Ratings.h"
 
 #include <QDateTime>
 #include <QList>
@@ -21,13 +22,18 @@ class CatalogIndex
         QString alpmDbPath = QStringLiteral("/var/lib/pacman");
         QStringList repos; // sync repositories in priority order; empty: ask `pacman-conf --repo-list`
         bool readPacman = true;
-        bool readAppStream = true; // OS catalogue (pacman packages) and Flatpak remotes
-        QList<CatalogEntry> extra; // injected entries, for tests and the AppImageHub feed
+        bool readAppStream = true;      // OS catalogue (pacman packages) and Flatpak remotes
+        QList<CatalogEntry> extra;      // injected entries, for tests and the AppImageHub feed
+        QHash<QString, Rating> ratings; // by ratingKey(appstream id); applied to every entry with that id
     };
 
     explicit CatalogIndex(const QString &path) : m_path(path) {}
 
     bool exists() const;
+    // An index built by an older Wrangler lacks columns the queries now ask for; it has to be rebuilt.
+    bool schemaCurrent() const;
+    // Ratings arrive on their own schedule: write them into the index as it is, without a rebuild.
+    void applyRatings(const QHash<QString, Rating> &ratings);
     QDateTime builtAt() const;
     int count(int source = -1) const;
 

@@ -43,6 +43,7 @@ Kirigami.Page {
         activeCategory = "";
         activeCategoryName = "";
         field.text = "";
+        installer.clearFilter(); // a filter belongs to the browsing it was set in
         installer.search("");
     }
     function runQuery() {
@@ -130,6 +131,92 @@ Kirigami.Page {
                         : i18n("Apps %1 to %2 of %3", from, to, page.installer.categoryTotal))
                     : (page.activeCategory === "other" ? i18np("%1 package", "%1 packages", page.installer.results.length)
                                                        : i18np("%1 app", "%1 apps", page.installer.results.length))
+            }
+        }
+        // Narrow and order the list: by where the app comes from, its licence, how well people rate it.
+        Flow {
+            id: filters
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            Layout.rightMargin: Kirigami.Units.smallSpacing
+            Layout.bottomMargin: Kirigami.Units.smallSpacing
+            visible: page.canGoBack
+            spacing: Kirigami.Units.smallSpacing
+
+            readonly property var sourceChoices: [
+                { bit: 0, name: i18n("pacman") }, { bit: 1, name: i18n("AUR") }, { bit: 2, name: i18n("Flatpak") },
+                { bit: 3, name: i18n("Snap") }, { bit: 4, name: i18n("AppImage") }
+            ]
+            function toggleSource(bit) {
+                page.installer.setFilter(page.installer.filterSources ^ (1 << bit), page.installer.filterLicense,
+                                         page.installer.filterMinRating, page.installer.filterSort);
+            }
+            function apply(license, minRating, sort) {
+                page.installer.setFilter(page.installer.filterSources, license, minRating, sort);
+            }
+
+            Row {
+                spacing: 0
+                QQC2.Label { text: i18n("From"); opacity: 0.7; anchors.verticalCenter: parent.verticalCenter; rightPadding: Kirigami.Units.smallSpacing }
+                Repeater {
+                    model: filters.sourceChoices
+                    delegate: QQC2.Button {
+                        required property var modelData
+                        flat: !checked
+                        checkable: true
+                        text: modelData.name
+                        checked: (page.installer.filterSources & (1 << modelData.bit)) !== 0
+                        onClicked: filters.toggleSource(modelData.bit)
+                        Accessible.name: i18n("Only show apps from %1", modelData.name)
+                    }
+                }
+            }
+            QQC2.ComboBox {
+                id: licenseBox
+                Accessible.name: i18n("Licence")
+                readonly property var families: [{ key: "", name: i18n("Any licence") }].concat(page.installer.licenseFamilies())
+                model: families
+                textRole: "name"
+                currentIndex: Math.max(0, families.findIndex(f => f.key === page.installer.filterLicense))
+                onActivated: index => filters.apply(families[index].key, page.installer.filterMinRating, page.installer.filterSort)
+            }
+            QQC2.ComboBox {
+                id: ratingBox
+                visible: page.installer.ratingsEnabled
+                Accessible.name: i18n("Minimum rating")
+                readonly property var steps: [
+                    { value: 0, name: i18n("Any rating") }, { value: 3, name: i18n("3 stars and up") },
+                    { value: 4, name: i18n("4 stars and up") }, { value: 4.5, name: i18n("4.5 stars and up") }
+                ]
+                model: steps
+                textRole: "name"
+                currentIndex: Math.max(0, steps.findIndex(s => s.value === page.installer.filterMinRating))
+                onActivated: index => filters.apply(page.installer.filterLicense, steps[index].value, page.installer.filterSort)
+            }
+            QQC2.ComboBox {
+                id: sortBox
+                Accessible.name: i18n("Order by")
+                readonly property var orders: {
+                    const list = [
+                        { value: 0, name: page.activeCategory !== "" ? i18n("Order: A to Z") : i18n("Order: best match") },
+                        { value: 1, name: i18n("Order: name") }
+                    ];
+                    if (page.installer.ratingsEnabled) {
+                        list.push({ value: 2, name: i18n("Order: rating") });
+                        list.push({ value: 3, name: i18n("Order: most reviewed") });
+                    }
+                    return list;
+                }
+                model: orders
+                textRole: "name"
+                currentIndex: Math.max(0, orders.findIndex(o => o.value === page.installer.filterSort))
+                onActivated: index => filters.apply(page.installer.filterLicense, page.installer.filterMinRating, orders[index].value)
+            }
+            QQC2.ToolButton {
+                visible: page.installer.filterActive
+                icon.name: "edit-clear-all"
+                text: i18n("Clear filters")
+                onClicked: page.installer.clearFilter()
             }
         }
         QQC2.Label {
@@ -290,8 +377,10 @@ Kirigami.Page {
                 icon.name: "edit-find"
                 text: page.activeCategory !== "" ? i18n("No apps match here") : i18n("Nothing found for “%1”", page.installer.query)
                 explanation: page.activeCategory !== ""
-                    ? i18n("Clear the filter, or pick another category.")
-                    : i18n("Try fewer words, or check which sources are enabled in Settings.")
+                    ? (page.installer.filterActive ? i18n("Try loosening the filters, or pick another category.")
+                                                   : i18n("Clear the filter, or pick another category."))
+                    : (page.installer.filterActive ? i18n("Try loosening the filters, or fewer words.")
+                                                   : i18n("Try fewer words, or check which sources are enabled in Settings."))
             }
 
             Repeater {
@@ -322,6 +411,11 @@ Kirigami.Page {
                                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 }
                                 QQC2.Label { visible: card.modelData.installed; text: i18n("Installed"); opacity: 0.7 }
+                                StarRating {
+                                    visible: page.installer.ratingsEnabled && card.modelData.ratingCount > 0
+                                    rating: card.modelData.rating
+                                    count: card.modelData.ratingCount
+                                }
                             }
                             QQC2.Label {
                                 Layout.fillWidth: true
@@ -332,8 +426,11 @@ Kirigami.Page {
                                 opacity: 0.8
                             }
                             QQC2.Label {
-                                visible: card.modelData.publisher.length > 0
-                                text: card.modelData.publisher
+                                Layout.fillWidth: true
+                                readonly property string licence: card.modelData.license
+                                visible: card.modelData.publisher.length > 0 || licence.length > 0
+                                text: [card.modelData.publisher, licence.length > 0 ? i18n("Licence: %1", licence) : ""].filter(t => t.length > 0).join("  ·  ")
+                                elide: Text.ElideRight
                                 opacity: 0.6
                                 font: Kirigami.Theme.smallFont
                             }

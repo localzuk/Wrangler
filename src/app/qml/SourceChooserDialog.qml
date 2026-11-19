@@ -20,6 +20,8 @@ Kirigami.Dialog {
     property bool showGraph: true
     property var consent: ({})         // memberKey -> true when the user accepted a classic snap
     property var reviewed: ({})        // memberKey -> true when the user says they read the AUR recipe
+    property var reviews: null         // what ODRS said about this app (see InstallController::loadReviews), or null
+    property bool reviewsLoading: false
 
     function openFor(appMap) {
         app = appMap;
@@ -27,6 +29,8 @@ Kirigami.Dialog {
         detailKey = "";
         consent = {};
         reviewed = {};
+        reviews = null;
+        reviewsLoading = false;
         installer.planApp(appMap.key);
         open();
     }
@@ -35,6 +39,11 @@ Kirigami.Dialog {
 
     Connections {
         target: dialog.installer
+        function onReviewsReady(appKey, data) {
+            if (appKey !== dialog.app.key) return;
+            dialog.reviews = data;
+            dialog.reviewsLoading = false;
+        }
         function onPlanReady(appKey, memberKey, plan) {
             if (appKey !== dialog.app.key) return;
             const p = Object.assign({}, dialog.plans);
@@ -345,6 +354,107 @@ Kirigami.Dialog {
                         Accessible.name: i18n("The file %1 from the package repository", modelData.name)
                     }
                 }
+            }
+        }
+
+        // What people say about the app, from ODRS. Only fetched when asked for: it names the app to a server.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: dialog.installer.ratingsEnabled && dialog.app.hasReviews === true
+            spacing: Kirigami.Units.smallSpacing
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.Heading { level: 4; text: i18n("Ratings and reviews") }
+                StarRating {
+                    visible: dialog.app.ratingCount > 0
+                    rating: dialog.app.rating ?? 0
+                    count: dialog.app.ratingCount ?? 0
+                }
+                Item { Layout.fillWidth: true }
+                QQC2.BusyIndicator {
+                    running: dialog.reviewsLoading
+                    visible: running
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                }
+                QQC2.Button {
+                    visible: dialog.reviews === null && !dialog.reviewsLoading
+                    text: i18n("Load reviews")
+                    icon.name: "download"
+                    onClicked: {
+                        dialog.reviewsLoading = true;
+                        dialog.installer.loadReviews(dialog.app.key);
+                    }
+                }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: dialog.reviews === null && !dialog.reviewsLoading
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                font: Kirigami.Theme.smallFont
+                text: i18n("Reviews are fetched from odrs.gnome.org when you ask, which tells it which app you are looking at.")
+            }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: dialog.reviews !== null && dialog.reviews.error !== undefined
+                type: Kirigami.MessageType.Warning
+                text: dialog.reviews && dialog.reviews.error !== undefined ? i18n("Could not load reviews: %1", dialog.reviews.error) : ""
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: dialog.reviews !== null && dialog.reviews.none === true
+                wrapMode: Text.Wrap
+                text: i18n("This app has no standard id to look reviews up by.")
+            }
+            // How the stars split up: one bar per star count.
+            Repeater {
+                model: dialog.reviews !== null && dialog.reviews.bars !== undefined && dialog.reviews.total > 0 ? [5, 4, 3, 2, 1] : []
+                delegate: RowLayout {
+                    id: barRow
+                    required property int modelData
+                    readonly property int n: dialog.reviews.bars[modelData - 1]
+                    Layout.fillWidth: true
+                    QQC2.Label { text: i18np("%1 star", "%1 stars", modelData); Layout.preferredWidth: Kirigami.Units.gridUnit * 4; opacity: 0.7; font: Kirigami.Theme.smallFont }
+                    QQC2.ProgressBar { Layout.fillWidth: true; from: 0; to: dialog.reviews.total; value: barRow.n }
+                    QQC2.Label { text: barRow.n; Layout.preferredWidth: Kirigami.Units.gridUnit * 3; horizontalAlignment: Text.AlignRight; opacity: 0.7; font: Kirigami.Theme.smallFont }
+                }
+            }
+            Repeater {
+                model: dialog.reviews !== null && dialog.reviews.reviews !== undefined ? dialog.reviews.reviews : []
+                delegate: Kirigami.AbstractCard {
+                    id: review
+                    required property var modelData
+                    Layout.fillWidth: true
+                    contentItem: ColumnLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        RowLayout {
+                            StarRating { rating: review.modelData.stars; count: 1; showNumbers: false }
+                            QQC2.Label { Layout.fillWidth: true; text: review.modelData.summary; font.bold: true; elide: Text.ElideRight; textFormat: Text.PlainText }
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: review.modelData.text
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText // somebody else's words: never markup
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            opacity: 0.6
+                            font: Kirigami.Theme.smallFont
+                            textFormat: Text.PlainText
+                            text: [review.modelData.author, review.modelData.version.length > 0 ? i18n("version %1", review.modelData.version) : "", review.modelData.date].filter(t => t.length > 0).join("  ·  ")
+                        }
+                    }
+                }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: dialog.reviews !== null && dialog.reviews.error === undefined && dialog.reviews.none !== true && dialog.reviews.reviews !== undefined && dialog.reviews.reviews.length === 0
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: i18n("Nobody has written a review in your language yet.")
             }
         }
 

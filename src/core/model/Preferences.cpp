@@ -97,6 +97,7 @@ Preferences::Preferences(const QString &file, QObject *parent)
     m_allowSnap = s.value(QStringLiteral("allowSnapStore"), true).toBool();
     m_aur = s.value(QStringLiteral("includeAur"), false).toBool();
     m_hub = s.value(QStringLiteral("appImageHub"), false).toBool();
+    m_ratings = s.value(QStringLiteral("showRatings"), true).toBool();
     m_refresh = s.value(QStringLiteral("refresh"), QStringLiteral("daily")).toString();
     m_news = s.value(QStringLiteral("checkNews"), true).toBool();
     m_tray = s.value(QStringLiteral("tray"), false).toBool();
@@ -125,6 +126,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("allowSnapStore"), m_allowSnap);
     s.setValue(QStringLiteral("includeAur"), m_aur);
     s.setValue(QStringLiteral("appImageHub"), m_hub);
+    s.setValue(QStringLiteral("showRatings"), m_ratings);
     s.setValue(QStringLiteral("refresh"), m_refresh);
     s.setValue(QStringLiteral("checkNews"), m_news);
     s.setValue(QStringLiteral("tray"), m_tray);
@@ -207,6 +209,13 @@ void Preferences::setIncludeAur(bool v)
 void Preferences::setAppImageHub(bool v)
 {
     m_hub = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setShowRatings(bool v)
+{
+    m_ratings = v;
     save();
     Q_EMIT changed();
 }
