@@ -38,6 +38,7 @@
 // After the KF headers: it includes KLocalizedString, which must not come before KAboutData here.
 #include "CoreTranslator.h"
 
+#include <KDBusService>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QElapsedTimer>
@@ -121,6 +122,28 @@ int main(int argc, char *argv[])
                              i18n("Where manual categories are stored (default: ~/.config/wranglerrc)."), u"file"_s);
     parser.addOption(ovOpt);
     parser.process(app);
+
+    // One copy at a time: at login the tray autostart and a restored session can both start Wrangler. The second
+    // copy hands over to the first and exits. One-off developer runs (fake data, dumps, screenshots, a sandbox, a
+    // dry run) are exempt, so they can run beside the real one.
+    std::unique_ptr<KDBusService> single;
+    const bool oneOff = parser.isSet(fakeOpt) || parser.isSet(dumpOpt) || parser.isSet(shotOpt) ||
+                        parser.isSet(searchOpt) || parser.isSet(sandboxOpt) || parser.isSet(dryRunOpt);
+    if (!oneOff) {
+        single = std::make_unique<KDBusService>(KDBusService::Unique);
+        QObject::connect(single.get(), &KDBusService::activateRequested, &app,
+                         [&engine](const QStringList &arguments, const QString &) {
+                             // A second quiet start (the tray at login) must not pop the window up.
+                             if (arguments.contains(u"--tray"_s) || engine.rootObjects().isEmpty()) {
+                                 return;
+                             }
+                             if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+                                 window->show();
+                                 window->raise();
+                                 window->requestActivate();
+                             }
+                         });
+    }
 
     Wrangler::AppImagePaths appPaths = parser.isSet(sandboxOpt)
                                            ? Wrangler::AppImagePaths::sandbox(parser.value(sandboxOpt))

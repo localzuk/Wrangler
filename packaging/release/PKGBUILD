@@ -3,13 +3,13 @@
 
 # Maintainer: Tony Ayre <me@tonyayre.net>
 pkgname=wrangler
-pkgver=0.6.0
+pkgver=0.6.1
 pkgrel=1
 pkgdesc='See, understand and control all software on a KDE Plasma machine'
 arch=(x86_64)
 url='https://github.com/localzuk/Wrangler'
 license=(GPL-3.0-or-later)
-depends=(qt6-base qt6-declarative kirigami kirigami-addons ki18n kcoreaddons kcrash kparts qqc2-desktop-style breeze-icons pacman flatpak appstream-qt squashfs-tools libyaml graphviz kauth knotifications kstatusnotifieritem krunner polkit)
+depends=(qt6-base qt6-declarative kirigami kirigami-addons ki18n kcoreaddons kcrash kparts qqc2-desktop-style breeze-icons pacman flatpak appstream-qt squashfs-tools libyaml graphviz kauth knotifications kstatusnotifieritem kdbusaddons krunner polkit)
 optdepends=('konsole: show AUR builds inside the window instead of a separate terminal'
             'paru: build AUR packages (yay also works)'
             "flatpak-kcm: change a Flatpak app's permissions from System Settings"

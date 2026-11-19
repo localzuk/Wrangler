@@ -30,6 +30,7 @@ pkgbase = wrangler-git
 	depends = kauth
 	depends = knotifications
 	depends = kstatusnotifieritem
+	depends = kdbusaddons
 	depends = krunner
 	depends = polkit
 	optdepends = konsole: show AUR builds inside the window instead of a separate terminal
