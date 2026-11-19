@@ -11,6 +11,7 @@
 #include <QFutureWatcher>
 #include <QLocale>
 #include <QMutex>
+#include <QStandardPaths>
 #include <QtConcurrent>
 
 namespace Wrangler
@@ -97,7 +98,28 @@ UpdateController::Result UpdateController::compute() const
     // ---- pacman: the whole system
     QVariantMap nat{{QStringLiteral("enabled"), enabled.contains(QStringLiteral("Native"))}};
     if (enabled.contains(QStringLiteral("Native"))) {
-        const Alpm::Plan p = Alpm::planUpgrade(nativeContext());
+        // Look at the newest lists, not just the ones on disk: a refresh into a private copy needs no password, and
+        // is what makes this agree with `checkupdates`. Tests pass their own context and keep it as it is.
+        Alpm::Plan p;
+        QString listNote;
+        if (!m_hasNativeOverride) {
+            const QString dir =
+                QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/checkdb");
+            const Alpm::Result fresh = Alpm::refreshPrivateCopy(nativeContext(), dir);
+            if (fresh.ok) {
+                p = Alpm::planUpgradeIn(nativeContext(), dir);
+            } else {
+                p = Alpm::planUpgrade(nativeContext());
+                listNote = tr("Could not download the newest package lists (%1), so this is what the lists already on "
+                              "disk say and may be out of date.")
+                               .arg(fresh.error);
+            }
+        } else {
+            p = Alpm::planUpgrade(nativeContext());
+        }
+        if (!listNote.isEmpty()) {
+            p.warnings.prepend(listNote);
+        }
         nat[QStringLiteral("ok")] = p.ok;
         nat[QStringLiteral("error")] = p.error;
         if (p.ok) {
@@ -285,9 +307,16 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
     if (native && !m_nativeNames.isEmpty()) {
         const QStringList expected = m_nativeNames;
         const bool reboot = m_rebootAdvised;
-        const int id =
-            m_queue->enqueue(tr("Update the system (%n package(s))", nullptr, int(expected.size())), Source::Native,
-                             [ex, expected] { return ex.upgradeSystem(expected); }, {QStringLiteral("pacman -Syu")});
+        const int id = m_queue->enqueue(
+            tr("Update the system (%n package(s))", nullptr, int(expected.size())), Source::Native,
+            [ex, expected] {
+                // The check used its own, newer copy of the lists; the real update starts from the system's, so
+                // bring those up to date first and then upgrade exactly what was shown.
+                return new SequenceJob(
+                    {{QObject::tr("Refresh the package lists"), [ex] { return ex.refreshDatabases(); }},
+                     {QObject::tr("Install the updates"), [ex, expected] { return ex.upgradeSystem(expected); }}});
+            },
+            {QStringLiteral("pacman -Sy"), QStringLiteral("pacman -Su")});
         ++queued;
         m_lastJobId = id;
         if (reboot) {

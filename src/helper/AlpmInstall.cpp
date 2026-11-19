@@ -354,7 +354,7 @@ QStringList confValues(const QString &confFile, const QStringList &args)
 struct Handle {
     alpm_handle_t *h = nullptr;
     QString error;
-    Handle(const Context &ctx, bool servers)
+    Handle(const Context &ctx, bool servers, bool verify = true)
     {
         alpm_errno_t err = ALPM_ERR_OK;
         h = alpm_initialize(ctx.root.toUtf8().constData(), ctx.dbPath.toUtf8().constData(), &err);
@@ -391,7 +391,7 @@ struct Handle {
         for (const RepoSpec &r : ctx.repos) {
             // A read-only plan runs unprivileged and cannot read the keyring, so it does not verify database
             // signatures; the privileged install and refresh do, with the levels pacman.conf asks for.
-            const int level = !servers ? 0 : (r.sigLevel >= 0 ? r.sigLevel : ALPM_SIG_USE_DEFAULT);
+            const int level = (!servers || !verify) ? 0 : (r.sigLevel >= 0 ? r.sigLevel : ALPM_SIG_USE_DEFAULT);
             alpm_db_t *db = alpm_register_syncdb(h, r.name.toUtf8().constData(), level);
             if (db && servers) {
                 for (const QString &s : r.servers) {
@@ -645,6 +645,91 @@ Plan planInstall(const Context &in, const QStringList &targets, SystemUpgrade up
 
 Plan planUpgrade(const Context &ctx)
 {
+    return planInstall(ctx, {}, SystemUpgrade::Yes);
+}
+
+namespace
+{
+// A private copy of the pacman database folder: the installed-packages side is the real one (linked, never written),
+// the sync side is its own, so it can be brought up to date without root.
+bool preparePrivateDb(const Context &ctx, const QString &dir, QString *error)
+{
+    if (!QDir().mkpath(dir + QStringLiteral("/sync"))) {
+        *error = QStringLiteral("Could not create %1").arg(dir);
+        return false;
+    }
+    const QString local = dir + QStringLiteral("/local");
+    const QString target = ctx.dbPath + QStringLiteral("/local");
+    if (QFileInfo(local).symLinkTarget() != target) {
+        QFile::remove(local);
+        if (!QFile::link(target, local)) {
+            *error = QStringLiteral("Could not link the installed-package database");
+            return false;
+        }
+    }
+    // Start from the system's lists so only what changed is downloaded, as checkupdates does.
+    for (const QFileInfo &f : QDir(ctx.dbPath + QStringLiteral("/sync")).entryInfoList({QStringLiteral("*.db")})) {
+        const QString mine = dir + QStringLiteral("/sync/") + f.fileName();
+        if (!QFileInfo::exists(mine) || QFileInfo(mine).lastModified() < f.lastModified()) {
+            QFile::remove(mine);
+            if (QFile::copy(f.absoluteFilePath(), mine)) {
+                // Keep the original date, like cp -a: libalpm decides what to download by comparing it with the
+                // server's, and a copy dated "now" would look newer than anything the server has.
+                QFile copy(mine);
+                if (copy.open(QIODevice::ReadWrite)) {
+                    copy.setFileTime(f.lastModified(), QFileDevice::FileModificationTime);
+                }
+            }
+        }
+    }
+    return true;
+}
+} // namespace
+
+Result refreshPrivateCopy(const Context &in, const QString &dir)
+{
+    Result r;
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        r.error = QStringLiteral("Could not read the pacman configuration");
+        return r;
+    }
+    if (!preparePrivateDb(ctx, dir, &r.error)) {
+        return r;
+    }
+    ctx.dbPath = dir;
+    ScopedCtx scope(ctx, nullptr);
+    // Not verified: this copy only decides what to LIST. Whatever is installed is fetched and verified again by the
+    // privileged update, from the system's own lists.
+    Handle handle(ctx, true, false);
+    if (!handle.h) {
+        r.error = handle.error;
+        return r;
+    }
+    if (alpm_trans_init(handle.h, 0) != 0) {
+        r.error = QStringLiteral("Could not take the lock on the private database copy");
+        return r;
+    }
+    const int rc = alpm_db_update(handle.h, handle.syncDbs(), 0);
+    alpm_trans_release(handle.h);
+    if (rc < 0) {
+        r.error = QStringLiteral("Could not download the newest package lists: %1")
+                      .arg(str(alpm_strerror(alpm_errno(handle.h))));
+        return r;
+    }
+    r.ok = true;
+    return r;
+}
+
+Plan planUpgradeIn(const Context &in, const QString &dir)
+{
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        Plan p;
+        p.error = QStringLiteral("Could not read the pacman configuration");
+        return p;
+    }
+    ctx.dbPath = dir;
     return planInstall(ctx, {}, SystemUpgrade::Yes);
 }
 

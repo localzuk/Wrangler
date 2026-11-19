@@ -135,6 +135,12 @@ Result upgradeSystem(const Context &ctx, const QStringList &expected);
 // changed.
 Result installPackages(const Context &ctx, const QStringList &targets, const QStringList &expected);
 
+// Brings a private copy of the package lists up to date without root, like `checkupdates`: `dir` holds its own sync
+// folder and a link to the real installed-package database. Unverified, so only for deciding what to list.
+Result refreshPrivateCopy(const Context &ctx, const QString &dir);
+// What a full upgrade would do against that private copy.
+Plan planUpgradeIn(const Context &ctx, const QString &dir);
+
 // Downloads fresh sync databases (pacman -Sy). Safe on its own only because installPackages always upgrades too.
 Result refreshDatabases(const Context &ctx);
 

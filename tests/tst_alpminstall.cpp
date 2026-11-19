@@ -32,6 +32,43 @@ class AlpmInstallTest : public QObject
         QVERIFY(QFile::exists(s.ctx.dbPath + QStringLiteral("/sync/testrepo.db")));
     }
 
+    void aPrivateRefreshSeesNewUpdatesWithoutTouchingTheSystemLists()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app"), QStringLiteral("1.0-1")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        QVERIFY(s.install({{QStringLiteral("app"), QStringLiteral("1.0-1")}}));
+        // The repository moves on, but the system's lists have not been refreshed (nobody ran pacman -Sy).
+        QTest::qSleep(1200); // libalpm compares database dates to the second
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app"), QStringLiteral("2.0-1")}}));
+        const QByteArray before = [&] {
+            QFile f(s.ctx.dbPath + QStringLiteral("/sync/testrepo.db"));
+            f.open(QIODevice::ReadOnly);
+            return f.readAll();
+        }();
+        QCOMPARE(planUpgrade(s.ctx).upgrade.size(), 0); // what the old behaviour showed: nothing
+
+        const QString priv = s.dir.path() + QStringLiteral("/private-db");
+        const Result r = refreshPrivateCopy(s.ctx, priv);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        const Plan p = planUpgradeIn(s.ctx, priv);
+        QVERIFY2(p.ok, qPrintable(p.error));
+        QCOMPARE(p.upgrade.size(), 1);
+        QCOMPARE(p.upgrade.first().name, QStringLiteral("app"));
+        QCOMPARE(p.upgrade.first().version, QStringLiteral("2.0-1"));
+        QCOMPARE(p.upgrade.first().oldVersion, QStringLiteral("1.0-1"));
+
+        // The system's own lists and installed packages are exactly as they were.
+        QFile f(s.ctx.dbPath + QStringLiteral("/sync/testrepo.db"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), before);
+        QCOMPARE(s.version(QStringLiteral("app")), QStringLiteral("1.0-1"));
+        QVERIFY(QFileInfo(priv + QStringLiteral("/local")).isSymLink());
+        QVERIFY(!lockHeld(s.ctx));
+        // Done twice, it still works (the copy is reused).
+        QVERIFY(refreshPrivateCopy(s.ctx, priv).ok);
+    }
+
     void planListsTheTargetAndWhatItPullsIn()
     {
         ScratchRoot s;

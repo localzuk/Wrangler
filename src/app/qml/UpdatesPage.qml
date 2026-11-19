@@ -100,7 +100,7 @@ Kirigami.Page {
                             opacity: 0.7
                             font: Kirigami.Theme.smallFont
                             visible: page.s.checkedAt !== undefined
-                            text: i18n("Checked %1 against the package lists you have now. “Refresh package lists” downloads newer ones.", page.s.checkedAt ?? "")
+                            text: i18n("Checked %1 against the newest package lists. Installing updates refreshes the system's own lists first.", page.s.checkedAt ?? "")
                         }
                     }
                     QQC2.BusyIndicator { visible: page.updates.checking; running: visible }
