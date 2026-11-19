@@ -18,7 +18,11 @@ namespace Wrangler
 namespace
 {
 constexpr int MaxWaitSeconds = 180;
-}
+// How long one helper call may run before the caller gives up on its reply. KAuth's default is D-Bus's 25 seconds,
+// far too short for downloading and installing a few hundred packages; the helper itself would carry on regardless,
+// leaving a task that reports failure for work that is still going. Six hours: long enough for any real update.
+constexpr int HelperTimeoutMs = 6 * 60 * 60 * 1000;
+} // namespace
 
 KAuthJob::KAuthJob(const QString &actionId, const QVariantMap &arguments, QObject *parent)
     : Job(parent), m_action(actionId), m_args(arguments)
@@ -93,6 +97,7 @@ void KAuthJob::execute()
     KAuth::Action action(m_action);
     action.setHelperId(QString::fromLatin1(HelperId));
     action.setArguments(m_args);
+    action.setTimeout(HelperTimeoutMs);
     m_exec = action.execute();
     connect(m_exec, &KAuth::ExecuteJob::newData, this, [this](const QVariantMap &data) {
         if (data.contains(QStringLiteral("log"))) {
