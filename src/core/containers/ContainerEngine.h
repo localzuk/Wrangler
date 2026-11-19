@@ -57,6 +57,9 @@ class ContainerEngine
     // The containers that use an image, or that mount a volume (by name).
     QStringList containersUsingImage(const QString &imageId) const;
     QStringList containersUsingVolume(const QString &volume) const;
+    // Every name an image carries ("busybox:1.36", "mine:1"). An image with more than one name cannot be removed by
+    // its id without force, so it is removed by its names. Empty when it has none or the engine does not say.
+    QStringList imageNames(const QString &imageId) const;
     QByteArray run(const QStringList &args, bool *ok = nullptr, QByteArray *errors = nullptr) const;
     // Images only: quick, for the cleanup list.
     QList<ContainerObject> scanImages() const;

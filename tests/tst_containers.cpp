@@ -69,6 +69,7 @@ struct Fake {
     QStringList usersOfImage; // answers to containersUsingImage
     QStringList usersOfVolume;
     QString state = QStringLiteral("exited");
+    QByteArray imageNames = "[]"; // answer to `image inspect --format {{json .RepoTags}}`
 
     ContainerEngine engine()
     {
@@ -91,6 +92,9 @@ struct Fake {
             QStringLiteral("podman"), [this, volumes](const QStringList &args, bool *ok, QByteArray *err) {
                 calls << args;
                 *ok = true;
+                if (args.value(0) == QLatin1String("image") && args.value(1) == QLatin1String("inspect")) {
+                    return imageNames;
+                }
                 if (args.value(0) == QLatin1String("images")) {
                     return QByteArray(kImages);
                 }
@@ -333,6 +337,35 @@ class ContainersTest : public QObject
         for (const QStringList &call : f.calls) {
             QVERIFY(call.value(0) != QLatin1String("rmi")); // a dry run never reaches the engine
         }
+    }
+
+    void anImageWithSeveralNamesIsRemovedByAllOfThem()
+    {
+        Fake f;
+        f.imageNames = R"(["app:1","app:latest"])";
+        ContainerBackend backend(f.engine());
+        ItemListModel inventory;
+        inventory.setBackend(&backend);
+        QSignalSpy loaded(&inventory, &ItemListModel::graphChanged);
+        inventory.reload();
+        if (!(loaded.count() > 0 || loaded.wait(10000)) || inventory.count() == 0) {
+            QSKIP("podman is not installed here");
+        }
+        JobQueue queue;
+        ContainerController c(&inventory, &queue, Executors(Executors::DryRun), f.engine());
+        QString key;
+        for (int r = 0; r < inventory.rowCount(); ++r) {
+            const QString k = inventory.index(r).data(ItemListModel::RefKeyRole).toString();
+            if (inventory.details(k).value(QStringLiteral("containerKind")).toString() == QLatin1String("image")) {
+                key = k;
+                break;
+            }
+        }
+        QVERIFY(!key.isEmpty());
+        const QVariantMap p = c.preview(key);
+        // By its id the engine would refuse ("referenced in multiple repositories"), so it goes by its names.
+        QCOMPARE(p.value(QStringLiteral("command")).toString(), QStringLiteral("podman rmi app:1 app:latest"));
+        QVERIFY(p.value(QStringLiteral("body")).toString().contains(QStringLiteral("2 names")));
     }
 
     void aRunningContainerMustBeStoppedAndAVolumeWarnsAboutItsData()

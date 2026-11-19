@@ -403,6 +403,20 @@ QStringList ContainerEngine::containersUsingImage(const QString &imageId) const
     return QString::fromUtf8(out).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 }
 
+QStringList ContainerEngine::imageNames(const QString &imageId) const
+{
+    const QByteArray out = run({QStringLiteral("image"), QStringLiteral("inspect"), QStringLiteral("--format"),
+                                QStringLiteral("{{json .RepoTags}}"), imageId});
+    QStringList names;
+    for (const QJsonValue &v : QJsonDocument::fromJson(out.trimmed()).array()) {
+        const QString n = v.toString();
+        if (!n.isEmpty() && !n.startsWith(QLatin1String("<none>"))) {
+            names << n;
+        }
+    }
+    return names;
+}
+
 QStringList ContainerEngine::containersUsingVolume(const QString &volume) const
 {
     const QByteArray out =

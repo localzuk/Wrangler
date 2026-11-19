@@ -41,7 +41,7 @@ QVariantMap ContainerController::preview(const QString &refKey) const
     const QVariantMap d = m_inventory->details(refKey);
     const QString name = d.value(QStringLiteral("name")).toString();
     const QString size = QLocale().formattedDataSize(d.value(QStringLiteral("installedSize")).toLongLong());
-    QStringList blockers;
+    QStringList blockers, names; // names: an image carrying several is removed by all of them
     QString title, body;
     switch (type) {
     case ContainerObject::Image: {
@@ -53,6 +53,11 @@ QVariantMap ContainerController::preview(const QString &refKey) const
         }
         body =
             tr("Removes the image, freeing about %1. Anything that needs it later is pulled or built again.").arg(size);
+        names = engine.imageNames(p.id);
+        if (names.size() > 1) {
+            body += QLatin1Char(' ') + tr("It has %n names (%1) and all of them go.", nullptr, int(names.size()))
+                                           .arg(names.join(QStringLiteral(", ")));
+        }
         break;
     }
     case ContainerObject::Container: {
@@ -86,7 +91,7 @@ QVariantMap ContainerController::preview(const QString &refKey) const
     out[QStringLiteral("body")] = body;
     out[QStringLiteral("blockers")] = blockers;
     out[QStringLiteral("blocked")] = !blockers.isEmpty();
-    out[QStringLiteral("command")] = engine.removeCommandLine(type, {p.id});
+    out[QStringLiteral("command")] = engine.removeCommandLine(type, names.size() > 1 ? names : QStringList{p.id});
     out[QStringLiteral("size")] = d.value(QStringLiteral("installedSize"));
     return out;
 }
@@ -105,10 +110,17 @@ int ContainerController::remove(const QString &refKey)
     const ContainerBackend::Parsed p = ContainerBackend::parseItemId(m_inventory->itemRef(refKey).id);
     const ContainerObject::Type type = ContainerBackend::typeOf(p.kind);
     const ContainerEngine engine = engineFor(p.engine);
+    QStringList targets{p.id};
+    if (type == ContainerObject::Image) {
+        const QStringList names = engine.imageNames(p.id);
+        if (names.size() > 1) {
+            targets = names;
+        }
+    }
     const bool dry = m_exec.mode() == Executors::DryRun;
-    return m_queue->enqueue(tr("Remove %1 %2").arg(p.kind, pv.value(QStringLiteral("name")).toString()),
-                            Source::Container,
-                            [engine, type, id = p.id, dry] { return makeContainerRemovalJob(engine, type, {id}, dry); },
-                            {pv.value(QStringLiteral("command")).toString()});
+    return m_queue->enqueue(
+        tr("Remove %1 %2").arg(p.kind, pv.value(QStringLiteral("name")).toString()), Source::Container,
+        [engine, type, targets, dry] { return makeContainerRemovalJob(engine, type, targets, dry); },
+        {pv.value(QStringLiteral("command")).toString()});
 }
 } // namespace Wrangler
