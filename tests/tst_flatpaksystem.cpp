@@ -82,12 +82,38 @@ class FlatpakSystemTest : public QObject
                                    "runtime/org.freedesktop.Platform/x86_64/24.08"));
     }
 
-    void refusesWhatIsNotInstalledOrNotAPlainRef()
+    void itemsNotInstalledYetAreLeftToFlatpakAndTheRestIsUpdated()
+    {
+        // A new driver extension is offered beside the installed one; flatpak cannot update it by name.
+        QTemporaryDir dir;
+        Context ctx;
+        QStringList lines;
+        ctx.log = [&](const QString &l) { lines << l; };
+        const Result r =
+            updateSystemFlatpaks(ctx,
+                                 {QStringLiteral("runtime/org.freedesktop.Platform.GL.nvidia-9/x86_64/1.4"),
+                                  QStringLiteral("app/org.kde.krita/x86_64/stable")},
+                                 fakeFlatpak(dir));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(lines.join(QLatin1Char('\n')).contains(QStringLiteral("nvidia-9/x86_64/1.4 is not installed yet")));
+        QFile args(dir.filePath(QStringLiteral("args")));
+        QVERIFY(args.open(QIODevice::ReadOnly));
+        const QString a = QString::fromUtf8(args.readAll());
+        QVERIFY(a.contains(QStringLiteral("app/org.kde.krita/x86_64/stable")));
+        QVERIFY(!a.contains(QStringLiteral("nvidia"))); // never handed to flatpak
+        // Nothing but such items: nothing to run, and not a failure.
+        QTemporaryDir other;
+        const Result none =
+            updateSystemFlatpaks(ctx, {QStringLiteral("app/org.not.installed/x86_64/stable")}, fakeFlatpak(other));
+        QVERIFY(none.ok);
+        QVERIFY(!QFile::exists(other.filePath(QStringLiteral("args"))));
+    }
+
+    void refusesWhatIsNotAPlainRef()
     {
         QTemporaryDir dir;
         Context ctx;
         const QString fake = fakeFlatpak(dir);
-        QVERIFY(!updateSystemFlatpaks(ctx, {QStringLiteral("app/org.not.installed/x86_64/stable")}, fake).ok);
         QVERIFY(!updateSystemFlatpaks(ctx, {QStringLiteral("--install")}, fake).ok);
         QVERIFY(!updateSystemFlatpaks(ctx, {}, fake).ok);
         // A single bad ref stops all of them, and flatpak is never asked to update anything.

@@ -74,11 +74,25 @@ Result updateSystemFlatpaks(const Context &ctx, const QStringList &refs, const Q
                              cols.at(2).trimmed());
         }
     }
+    // What the update would do includes things that are not installed yet: a newer graphics driver extension, say,
+    // is a new item beside the old one. `flatpak update` refuses those by name ("not installed"), and they were never
+    // this helper's to install. Flatpak brings such related items in itself when it updates what they belong to, so
+    // they are left out here, and only what is installed is handed to flatpak.
+    QStringList toUpdate;
     for (const QString &r : refs) {
         const QStringList p = r.split(QLatin1Char('/'));
-        if (!installed.contains(p.at(1) + QLatin1Char('/') + p.at(2) + QLatin1Char('/') + p.at(3))) {
-            return failure(QStringLiteral("%1 is not installed system-wide, so it is not updated here").arg(r));
+        if (installed.contains(p.at(1) + QLatin1Char('/') + p.at(2) + QLatin1Char('/') + p.at(3))) {
+            toUpdate << r;
+        } else if (ctx.log) {
+            ctx.log(QStringLiteral("%1 is not installed yet, so it is not updated by name. Flatpak adds it by itself "
+                                   "when it updates what it belongs to.")
+                        .arg(r));
         }
+    }
+    if (toUpdate.isEmpty()) {
+        Result nothing;
+        nothing.ok = true;
+        return nothing;
     }
 
     QProcess update;
@@ -86,7 +100,7 @@ Result updateSystemFlatpaks(const Context &ctx, const QStringList &refs, const Q
     update.setProcessChannelMode(QProcess::MergedChannels);
     update.start(program, QStringList{QStringLiteral("update"), QStringLiteral("--system"),
                                       QStringLiteral("--noninteractive"), QStringLiteral("--assumeyes")} +
-                              refs);
+                              toUpdate);
     if (!update.waitForStarted(10000)) {
         return failure(QStringLiteral("Could not start Flatpak"));
     }
@@ -115,7 +129,7 @@ Result updateSystemFlatpaks(const Context &ctx, const QStringList &refs, const Q
     if (!r.ok) {
         r.error = QStringLiteral("The Flatpak update failed (exit code %1)").arg(update.exitCode());
     }
-    r.affected = refs;
+    r.affected = toUpdate;
     return r;
 }
 } // namespace Wrangler::Alpm
