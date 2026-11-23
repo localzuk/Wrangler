@@ -139,9 +139,11 @@ QStringList JobQueue::logOf(int id) const
     return row < 0 ? QStringList() : m_records.at(row).log;
 }
 
-int JobQueue::enqueue(const QString &title, Source source, std::function<Job *()> factory, const QStringList &commands)
+int JobQueue::enqueue(const QString &title, Source source, std::function<Job *()> factory, const QStringList &commands,
+                      int after)
 {
     Record r;
+    r.after = after;
     r.id = m_nextId++;
     r.title = title;
     r.source = source;
@@ -178,11 +180,21 @@ QVariantMap JobQueue::job(int id) const
     return m;
 }
 
+bool JobQueue::waitingFor(const Record &r) const
+{
+    if (r.after <= 0) {
+        return false;
+    }
+    const int row = rowOf(r.after);
+    // A job that is no longer listed (cleared) is over.
+    return row >= 0 && (m_records.at(row).state == Queued || m_records.at(row).state == Running);
+}
+
 void JobQueue::pump()
 {
     for (int i = 0; i < m_records.size(); ++i) {
         Record &r = m_records[i];
-        if (r.state == Queued && !m_busyGroups.contains(group(r.source))) {
+        if (r.state == Queued && !m_busyGroups.contains(group(r.source)) && !waitingFor(r)) {
             start(i);
         }
     }
@@ -300,6 +312,7 @@ void JobQueue::cancel(int id)
         // Whoever waits for this job (a follow-up notice, say) hears that it ended too.
         const QString title = r.title, summary = r.summary;
         Q_EMIT jobFinished(id, false, title, summary);
+        pump(); // whatever was waiting for this one need not wait any more
     } else if (r.state == Running && r.job) {
         r.job->cancel();
     }

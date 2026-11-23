@@ -13,6 +13,7 @@
 #include <QMutex>
 #include <QStandardPaths>
 #include <QtConcurrent>
+#include <utility>
 
 namespace Wrangler
 {
@@ -270,6 +271,9 @@ UpdateController::Result UpdateController::compute() const
 void UpdateController::check()
 {
     if (m_checking) {
+        // A job ended while a check was still running: that check may have read the state from before it, so run
+        // one more as soon as it is done.
+        m_checkAgain = true;
         return;
     }
     m_checking = true;
@@ -288,6 +292,9 @@ void UpdateController::check()
         Q_EMIT checkingChanged();
         Q_EMIT summaryChanged();
         Q_EMIT checked(m_count);
+        if (std::exchange(m_checkAgain, false)) {
+            check();
+        }
     });
     w->setFuture(m_work.track(QtConcurrent::run([this] { return compute(); })));
 }
@@ -320,6 +327,22 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
             otherFlatpaks << r;
         }
     }
+    // Snap goes first. Its refresh and the pacman/Flatpak update each ask for a password, and two password windows at
+    // once leave one of them unanswered; so the privileged update waits until the snaps are done.
+    int snapJob = 0;
+    QStringList names;
+    for (const QString &k : snapNames) {
+        const QString n = k.startsWith(QLatin1String("snap:")) ? k.mid(5) : k;
+        if (m_snaps.contains(n)) {
+            names << n;
+        }
+    }
+    if (!names.isEmpty()) {
+        snapJob = m_queue->enqueue(
+            tr("Refresh %n snap(s)", nullptr, int(names.size())), Source::Snap,
+            [ex, names] { return ex.refreshSnaps(names); }, SnapOps::refreshCommandLines(names));
+        ++queued;
+    }
     const QStringList expected = (native && !m_nativeNames.isEmpty()) ? m_nativeNames : QStringList();
     if (!expected.isEmpty() || !systemFlatpaks.isEmpty()) {
         const bool reboot = !expected.isEmpty() && m_rebootAdvised;
@@ -342,7 +365,7 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
         // shown.
         const int id = m_queue->enqueue(
             title, expected.isEmpty() ? Source::Flatpak : Source::Native,
-            [ex, expected, systemFlatpaks] { return ex.updateSystem(expected, systemFlatpaks); }, commands);
+            [ex, expected, systemFlatpaks] { return ex.updateSystem(expected, systemFlatpaks); }, commands, snapJob);
         ++queued;
         m_lastJobId = id;
         if (reboot) {
@@ -359,25 +382,15 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
                             });
         }
     }
-    if (!otherFlatpaks.isEmpty()) {
+    if (!otherFlatpaks.isEmpty()) { // as the user: no password, so no need to wait for the snaps
         const QList<FlatpakRefId> refs = otherFlatpaks;
         m_lastJobId = m_queue->enqueue(
             tr("Update %n Flatpak item(s)", nullptr, int(refs.size())), Source::Flatpak,
             [ex, refs] { return ex.updateFlatpaks(refs); }, FlatpakOps::updateCommandLines(refs));
         ++queued;
     }
-    QStringList names;
-    for (const QString &k : snapNames) {
-        const QString n = k.startsWith(QLatin1String("snap:")) ? k.mid(5) : k;
-        if (m_snaps.contains(n)) {
-            names << n;
-        }
-    }
-    if (!names.isEmpty()) {
-        m_lastJobId = m_queue->enqueue(
-            tr("Refresh %n snap(s)", nullptr, int(names.size())), Source::Snap,
-            [ex, names] { return ex.refreshSnaps(names); }, SnapOps::refreshCommandLines(names));
-        ++queued;
+    if (snapJob != 0) {
+        m_lastJobId = snapJob;
     }
     return queued;
 }

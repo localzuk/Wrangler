@@ -71,6 +71,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.1" date="2026-11-23"/>
     <release version="0.9.0" date="2026-11-19"/>
     <release version="0.8.0" date="2026-11-19"/>
     <release version="0.7.0" date="2026-11-19"/>

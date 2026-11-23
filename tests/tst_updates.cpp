@@ -294,6 +294,29 @@ class UpdatesTest : public QObject
         QVERIFY(!only.contains(QStringLiteral("pacman")));
     }
 
+    void snapsGoFirstAndThePasswordTaskWaitsForThem()
+    {
+        Env e;
+        e.init(Executors::DryRun, {{QStringLiteral("alpha"), QStringLiteral("1.0-1")}},
+               {{QStringLiteral("alpha"), QStringLiteral("1.1-1")}});
+        e.scriptSnap();
+        e.checkNow();
+        const FlatpakRefId user{QStringLiteral("app"), QStringLiteral("org.gnome.Foo"), QStringLiteral("x86_64"),
+                                QStringLiteral("stable"), QStringLiteral("user")};
+        e.updates->setOfferedFlatpaks({{QStringLiteral("flatpak:user"), user}});
+        QCOMPARE(e.updates->updateAll(true, {QStringLiteral("flatpak:user")}, {QStringLiteral("snap:firefox")}), 3);
+        // The snap refresh is queued first; the pacman task (which asks for a password) is queued behind it.
+        QCOMPARE(e.queue.job(1).value(QStringLiteral("sourceName")).toString(), QStringLiteral("Snap"));
+        QVERIFY(e.queue.job(2).value(QStringLiteral("title")).toString().contains(QStringLiteral("Update the system")));
+        // Started and finished in that order.
+        waitIdle(e.queue);
+        QVERIFY(e.queue.job(1).value(QStringLiteral("startedMs")).toDouble() <=
+                e.queue.job(2).value(QStringLiteral("startedMs")).toDouble());
+        QVERIFY(e.queue.job(1).value(QStringLiteral("finished")).toString().size() > 0);
+        QCOMPARE(e.queue.stateOf(2), JobQueue::Succeeded);
+        QCOMPARE(e.queue.stateOf(3), JobQueue::Succeeded); // the user's own Flatpaks needed no one's turn
+    }
+
     void heldBackPackagesAndRestartAdviceAreSurfaced()
     {
         Env e;
@@ -328,8 +351,9 @@ class UpdatesTest : public QObject
         QCOMPARE(e.root.version(QStringLiteral("alpha")), QStringLiteral("1.0-1"));
         QVERIFY(std::none_of(e.snapd->requests.cbegin(), e.snapd->requests.cend(),
                              [](const auto &r) { return r.method == QLatin1String("POST"); }));
-        QVERIFY(e.queue.logOf(1).join(QLatin1Char('\n')).contains(QStringLiteral("pacman -Syu")) ||
-                e.queue.logOf(2).join(QLatin1Char('\n')).contains(QStringLiteral("snap refresh firefox")));
+        // Snap first, then the system update.
+        QVERIFY(e.queue.logOf(1).join(QLatin1Char('\n')).contains(QStringLiteral("snap refresh firefox")));
+        QVERIFY(e.queue.logOf(2).join(QLatin1Char('\n')).contains(QStringLiteral("pacman -Su")));
     }
 
     void newsIsMarkedRecentRelativeToTheLastUpgrade()

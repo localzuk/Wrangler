@@ -131,6 +131,46 @@ class JobsTest : public QObject
         QCOMPARE(finished.at(2).at(3).toString(), QStringLiteral("boom"));
     }
 
+    void aJobCanWaitForAnotherManagersJobToEnd()
+    {
+        // Two password prompts at the same time leave one unanswered, so one job waits for the other even though they
+        // are different package managers.
+        JobQueue q;
+        bool snap = false, pacman = false;
+        ManualJob *js = nullptr, *jp = nullptr;
+        const int first = q.enqueue(QStringLiteral("snap"), Source::Snap, [&] { return js = new ManualJob(&snap); });
+        q.enqueue(QStringLiteral("pacman"), Source::Native, [&] { return jp = new ManualJob(&pacman); }, {}, first);
+        QVERIFY(snap);
+        QVERIFY(!pacman); // waits, though pacman itself is idle
+        QCOMPARE(q.stateOf(2), JobQueue::Queued);
+        js->done(false, QStringLiteral("snap failed")); // a failure does not hold the rest back
+        QTRY_VERIFY(pacman);
+        jp->done(true);
+        QTRY_COMPARE(q.activeCount(), 0);
+    }
+
+    void aJobWaitingForACancelledOneStartsAnyway()
+    {
+        JobQueue q;
+        bool blocker = false, waiter = false, behind = false;
+        ManualJob *jb = nullptr, *jw = nullptr;
+        // "behind" queues for the pacman lock while "blocker" holds it; it is the one cancelled.
+        q.enqueue(QStringLiteral("blocker"), Source::Native, [&] { return jb = new ManualJob(&blocker); });
+        const int queuedBehind = q.enqueue(QStringLiteral("behind"), Source::Native, [&] {
+            behind = true;
+            return new ManualJob(&behind);
+        });
+        q.enqueue(
+            QStringLiteral("waiter"), Source::Flatpak, [&] { return jw = new ManualJob(&waiter); }, {}, queuedBehind);
+        QVERIFY(blocker);
+        QVERIFY(!waiter);
+        q.cancel(queuedBehind); // it never ran; the waiter must not wait for it for ever
+        QTRY_VERIFY(waiter);
+        jw->done(true);
+        jb->done(true);
+        QTRY_COMPARE(q.activeCount(), 0);
+    }
+
     void recordsAreKeptInAPersistentLog()
     {
         QTemporaryDir dir;

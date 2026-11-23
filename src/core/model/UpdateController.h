@@ -74,6 +74,7 @@ class UpdateController : public QObject
 
   private:
     int m_lastJobId = 0;
+    bool m_checkAgain = false; // a job ended during a check
     struct Result {
         QVariantMap summary;
         QStringList nativeNames;

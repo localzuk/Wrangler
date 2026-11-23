@@ -4,7 +4,7 @@
 # Builds and installs the source tree this file sits in. Nothing is downloaded.
 #   cd packaging/local && makepkg -si
 pkgname=wrangler-local
-pkgver=0.9.0
+pkgver=0.9.1
 pkgrel=1
 pkgdesc='See, understand and control all software on a KDE Plasma machine (built from a local checkout)'
 arch=(x86_64)

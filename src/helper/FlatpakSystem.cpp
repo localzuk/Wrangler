@@ -59,7 +59,9 @@ Result updateSystemFlatpaks(const Context &ctx, const QStringList &refs, const Q
     // helper's promise its own rather than flatpak's.
     QProcess list;
     list.setProcessEnvironment(cleanEnvironment());
-    list.start(program, {QStringLiteral("list"), QStringLiteral("--system"),
+    // --all: without it `flatpak list` leaves out runtimes, and with them the language packs (.Locale) and platforms
+    // that make up most of an update.
+    list.start(program, {QStringLiteral("list"), QStringLiteral("--system"), QStringLiteral("--all"),
                          QStringLiteral("--columns=application,arch,branch")});
     if (!list.waitForFinished(60000) || list.exitCode() != 0) {
         return failure(QStringLiteral("Could not list the system-wide Flatpak items"));

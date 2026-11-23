@@ -60,7 +60,10 @@ class JobQueue : public QAbstractListModel
     }
 
     // The factory runs when the job's turn comes. `commands` is the equivalent command line, kept in the log.
-    int enqueue(const QString &title, Source source, std::function<Job *()> factory, const QStringList &commands = {});
+    // `after`: a job that has to be over (done, failed or cancelled) before this one starts, even though they are
+    // different package managers. Two jobs that each ask for a password must not ask at the same moment.
+    int enqueue(const QString &title, Source source, std::function<Job *()> factory, const QStringList &commands = {},
+                int after = 0);
 
     Q_INVOKABLE void cancel(int id);
     Q_INVOKABLE void clearFinished();
@@ -94,7 +97,9 @@ class JobQueue : public QAbstractListModel
         QStringList commands;
         std::function<Job *()> factory;
         Job *job = nullptr;
+        int after = 0; // wait for this job to end first
     };
+    bool waitingFor(const Record &r) const;
     static QString group(Source s)
     {
         return s == Source::Aur ? QStringLiteral("pacman")

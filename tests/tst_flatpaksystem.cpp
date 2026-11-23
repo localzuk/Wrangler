@@ -18,8 +18,10 @@ QString fakeFlatpak(const QTemporaryDir &dir, int updateExit = 0)
     QFile f(path);
     f.open(QIODevice::WriteOnly);
     f.write(QStringLiteral("#!/bin/sh\n"
-                           "if [ \"$1\" = list ]; then printf 'org.kde.krita\\tx86_64\\tstable\\n"
-                           "org.freedesktop.Platform\\tx86_64\\t24.08\\n'; exit 0; fi\n"
+                           // Like the real one: runtimes (platforms, language packs) only come with --all.
+                           "if [ \"$1\" = list ]; then printf 'org.kde.krita\\tx86_64\\tstable\\n';\n"
+                           "case \"$*\" in *--all*) printf 'org.freedesktop.Platform\\tx86_64\\t24.08\\n"
+                           "org.kde.krita.Locale\\tx86_64\\tstable\\n';; esac; exit 0; fi\n"
                            "echo \"$@\" > '%1/args'\n"
                            "echo 'Updating thing'\n"
                            "exit %2\n")
@@ -47,6 +49,18 @@ class FlatpakSystemTest : public QObject
         QVERIFY(!validFlatpakRef(QStringLiteral("other/org.kde.krita/x86_64/stable")));
         QVERIFY(!validFlatpakRef(QStringLiteral("org.kde.krita")));
         QVERIFY(!validFlatpakRef(QString()));
+    }
+
+    void runtimesAndLanguagePacksAreUpdatedToo()
+    {
+        // They are listed only with --all; without it every runtime was refused as "not installed".
+        QTemporaryDir dir;
+        Context ctx;
+        const Result r = updateSystemFlatpaks(ctx,
+                                              {QStringLiteral("runtime/org.kde.krita.Locale/x86_64/stable"),
+                                               QStringLiteral("runtime/org.freedesktop.Platform/x86_64/24.08")},
+                                              fakeFlatpak(dir));
+        QVERIFY2(r.ok, qPrintable(r.error));
     }
 
     void updatesInstalledItemsWithTheSystemFlag()

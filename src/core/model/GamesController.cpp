@@ -78,7 +78,7 @@ bool GamesController::haveFlatpak(const QString &launcher) const
     }
     const QString id = QString::fromLatin1(l->flatpakId);
     return !id.isEmpty() && QFileInfo::exists(m_paths.home + QStringLiteral("/.var/app/") + id) ||
-           QFileInfo::exists(QStringLiteral("/var/lib/flatpak/app/") + id);
+           QFileInfo::exists(m_systemFlatpakDir + QLatin1Char('/') + id);
 }
 
 QVariantList GamesController::launchers() const

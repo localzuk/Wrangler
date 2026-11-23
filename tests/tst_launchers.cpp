@@ -295,6 +295,7 @@ class LaunchersTest : public QObject
         QVERIFY(QFile::setPermissions(p(QStringLiteral("Applications/curseforge-latest-linux.AppImage")),
                                       QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
         GamesController c(GamePaths{home.path()});
+        c.setSystemFlatpakDir(p(QStringLiteral("no-system-flatpaks"))); // not this machine's real ones
         QStringList started;
         c.setLauncherCheck([](const QString &prog) { return prog == QLatin1String("prismlauncher"); });
         c.setStarter([&](const QString &prog, const QStringList &args) {

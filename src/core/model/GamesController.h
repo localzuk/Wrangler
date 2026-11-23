@@ -24,6 +24,8 @@ class GamesController : public QObject
 
     explicit GamesController(const GamePaths &paths = GamePaths::system(), QObject *parent = nullptr);
     void setStarter(Starter s) { m_start = std::move(s); }
+    // Where system-wide Flatpaks live (tests point this at a scratch folder).
+    void setSystemFlatpakDir(const QString &dir) { m_systemFlatpakDir = dir; }
     // Replaces the check for installed launchers (tests).
     void setLauncherCheck(std::function<bool(const QString &program)> have) { m_have = std::move(have); }
 
@@ -50,6 +52,7 @@ class GamesController : public QObject
     bool haveSnap(const QString &launcher) const;
 
     GamePaths m_paths;
+    QString m_systemFlatpakDir = QStringLiteral("/var/lib/flatpak/app");
     Starter m_start;
     std::function<bool(const QString &)> m_have;
 };
