@@ -33,7 +33,7 @@ Kirigami.ApplicationWindow {
     property var mapHiddenSources: []
     property var mapHiddenCategories: []
 
-    function show(page: string, component: Component): void {
+    function showPage(page: string, component: Component): void {
         if (currentPage === page && pageStack.depth > 0) {
             // Choosing the page you are on takes you back to its top level (out of a zoomed map, an opened app...).
             while (pageStack.depth > 1) {
@@ -67,7 +67,7 @@ Kirigami.ApplicationWindow {
     }
 
     function showActivity(): void {
-        show("activity", activityPage);
+        showPage("activity", activityPage);
     }
 
     function pushMap(names): void {
@@ -77,7 +77,7 @@ Kirigami.ApplicationWindow {
 
     // Open the chooser for the best match of `name`: how "review and update" for an AUR package gets to its recipe.
     function openChooser(name: string): void {
-        show("browse", browsePage);
+        showPage("browse", browsePage);
         installer.search(name);
         const once = () => { installer.resultsChanged.disconnect(once); Qt.callLater(() => pageStack.currentItem.chooseFirst()); };
         installer.resultsChanged.connect(once);
@@ -85,7 +85,7 @@ Kirigami.ApplicationWindow {
 
     // Called by the tray icon.
     function showUpdates(): void {
-        show("updates", updatesPage);
+        showPage("updates", updatesPage);
         root.show();
         root.raise();
         root.requestActivate();
@@ -94,18 +94,18 @@ Kirigami.ApplicationWindow {
     // --page support, used for screenshots and quick navigation while developing.
     function applyStartup(): void {
         const [kind, name] = startup.split(":");
-        if (kind === "overview") show("overview", overviewPage);
+        if (kind === "overview") showPage("overview", overviewPage);
         else if (kind === "map") {
-            show("map", mapPage);
+            showPage("map", mapPage);
             // map:Native/Utilities opens already zoomed in, as clicking through would
             if (name) { const parts = name.split("/"); for (let i = 1; i <= parts.length; ++i) pushMap(parts.slice(0, i)); }
         }
-        else if (kind === "appimages") show("appimages", appImagesPage);
-        else if (kind === "cleanup") show("cleanup", cleanupPage);
-        else if (kind === "updates") show("updates", updatesPage);
-        else if (kind === "history") show("activity", activityPage);
+        else if (kind === "appimages") showPage("appimages", appImagesPage);
+        else if (kind === "cleanup") showPage("cleanup", cleanupPage);
+        else if (kind === "updates") showPage("updates", updatesPage);
+        else if (kind === "history") showPage("activity", activityPage);
         else if (kind === "browse" || kind === "choose") {
-            show("browse", browsePage);
+            showPage("browse", browsePage);
             if (name) {
                 installer.search(name);
                 if (kind === "choose") {
@@ -115,17 +115,17 @@ Kirigami.ApplicationWindow {
             }
         }
         else if (kind === "category") {
-            show("browse", browsePage);
+            showPage("browse", browsePage);
             const c = installer.categories().find(x => x.key === name);
             if (c) pageStack.currentItem.openCategory(c.key, c.name);
         }
-        else if (kind === "settings") show("settings", settingsPage);
-        else if (kind === "sources") show("sources", sourcesPage);
+        else if (kind === "settings") showPage("settings", settingsPage);
+        else if (kind === "sources") showPage("sources", sourcesPage);
         else if (kind === "job") showJob(parseInt(name));
-        else if (kind === "games") { filtered.sourceMask = 1 << 5; filtered.sortMode = 1; show("installed", installedPage); }
-        else if (kind === "map-nogames") { mapHiddenSources = ["5"]; show("map", mapPage); }
-        else if (kind === "runtimes") { filtered.runtimesOnly = true; filtered.sortMode = 1; show("installed", installedPage); }
-        else if (kind === "activity") show("activity", activityPage);
+        else if (kind === "games") { filtered.sourceMask = 1 << 5; filtered.sortMode = 1; showPage("installed", installedPage); }
+        else if (kind === "map-nogames") { mapHiddenSources = ["5"]; showPage("map", mapPage); }
+        else if (kind === "runtimes") { filtered.runtimesOnly = true; filtered.sortMode = 1; showPage("installed", installedPage); }
+        else if (kind === "activity") showPage("activity", activityPage);
         else if (kind === "detail" || kind === "deps" || kind === "why" || kind === "remove") {
             const key = inventory.findKeyByName(name ?? "");
             if (key !== "") openDetail(key, kind === "deps" ? 1 : kind === "why" ? 2 : 0, kind === "remove");
@@ -156,7 +156,7 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: i18n("Import and add to menu")
                 icon.name: "list-add"
-                onTriggered: { root.appImages.importAndAddToMenu(root.openAppImage); importPrompt.close(); root.show("appimages", appImagesPage); }
+                onTriggered: { root.appImages.importAndAddToMenu(root.openAppImage); importPrompt.close(); root.showPage("appimages", appImagesPage); }
             },
             Kirigami.Action {
                 text: i18n("Cancel")
@@ -189,13 +189,13 @@ Kirigami.ApplicationWindow {
                 root.filtered.duplicatesOnly = true;
                 root.filtered.orphansOnly = false;
                 root.filtered.category = "";
-                root.show("installed", installedPage);
+                root.showPage("installed", installedPage);
             }
             onShowOrphans: {
                 root.filtered.duplicatesOnly = false;
                 root.filtered.orphansOnly = true;
                 root.filtered.category = "";
-                root.show("installed", installedPage);
+                root.showPage("installed", installedPage);
             }
         }
     }
@@ -240,7 +240,7 @@ Kirigami.ApplicationWindow {
             installer: root.installer
             inventory: root.inventory
             removal: root.removal
-            onOpenSettings: root.show("settings", settingsPage)
+            onOpenSettings: root.showPage("settings", settingsPage)
         }
     }
     Component {
@@ -263,7 +263,7 @@ Kirigami.ApplicationWindow {
         UpdatesPage {
             updates: root.updates
             jobs: root.jobs
-            onOpenAppImages: root.show("appimages", appImagesPage)
+            onOpenAppImages: root.showPage("appimages", appImagesPage)
             onReviewAur: name => root.openChooser(name)
         }
     }
@@ -278,8 +278,8 @@ Kirigami.ApplicationWindow {
         id: jobPage
         JobPage {
             jobs: root.jobs
-            onDone: root.show("installed", installedPage)
-            onOpenActivity: root.show("activity", activityPage)
+            onDone: root.showPage("installed", installedPage)
+            onOpenActivity: root.showPage("activity", activityPage)
         }
     }
     Component {
@@ -325,61 +325,61 @@ Kirigami.ApplicationWindow {
                 text: i18n("Overview")
                 icon.name: "view-statistics"
                 checked: root.currentPage === "overview"
-                onTriggered: root.show("overview", overviewPage)
+                onTriggered: root.showPage("overview", overviewPage)
             },
             Kirigami.Action {
                 text: i18n("Browse")
                 icon.name: "edit-find"
                 checked: root.currentPage === "browse"
-                onTriggered: root.show("browse", browsePage)
+                onTriggered: root.showPage("browse", browsePage)
             },
             Kirigami.Action {
                 text: root.updates.updateCount > 0 ? i18n("Updates (%1)", root.updates.updateCount) : i18n("Updates")
                 icon.name: "system-software-update"
                 checked: root.currentPage === "updates"
-                onTriggered: root.show("updates", updatesPage)
+                onTriggered: root.showPage("updates", updatesPage)
             },
             Kirigami.Action {
                 text: i18n("Installed")
                 icon.name: "package-installed-updated"
                 checked: root.currentPage === "installed"
-                onTriggered: root.show("installed", installedPage)
+                onTriggered: root.showPage("installed", installedPage)
             },
             Kirigami.Action {
                 text: i18n("Map")
                 icon.name: "map-globe"
                 checked: root.currentPage === "map"
-                onTriggered: root.show("map", mapPage)
+                onTriggered: root.showPage("map", mapPage)
             },
             Kirigami.Action {
                 text: i18n("AppImages")
                 icon.name: "application-x-executable"
                 checked: root.currentPage === "appimages"
-                onTriggered: root.show("appimages", appImagesPage)
+                onTriggered: root.showPage("appimages", appImagesPage)
             },
             Kirigami.Action {
                 text: i18n("Cleanup")
                 icon.name: "edit-clear-all"
                 checked: root.currentPage === "cleanup"
-                onTriggered: root.show("cleanup", cleanupPage)
+                onTriggered: root.showPage("cleanup", cleanupPage)
             },
             Kirigami.Action {
                 text: i18n("Get more sources")
                 icon.name: "list-add"
                 checked: root.currentPage === "sources"
-                onTriggered: root.show("sources", sourcesPage)
+                onTriggered: root.showPage("sources", sourcesPage)
             },
             Kirigami.Action {
                 text: i18n("Settings")
                 icon.name: "configure"
                 checked: root.currentPage === "settings"
-                onTriggered: root.show("settings", settingsPage)
+                onTriggered: root.showPage("settings", settingsPage)
             },
             Kirigami.Action {
                 text: root.jobs.activeCount > 0 ? i18n("Activity (%1)", root.jobs.activeCount) : i18n("Activity")
                 icon.name: "view-history"
                 checked: root.currentPage === "activity"
-                onTriggered: root.show("activity", activityPage)
+                onTriggered: root.showPage("activity", activityPage)
             }
         ]
     }
