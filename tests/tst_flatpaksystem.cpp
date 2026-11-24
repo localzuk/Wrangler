@@ -22,6 +22,9 @@ QString fakeFlatpak(const QTemporaryDir &dir, int updateExit = 0)
                            "if [ \"$1\" = list ]; then printf 'org.kde.krita\\tx86_64\\tstable\\n';\n"
                            "case \"$*\" in *--all*) printf 'org.freedesktop.Platform\\tx86_64\\t24.08\\n"
                            "org.kde.krita.Locale\\tx86_64\\tstable\\n';; esac; exit 0; fi\n"
+                           "if [ \"$1\" = remote-ls ]; then printf "
+                           "'runtime/org.freedesktop.Platform.GL.nvidia-9/x86_64/1.4\\tflathub\\n'; exit 0; fi\n"
+                           "if [ \"$1\" = install ]; then echo \"$@\" > '%1/install-args'; exit 0; fi\n"
                            "echo \"$@\" > '%1/args'\n"
                            "echo 'Updating thing'\n"
                            "exit %2\n")
@@ -82,31 +85,42 @@ class FlatpakSystemTest : public QObject
                                    "runtime/org.freedesktop.Platform/x86_64/24.08"));
     }
 
-    void itemsNotInstalledYetAreLeftToFlatpakAndTheRestIsUpdated()
+    void itemsNotInstalledYetAreInstalledFromTheirRemote()
     {
         // A new driver extension is offered beside the installed one; flatpak cannot update it by name.
         QTemporaryDir dir;
         Context ctx;
-        QStringList lines;
-        ctx.log = [&](const QString &l) { lines << l; };
         const Result r =
             updateSystemFlatpaks(ctx,
                                  {QStringLiteral("runtime/org.freedesktop.Platform.GL.nvidia-9/x86_64/1.4"),
                                   QStringLiteral("app/org.kde.krita/x86_64/stable")},
                                  fakeFlatpak(dir));
         QVERIFY2(r.ok, qPrintable(r.error));
-        QVERIFY(lines.join(QLatin1Char('\n')).contains(QStringLiteral("nvidia-9/x86_64/1.4 is not installed yet")));
         QFile args(dir.filePath(QStringLiteral("args")));
         QVERIFY(args.open(QIODevice::ReadOnly));
         const QString a = QString::fromUtf8(args.readAll());
         QVERIFY(a.contains(QStringLiteral("app/org.kde.krita/x86_64/stable")));
-        QVERIFY(!a.contains(QStringLiteral("nvidia"))); // never handed to flatpak
-        // Nothing but such items: nothing to run, and not a failure.
-        QTemporaryDir other;
+        QVERIFY(!a.contains(QStringLiteral("nvidia"))); // `update` is never asked for it by name
+        QFile inst(dir.filePath(QStringLiteral("install-args")));
+        QVERIFY(inst.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(inst.readAll()).trimmed(),
+                 QStringLiteral("install --system --noninteractive --assumeyes flathub "
+                                "runtime/org.freedesktop.Platform.GL.nvidia-9/x86_64/1.4"));
+        QVERIFY(r.affected.contains(QStringLiteral("runtime/org.freedesktop.Platform.GL.nvidia-9/x86_64/1.4")));
+    }
+
+    void whatNoRemoteOffersIsLeftAlone()
+    {
+        QTemporaryDir dir;
+        Context ctx;
+        QStringList lines;
+        ctx.log = [&](const QString &l) { lines << l; };
         const Result none =
-            updateSystemFlatpaks(ctx, {QStringLiteral("app/org.not.installed/x86_64/stable")}, fakeFlatpak(other));
+            updateSystemFlatpaks(ctx, {QStringLiteral("app/org.not.installed/x86_64/stable")}, fakeFlatpak(dir));
         QVERIFY(none.ok);
-        QVERIFY(!QFile::exists(other.filePath(QStringLiteral("args"))));
+        QVERIFY(lines.join(QLatin1Char('\n')).contains(QStringLiteral("no remote offers it")));
+        QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("args"))));
+        QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("install-args"))));
     }
 
     void refusesWhatIsNotAPlainRef()

@@ -4,6 +4,7 @@
 #include "helper/FlatpakSystem.h"
 
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -74,62 +75,111 @@ Result updateSystemFlatpaks(const Context &ctx, const QStringList &refs, const Q
                              cols.at(2).trimmed());
         }
     }
-    // What the update would do includes things that are not installed yet: a newer graphics driver extension, say,
-    // is a new item beside the old one. `flatpak update` refuses those by name ("not installed"), and they were never
-    // this helper's to install. Flatpak brings such related items in itself when it updates what they belong to, so
-    // they are left out here, and only what is installed is handed to flatpak.
-    QStringList toUpdate;
+    // What the update would do includes things that are not installed yet: a newer graphics driver extension or a
+    // new theme style is a new item beside the old one. `flatpak update` refuses those by name ("not installed"), but
+    // it is exactly what a plain `flatpak update` would install, so they are installed here, from the remote that
+    // offers them.
+    QStringList toUpdate, toInstall;
     for (const QString &r : refs) {
         const QStringList p = r.split(QLatin1Char('/'));
-        if (installed.contains(p.at(1) + QLatin1Char('/') + p.at(2) + QLatin1Char('/') + p.at(3))) {
-            toUpdate << r;
-        } else if (ctx.log) {
-            ctx.log(QStringLiteral("%1 is not installed yet, so it is not updated by name. Flatpak adds it by itself "
-                                   "when it updates what it belongs to.")
-                        .arg(r));
+        (installed.contains(p.at(1) + QLatin1Char('/') + p.at(2) + QLatin1Char('/') + p.at(3)) ? toUpdate : toInstall)
+            << r;
+    }
+
+    QHash<QString, QString> origin; // ref -> remote
+    if (!toInstall.isEmpty()) {
+        QProcess remote;
+        remote.setProcessEnvironment(cleanEnvironment());
+        remote.start(program, {QStringLiteral("remote-ls"), QStringLiteral("--system"), QStringLiteral("--all"),
+                               QStringLiteral("--columns=ref,origin")});
+        if (remote.waitForFinished(120000) && remote.exitCode() == 0) {
+            for (const QString &line : QString::fromUtf8(remote.readAllStandardOutput()).split(QLatin1Char('\n'))) {
+                const QStringList cols = line.split(QLatin1Char('\t'));
+                if (cols.size() >= 2) {
+                    origin.insert(cols.at(0).trimmed(), cols.at(1).trimmed());
+                }
+            }
         }
     }
-    if (toUpdate.isEmpty()) {
+    static const QRegularExpression remoteName(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]*$"));
+    QHash<QString, QStringList> installFrom; // remote -> refs
+    for (const QString &r : toInstall) {
+        const QString o = origin.value(r);
+        if (o.isEmpty() || !remoteName.match(o).hasMatch()) {
+            if (ctx.log) {
+                ctx.log(QStringLiteral("%1 is not installed and no remote offers it, so it was left alone.").arg(r));
+            }
+        } else {
+            installFrom[o] << r;
+        }
+    }
+    if (toUpdate.isEmpty() && installFrom.isEmpty()) {
         Result nothing;
         nothing.ok = true;
         return nothing;
     }
 
-    QProcess update;
-    update.setProcessEnvironment(cleanEnvironment());
-    update.setProcessChannelMode(QProcess::MergedChannels);
-    update.start(program, QStringList{QStringLiteral("update"), QStringLiteral("--system"),
-                                      QStringLiteral("--noninteractive"), QStringLiteral("--assumeyes")} +
-                              toUpdate);
-    if (!update.waitForStarted(10000)) {
-        return failure(QStringLiteral("Could not start Flatpak"));
-    }
-    QByteArray pending;
-    auto drain = [&](bool all) {
-        pending += update.readAll();
-        qsizetype nl;
-        while ((nl = pending.indexOf('\n')) >= 0) {
-            const QString line = QString::fromUtf8(pending.left(nl)).trimmed();
-            pending.remove(0, nl + 1);
-            if (!line.isEmpty() && ctx.log) {
-                ctx.log(line);
+    // Runs flatpak with the arguments, streaming its output to the log; true on exit code 0.
+    auto run = [&](const QStringList &args, QString *why) {
+        QProcess proc;
+        proc.setProcessEnvironment(cleanEnvironment());
+        proc.setProcessChannelMode(QProcess::MergedChannels);
+        proc.start(program, args);
+        if (!proc.waitForStarted(10000)) {
+            *why = QStringLiteral("Could not start Flatpak");
+            return false;
+        }
+        QByteArray pending;
+        auto drain = [&](bool all) {
+            pending += proc.readAll();
+            qsizetype nl;
+            while ((nl = pending.indexOf('\n')) >= 0) {
+                const QString line = QString::fromUtf8(pending.left(nl)).trimmed();
+                pending.remove(0, nl + 1);
+                if (!line.isEmpty() && ctx.log) {
+                    ctx.log(line);
+                }
             }
+            if (all && !pending.trimmed().isEmpty() && ctx.log) {
+                ctx.log(QString::fromUtf8(pending).trimmed());
+                pending.clear();
+            }
+        };
+        while (!proc.waitForFinished(1000)) {
+            drain(false);
         }
-        if (all && !pending.trimmed().isEmpty() && ctx.log) {
-            ctx.log(QString::fromUtf8(pending).trimmed());
-            pending.clear();
+        drain(true);
+        if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+            *why = QStringLiteral("Flatpak failed (exit code %1)").arg(proc.exitCode());
+            return false;
         }
+        return true;
     };
-    while (!update.waitForFinished(1000)) {
-        drain(false);
-    }
-    drain(true);
+
     Result r;
-    r.ok = update.exitStatus() == QProcess::NormalExit && update.exitCode() == 0;
-    if (!r.ok) {
-        r.error = QStringLiteral("The Flatpak update failed (exit code %1)").arg(update.exitCode());
+    QString why;
+    bool ok = true;
+    if (!toUpdate.isEmpty()) {
+        ok = run(QStringList{QStringLiteral("update"), QStringLiteral("--system"), QStringLiteral("--noninteractive"),
+                             QStringLiteral("--assumeyes")} +
+                     toUpdate,
+                 &why);
     }
-    r.affected = toUpdate;
+    QStringList installed2;
+    for (auto it = installFrom.cbegin(); ok && it != installFrom.cend(); ++it) {
+        ok = run(QStringList{QStringLiteral("install"), QStringLiteral("--system"), QStringLiteral("--noninteractive"),
+                             QStringLiteral("--assumeyes"), it.key()} +
+                     it.value(),
+                 &why);
+        if (ok) {
+            installed2 += it.value();
+        }
+    }
+    r.ok = ok;
+    if (!ok) {
+        r.error = why.replace(QStringLiteral("Flatpak failed"), QStringLiteral("The Flatpak update failed"));
+    }
+    r.affected = toUpdate + installed2;
     return r;
 }
 } // namespace Wrangler::Alpm
