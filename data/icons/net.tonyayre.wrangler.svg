@@ -2,20 +2,50 @@
   SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- A Breeze-blue software box with a lasso looped round it: everything installed, brought under one rope.
+     Drawn on the 48px Breeze app grid: flat faces, a darker bottom edge and a soft long shadow. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
   <title>Wrangler</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="body" x1="0" y1="20" x2="0" y2="42" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#3daee9"/>
-      <stop offset="1" stop-color="#1c6ea4"/>
+      <stop offset="1" stop-color="#1d82c6"/>
+    </linearGradient>
+    <linearGradient id="lid" x1="0" y1="12" x2="0" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7cc9f2"/>
+      <stop offset="1" stop-color="#4fb4ec"/>
+    </linearGradient>
+    <linearGradient id="shadow" x1="20" y1="22" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#292c2f"/>
+      <stop offset="1" stop-color="#292c2f" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rope" x1="0" y1="20" x2="0" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f6c26b"/>
+      <stop offset="1" stop-color="#e09b3d"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="12" fill="url(#bg)"/>
-  <!-- A lasso looped round four packages: the sources, brought under one rope. -->
-  <rect x="17" y="30" width="12" height="12" rx="2" fill="#fff"/>
-  <rect x="33" y="30" width="12" height="12" rx="2" fill="#fff" fill-opacity=".85"/>
-  <rect x="17" y="45" width="12" height="9" rx="2" fill="#fff" fill-opacity=".7"/>
-  <rect x="33" y="45" width="12" height="9" rx="2" fill="#fff" fill-opacity=".55"/>
-  <ellipse cx="32" cy="24" rx="17" ry="11" fill="none" stroke="#fdbc4b" stroke-width="4"/>
-  <path d="M46 31 C 52 36, 54 44, 50 54" fill="none" stroke="#fdbc4b" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Back half of the loop, behind the box. -->
+  <g transform="rotate(-8 24 30)">
+    <path d="M4 30 A20 7 0 0 1 44 30" fill="none" stroke="#b9772a" stroke-width="3" stroke-linecap="round"/>
+  </g>
+
+  <!-- The box. -->
+  <path d="M38 22 L46 30 V44 H34 L22 32 Z" fill="url(#shadow)" opacity=".25"/>
+  <rect x="10" y="19" width="28" height="23" fill="url(#body)"/>
+  <rect x="10" y="41" width="28" height="1" fill="#155d8f"/>
+  <rect x="8" y="12" width="32" height="8" fill="url(#lid)"/>
+  <rect x="10" y="20" width="28" height="1.5" fill="#155d8f" opacity=".35"/>
+  <!-- Tape down the middle. -->
+  <rect x="21.5" y="12" width="5" height="8" fill="#eff0f1" opacity=".4"/>
+  <rect x="21.5" y="21.5" width="5" height="9" fill="#eff0f1" opacity=".22"/>
+
+  <!-- Front half of the loop, and the rope trailing away to the lower right. -->
+  <g transform="rotate(-8 24 30)">
+    <path d="M4 30 A20 7 0 0 0 44 30" fill="none" stroke="url(#rope)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M4 30 A20 7 0 0 0 44 30" fill="none" stroke="#a8641c" stroke-width="3" stroke-dasharray="1 2.2" opacity=".35"/>
+  </g>
+  <path d="M31.5 36.2 C 35 39.5, 39 40.5, 43 45" fill="none" stroke="url(#rope)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M31.5 36.2 C 35 39.5, 39 40.5, 43 45" fill="none" stroke="#a8641c" stroke-width="3" stroke-dasharray="1 2.2" opacity=".35"/>
+  <circle cx="31.3" cy="36" r="2.2" fill="#c98632"/>
 </svg>

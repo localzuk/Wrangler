@@ -50,6 +50,11 @@ endif()
 install(FILES data/net.tonyayre.wrangler.desktop data/net.tonyayre.wrangler.appimage.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES data/net.tonyayre.wrangler.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 install(FILES data/icons/net.tonyayre.wrangler.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)
+# Monochrome Breeze-style icons for the sidebar, buttons and tray; they take the colour scheme's text colour.
+foreach(size 16 22)
+    file(GLOB _wrangler_actions ${CMAKE_CURRENT_SOURCE_DIR}/data/icons/actions/${size}/*.svg)
+    install(FILES ${_wrangler_actions} DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/${size}x${size}/actions)
+endforeach()
 install(FILES LICENSES/GPL-3.0-or-later.txt DESTINATION ${KDE_INSTALL_DATADIR}/licenses/wrangler)
 install(FILES data/wrangler.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
 # Dolphin right-click action for AppImages, and the MIME association offered under "Open With".

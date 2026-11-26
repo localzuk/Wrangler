@@ -86,7 +86,7 @@ Kirigami.ScrollablePage {
                        i18np("%1 item is", "%1 items are", page.orphans), Qt.locale().formattedDataSize(page.orphanSize))
             actions: Kirigami.Action {
                 text: i18n("Review")
-                icon.name: "view-list-details"
+                icon.name: "wrangler-review"
                 onTriggered: page.showOrphans()
             }
         }
@@ -99,7 +99,7 @@ Kirigami.ScrollablePage {
                        i18np("%1 item is", "%1 items are", page.duplicates))
             actions: Kirigami.Action {
                 text: i18n("Review")
-                icon.name: "view-list-details"
+                icon.name: "wrangler-review"
                 onTriggered: page.showDuplicates()
             }
         }

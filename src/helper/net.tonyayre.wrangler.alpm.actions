@@ -3,7 +3,7 @@
 
 [Domain]
 Name=Wrangler package changes
-Icon=system-software-install
+Icon=net.tonyayre.wrangler
 
 [net.tonyayre.wrangler.alpm.remove]
 Name=Remove packages

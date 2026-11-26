@@ -316,7 +316,7 @@ Kirigami.ApplicationWindow {
 
     globalDrawer: Kirigami.GlobalDrawer {
         title: i18n("Wrangler")
-        titleIcon: "system-software-install"
+        titleIcon: "net.tonyayre.wrangler"
         isMenu: false
         collapsible: true
         modal: !root.wideScreen
@@ -347,7 +347,7 @@ Kirigami.ApplicationWindow {
         actions: [
             Kirigami.Action {
                 text: i18n("Overview")
-                icon.name: "view-statistics"
+                icon.name: "wrangler-overview"
                 checked: root.currentPage === "overview"
                 onTriggered: root.showPage("overview", overviewPage)
             },
@@ -359,25 +359,25 @@ Kirigami.ApplicationWindow {
             },
             Kirigami.Action {
                 text: root.updates.updateCount > 0 ? i18n("Updates (%1)", root.updates.updateCount) : i18n("Updates")
-                icon.name: "system-software-update"
+                icon.name: "wrangler-updates"
                 checked: root.currentPage === "updates"
                 onTriggered: root.showPage("updates", updatesPage)
             },
             Kirigami.Action {
                 text: i18n("Installed")
-                icon.name: "package-installed-updated"
+                icon.name: "wrangler-installed"
                 checked: root.currentPage === "installed"
                 onTriggered: root.showPage("installed", installedPage)
             },
             Kirigami.Action {
                 text: i18n("Map")
-                icon.name: "map-globe"
+                icon.name: "wrangler-map"
                 checked: root.currentPage === "map"
                 onTriggered: root.showPage("map", mapPage)
             },
             Kirigami.Action {
                 text: i18n("AppImages")
-                icon.name: "application-x-executable"
+                icon.name: "wrangler-appimages"
                 checked: root.currentPage === "appimages"
                 onTriggered: root.showPage("appimages", appImagesPage)
             },

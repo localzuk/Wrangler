@@ -117,7 +117,7 @@ Kirigami.Page {
                         Layout.fillWidth: true
                         Layout.maximumWidth: implicitWidth
                         text: page.updates.dryRun ? i18n("Dry run: update everything selected") : i18n("Update everything selected")
-                        icon.name: "system-software-update"
+                        icon.name: "wrangler-updates"
                         highlighted: true
                         enabled: page.anything && !page.updates.checking && !(page.nativeCount && !page.updates.helperInstalled && !page.updates.dryRun) 
                         onClicked: confirm.open()
@@ -267,7 +267,7 @@ Kirigami.Page {
                             QQC2.Label { Layout.fillWidth: true; text: modelData.name; font.bold: true; elide: Text.ElideRight }
                             QQC2.Label { Layout.fillWidth: true; Layout.preferredWidth: Math.ceil(implicitWidth) + 1; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; elide: Text.ElideMiddle; text: modelData.old + " → " + modelData.new; opacity: 0.7 }
                             QQC2.Label { visible: modelData.flagged; text: i18n("flagged out of date"); color: Kirigami.Theme.neutralTextColor; font: Kirigami.Theme.smallFont }
-                            QQC2.Button { text: i18n("Review and update…"); icon.name: "document-edit"; onClicked: page.reviewAur(modelData.name) }
+                            QQC2.Button { text: i18n("Review and update…"); icon.name: "wrangler-review"; onClicked: page.reviewAur(modelData.name) }
                         }
                     }
                 }

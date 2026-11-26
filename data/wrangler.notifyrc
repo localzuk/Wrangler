@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 [Global]
-IconName=system-software-install
+IconName=net.tonyayre.wrangler
 Comment=Wrangler
 DesktopEntry=net.tonyayre.wrangler
 

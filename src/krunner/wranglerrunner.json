@@ -3,7 +3,7 @@
         "Authors": [{"Name": "Tony Ayre", "Email": "me@tonyayre.net"}],
         "Description": "Find software to install or manage in Wrangler",
         "EnabledByDefault": true,
-        "Icon": "system-software-install",
+        "Icon": "net.tonyayre.wrangler",
         "Id": "wrangler",
         "Name": "Wrangler",
         "Version": "0.1"

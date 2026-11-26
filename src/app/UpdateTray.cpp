@@ -25,13 +25,13 @@ void UpdateTray::start()
     m_item = new KStatusNotifierItem(QStringLiteral("wrangler-updates"), this);
     m_item->setCategory(KStatusNotifierItem::ApplicationStatus);
     m_item->setTitle(i18n("Wrangler"));
-    m_item->setIconByName(QStringLiteral("system-software-update"));
+    m_item->setIconByName(QStringLiteral("wrangler-updates"));
     m_item->setStatus(KStatusNotifierItem::Passive); // hidden until there is something to say
-    m_item->setToolTip(QStringLiteral("system-software-update"), i18n("Wrangler"), i18n("No updates waiting"));
+    m_item->setToolTip(QStringLiteral("wrangler-updates"), i18n("Wrangler"), i18n("No updates waiting"));
     m_item->setStandardActionsEnabled(false);
 
     auto *menu = new QMenu;
-    menu->addAction(QIcon::fromTheme(QStringLiteral("system-software-update")), i18n("Open Wrangler"), this, [this] {
+    menu->addAction(QIcon::fromTheme(QStringLiteral("net.tonyayre.wrangler")), i18n("Open Wrangler"), this, [this] {
         if (m_open) {
             m_open();
         }
@@ -61,7 +61,7 @@ void UpdateTray::start()
 void UpdateTray::onChecked(int count)
 {
     m_item->setStatus(count > 0 ? KStatusNotifierItem::Active : KStatusNotifierItem::Passive);
-    m_item->setToolTip(QStringLiteral("system-software-update"), i18n("Wrangler"),
+    m_item->setToolTip(QStringLiteral("wrangler-updates"), i18n("Wrangler"),
                        count > 0 ? i18np("%1 update waiting", "%1 updates waiting", count)
                                  : i18n("No updates waiting"));
     if (count > m_lastNotified && count > 0) {
@@ -69,7 +69,7 @@ void UpdateTray::onChecked(int count)
         n->setComponentName(QStringLiteral("wrangler"));
         n->setTitle(i18n("Updates available"));
         n->setText(i18np("%1 update is waiting.", "%1 updates are waiting.", count));
-        n->setIconName(QStringLiteral("system-software-update"));
+        n->setIconName(QStringLiteral("net.tonyayre.wrangler"));
         n->sendEvent();
     }
     m_lastNotified = count;

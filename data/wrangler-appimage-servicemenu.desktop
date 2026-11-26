@@ -10,5 +10,5 @@ X-KDE-Priority=TopLevel
 [Desktop Action manageWithWrangler]
 Name=Manage with Wrangler
 Name[en_GB]=Manage with Wrangler
-Icon=system-software-install
+Icon=net.tonyayre.wrangler
 Exec=wrangler --appimage %f

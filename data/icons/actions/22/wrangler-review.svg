@@ -1,0 +1,15 @@
+<!--
+  SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" width="22" height="22">
+  <defs>
+    <style type="text/css" id="current-color-scheme">.ColorScheme-Text { color:#232629; }</style>
+  </defs>
+  <g class="ColorScheme-Text" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M11 18.5H5.5v-15h7l3 3V9" stroke-linecap="butt"/>
+    <path d="M7.5 7.5h4M7.5 10.5h3M7.5 13.5h2" stroke-linecap="butt"/>
+    <circle cx="14.5" cy="14.5" r="3"/>
+    <path d="M16.8 16.8l1.9 1.9" stroke-width="1.5" stroke-linecap="butt"/>
+  </g>
+</svg>

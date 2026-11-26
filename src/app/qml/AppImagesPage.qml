@@ -290,7 +290,7 @@ Kirigami.Page {
             Kirigami.PlaceholderMessage {
                 Layout.fillWidth: true
                 visible: page.appImages.items.length === 0
-                icon.name: "application-x-executable"
+                icon.name: "wrangler-appimages"
                 text: i18n("No AppImages in your library yet")
                 explanation: i18n("Import one with the button above, or drop files on this page.")
             }
