@@ -84,6 +84,17 @@ Kirigami.Page {
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
+            visible: page.filtered.sourceMask !== 0xFFFF
+            type: Kirigami.MessageType.Information
+            text: i18n("Showing only the sources ticked above.")
+            actions: Kirigami.Action {
+                text: i18n("Show all sources")
+                icon.name: "edit-clear"
+                onTriggered: page.filtered.sourceMask = 0xFFFF
+            }
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
             visible: page.filtered.duplicatesOnly
             type: Kirigami.MessageType.Warning
             text: i18n("Showing apps installed from more than one source. Open one to see the other copies, then remove all but the one you want to keep.")

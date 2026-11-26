@@ -185,13 +185,26 @@ Kirigami.ApplicationWindow {
         id: overviewPage
         OverviewPage {
             inventory: root.inventory
+            onShowSource: source => {
+                // Everything from this source, so the list matches what the bar counted.
+                root.filtered.duplicatesOnly = false;
+                root.filtered.orphansOnly = false;
+                root.filtered.category = "";
+                root.filtered.searchText = "";
+                root.filtered.appsOnly = false;
+                root.filtered.runtimesOnly = false;
+                root.filtered.sourceMask = 1 << source;
+                root.showPage("installed", installedPage);
+            }
             onShowDuplicates: {
+                root.filtered.sourceMask = 0xFFFF;
                 root.filtered.duplicatesOnly = true;
                 root.filtered.orphansOnly = false;
                 root.filtered.category = "";
                 root.showPage("installed", installedPage);
             }
             onShowOrphans: {
+                root.filtered.sourceMask = 0xFFFF;
                 root.filtered.duplicatesOnly = false;
                 root.filtered.orphansOnly = true;
                 root.filtered.category = "";

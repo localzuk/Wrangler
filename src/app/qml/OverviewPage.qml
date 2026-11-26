@@ -13,6 +13,17 @@ Kirigami.ScrollablePage {
 
     signal showOrphans()
     signal showDuplicates()
+    signal showSource(int source)
+
+    property int pointedAt: -1 // the source under the pointer, in the bar or the key
+    function describe(s) {
+        const share = totalSize > 0 ? s.size * 100 / totalSize : 0;
+        return [i18n("%1: %2 on disk (%3)", s.sourceName, Qt.locale().formattedDataSize(s.size),
+                     s.size > 0 && share < 1 ? i18n("under 1%") : i18n("%1%", Math.round(share))),
+                i18np("%1 item", "%1 items", s.count),
+                i18n("%1 chosen by you", s.explicitCount),
+                i18n("%1 flagged as duplicates", s.duplicates)].join("\n");
+    }
 
     title: i18n("Overview")
 
@@ -41,7 +52,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.AbstractCard {
             Layout.fillWidth: true
-            contentItem: RowLayout {
+            contentItem: Flow { // wraps on a narrow window
                 spacing: Kirigami.Units.gridUnit * 2
                 ColumnLayout {
                     Kirigami.Heading { text: page.totalItems; level: 1 }
@@ -55,7 +66,6 @@ Kirigami.ScrollablePage {
                     Kirigami.Heading { text: page.duplicates; level: 1 }
                     QQC2.Label { text: i18n("flagged duplicates"); opacity: 0.7 }
                 }
-                Item { Layout.fillWidth: true }
             }
         }
 
@@ -90,43 +100,74 @@ Kirigami.ScrollablePage {
             level: 2
         }
 
-        Repeater {
-            model: page.stats
-            delegate: Kirigami.AbstractCard {
-                id: card
-                required property var modelData
-                Layout.fillWidth: true
-                contentItem: ColumnLayout {
+        // One bar for the whole disk space, a colour per source. A segment or its entry in the key opens that list.
+        Kirigami.AbstractCard {
+            Layout.fillWidth: true
+            visible: page.stats.length > 0
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.largeSpacing
+
+                Row {
+                    id: bar
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2
+                    spacing: 2
+                    // Every source keeps a width that can be seen and clicked; the rest is shared out by size.
+                    readonly property real least: Kirigami.Units.largeSpacing
+                    readonly property real shared: Math.max(0, width - spacing * (page.stats.length - 1) - least * page.stats.length)
+
+                    Repeater {
+                        model: page.stats
+                        delegate: QQC2.AbstractButton {
+                            id: segment
+                            required property var modelData
+                            width: bar.least + bar.shared * (page.totalSize > 0 ? modelData.size / page.totalSize : 1 / page.stats.length)
+                            height: bar.height
+                            hoverEnabled: true
+                            Accessible.name: page.describe(modelData)
+                            onClicked: page.showSource(modelData.source)
+                            onHoveredChanged: page.pointedAt = hovered ? modelData.source : -1
+                            background: Rectangle {
+                                radius: Kirigami.Units.cornerRadius
+                                color: SourceColors.source(segment.modelData.source)
+                                opacity: page.pointedAt < 0 || page.pointedAt === segment.modelData.source || segment.visualFocus ? 1 : 0.45
+                                border.width: segment.visualFocus ? 2 : 0
+                                border.color: Kirigami.Theme.focusColor
+                            }
+                            QQC2.ToolTip.text: page.describe(modelData)
+                            QQC2.ToolTip.visible: hovered || visualFocus
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        }
+                    }
+                }
+
+                // The key
+                Flow {
+                    Layout.fillWidth: true
                     spacing: Kirigami.Units.smallSpacing
-                    RowLayout {
-                        SourceBadge {
-                            source: card.modelData.source
-                            text: card.modelData.sourceName
+                    Repeater {
+                        model: page.stats
+                        delegate: QQC2.ItemDelegate {
+                            id: entry
+                            required property var modelData
+                            highlighted: page.pointedAt === modelData.source
+                            Accessible.name: page.describe(modelData)
+                            onClicked: page.showSource(modelData.source)
+                            onHoveredChanged: page.pointedAt = hovered ? modelData.source : -1
+                            contentItem: RowLayout {
+                                spacing: Kirigami.Units.smallSpacing
+                                Rectangle {
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                                    radius: Kirigami.Units.cornerRadius
+                                    color: SourceColors.source(entry.modelData.source)
+                                }
+                                QQC2.Label { text: entry.modelData.sourceName; font.bold: true }
+                                QQC2.Label { text: Qt.locale().formattedDataSize(entry.modelData.size); opacity: 0.7 }
+                            }
+                            QQC2.ToolTip.text: page.describe(modelData)
+                            QQC2.ToolTip.visible: hovered || visualFocus
                         }
-                        Item { Layout.fillWidth: true }
-                        QQC2.Label {
-                            text: i18np("%1 item", "%1 items", card.modelData.count)
-                        }
-                    }
-                    // Size bar relative to the biggest source.
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: Kirigami.Units.smallSpacing * 2
-                        radius: height / 2
-                        color: Kirigami.Theme.alternateBackgroundColor
-                        Rectangle {
-                            width: parent.width * (page.totalSize > 0 ? card.modelData.size / page.totalSize : 0)
-                            height: parent.height
-                            radius: height / 2
-                            color: Kirigami.Theme.highlightColor
-                        }
-                    }
-                    QQC2.Label {
-                        text: i18n("%1 on disk · %2 chosen by you · %3 flagged as duplicates",
-                                   Qt.locale().formattedDataSize(card.modelData.size),
-                                   card.modelData.explicitCount,
-                                   card.modelData.duplicates)
-                        opacity: 0.7
                     }
                 }
             }
