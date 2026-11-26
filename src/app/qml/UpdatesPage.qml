@@ -82,21 +82,30 @@ Kirigami.Page {
             // ---- the one-line summary and the button
             Kirigami.AbstractCard {
                 Layout.fillWidth: true
-                contentItem: RowLayout {
-                    spacing: Kirigami.Units.largeSpacing
+                contentItem: GridLayout {
+                    // Side by side when there is room; on a narrow window the button goes under the text.
+                    columns: page.width > Kirigami.Units.gridUnit * 36 ? 3 : 1
+                    columnSpacing: Kirigami.Units.largeSpacing
+                    rowSpacing: Kirigami.Units.smallSpacing
                     ColumnLayout {
                         Layout.fillWidth: true
                         Kirigami.Heading {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
                             level: 2
                             text: page.updates.checking ? i18n("Checking…")
                                 : (page.s.total && page.s.total.count > 0 ? i18np("%1 update available", "%1 updates available", page.s.total.count) : i18n("Everything is up to date"))
                         }
                         QQC2.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
                             opacity: 0.7
                             visible: page.s.total !== undefined && page.s.total.count > 0
                             text: i18n("%1 to download", Qt.locale().formattedDataSize(page.s.total ? page.s.total.downloadBytes : 0))
                         }
                         QQC2.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
                             opacity: 0.7
                             font: Kirigami.Theme.smallFont
                             visible: page.s.checkedAt !== undefined
@@ -105,6 +114,8 @@ Kirigami.Page {
                     }
                     QQC2.BusyIndicator { visible: page.updates.checking; running: visible }
                     QQC2.Button {
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: implicitWidth
                         text: page.updates.dryRun ? i18n("Dry run: update everything selected") : i18n("Update everything selected")
                         icon.name: "system-software-update"
                         highlighted: true
@@ -189,7 +200,7 @@ Kirigami.Page {
                             required property var modelData
                             Layout.fillWidth: true
                             QQC2.Label { Layout.fillWidth: true; text: modelData.name; elide: Text.ElideRight; font.bold: true }
-                            QQC2.Label { text: modelData.old ? modelData.old + " → " + modelData.new : i18n("new: %1", modelData.new); opacity: 0.7 }
+                            QQC2.Label { Layout.fillWidth: true; Layout.preferredWidth: Math.ceil(implicitWidth) + 1; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; elide: Text.ElideMiddle; text: modelData.old ? modelData.old + " → " + modelData.new : i18n("new: %1", modelData.new); opacity: 0.7 }
                             QQC2.Label { text: Qt.locale().formattedDataSize(modelData.download); opacity: 0.7; Layout.minimumWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight }
                         }
                     }
@@ -223,7 +234,7 @@ Kirigami.Page {
                                 contentItem: RowLayout {
                                     Layout.leftMargin: Kirigami.Units.gridUnit * 2
                                     QQC2.Label { Layout.fillWidth: true; text: modelData.name; elide: Text.ElideRight; font.bold: true }
-                                    QQC2.Label { text: modelData.old ? modelData.old + " → " + modelData.new : (modelData.detail ?? ""); opacity: 0.7 }
+                                    QQC2.Label { Layout.fillWidth: true; Layout.preferredWidth: Math.ceil(implicitWidth) + 1; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; elide: Text.ElideMiddle; text: modelData.old ? modelData.old + " → " + modelData.new : (modelData.detail ?? ""); opacity: 0.7 }
                                     QQC2.Label { text: Qt.locale().formattedDataSize(modelData.download); opacity: 0.7 }
                                 }
                             }
@@ -254,7 +265,7 @@ Kirigami.Page {
                             required property var modelData
                             Layout.fillWidth: true
                             QQC2.Label { Layout.fillWidth: true; text: modelData.name; font.bold: true; elide: Text.ElideRight }
-                            QQC2.Label { text: modelData.old + " → " + modelData.new; opacity: 0.7 }
+                            QQC2.Label { Layout.fillWidth: true; Layout.preferredWidth: Math.ceil(implicitWidth) + 1; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; elide: Text.ElideMiddle; text: modelData.old + " → " + modelData.new; opacity: 0.7 }
                             QQC2.Label { visible: modelData.flagged; text: i18n("flagged out of date"); color: Kirigami.Theme.neutralTextColor; font: Kirigami.Theme.smallFont }
                             QQC2.Button { text: i18n("Review and update…"); icon.name: "document-edit"; onClicked: page.reviewAur(modelData.name) }
                         }
@@ -309,7 +320,7 @@ Kirigami.Page {
                     onClicked: Qt.openUrlExternally(modelData.link)
                     contentItem: RowLayout {
                         QQC2.Label { Layout.fillWidth: true; text: modelData.title; elide: Text.ElideRight; font.bold: modelData.manual }
-                        QQC2.Label { text: modelData.source + " · " + modelData.date; opacity: 0.6; font: Kirigami.Theme.smallFont }
+                        QQC2.Label { Layout.fillWidth: true; Layout.preferredWidth: Math.ceil(implicitWidth) + 1; Layout.maximumWidth: Math.ceil(implicitWidth) + 1; elide: Text.ElideMiddle; text: modelData.source + " · " + modelData.date; opacity: 0.6; font: Kirigami.Theme.smallFont }
                     }
                 }
             }
