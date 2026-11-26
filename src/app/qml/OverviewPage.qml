@@ -10,10 +10,13 @@ Kirigami.ScrollablePage {
     id: page
 
     required property QtObject inventory
+    required property QtObject installer
+    required property QtObject removal
 
     signal showOrphans()
     signal showDuplicates()
     signal showSource(int source)
+    signal showTopGames()
 
     property int pointedAt: -1 // the source under the pointer, in the bar or the key
     function describe(s) {
@@ -37,7 +40,13 @@ Kirigami.ScrollablePage {
         stats = inventory.sourceStats();
         duplicates = inventory.duplicateCount();
     }
-    Component.onCompleted: refresh()
+    Component.onCompleted: { refresh(); installer.refreshShowcase(); }
+
+    SourceChooserDialog {
+        id: chooser
+        installer: page.installer
+        removal: page.removal
+    }
     Connections {
         target: page.inventory
         function onCountChanged() { page.refresh(); }
@@ -169,6 +178,54 @@ Kirigami.ScrollablePage {
                             QQC2.ToolTip.visible: hovered || visualFocus
                         }
                     }
+                }
+            }
+        }
+
+        // Suggestions, in the manner of Discover's home page: one row of each kind, as many as fit.
+        Repeater {
+            model: page.installer.showcase
+            delegate: ColumnLayout {
+                id: section
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Kirigami.Heading { text: section.modelData.title; level: 2; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                    QQC2.ToolButton {
+                        visible: section.modelData.key === "games"
+                        text: i18n("See more games")
+                        icon.name: "go-next"
+                        onClicked: page.showTopGames()
+                    }
+                }
+                GridLayout {
+                    id: row
+                    Layout.fillWidth: true
+                    columns: Math.max(1, Math.floor((width + columnSpacing) / (Kirigami.Units.gridUnit * 14 + columnSpacing)))
+                    columnSpacing: Kirigami.Units.largeSpacing
+                    rowSpacing: Kirigami.Units.largeSpacing
+                    uniformCellWidths: true
+                    // Two rows: enough to browse, without pushing the next heading off the page.
+                    Repeater {
+                        model: section.modelData.apps.slice(0, row.columns * 2)
+                        delegate: SuggestionTile {
+                            required property var modelData
+                            app: modelData
+                            ratings: page.installer.ratingsEnabled
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            onClicked: chooser.openFor(modelData)
+                        }
+                    }
+                }
+                QQC2.Label {
+                    visible: section.modelData.key === "picks"
+                    text: i18n("Chosen by KDE for Discover.")
+                    opacity: 0.6
+                    font: Kirigami.Theme.smallFont
                 }
             }
         }

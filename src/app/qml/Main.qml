@@ -186,6 +186,14 @@ Kirigami.ApplicationWindow {
         id: overviewPage
         OverviewPage {
             inventory: root.inventory
+            installer: root.installer
+            removal: root.removal
+            onShowTopGames: {
+                root.installer.setFilter(0, "", 0, 2); // best rated first
+                root.showPage("browse", browsePage);
+                const games = root.installer.categories().find(c => c.key === "games");
+                if (games) root.pageStack.currentItem.openCategory(games.key, games.name);
+            }
             onShowSource: source => {
                 // Everything from this source, so the list matches what the bar counted.
                 root.filtered.duplicatesOnly = false;

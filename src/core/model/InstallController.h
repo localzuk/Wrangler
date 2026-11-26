@@ -57,6 +57,8 @@ class InstallController : public QObject
     Q_PROPERTY(QString indexInfo READ indexInfo NOTIFY indexChanged)
     Q_PROPERTY(QObject *preferences READ preferences CONSTANT)
     Q_PROPERTY(QObject *planGraph READ planGraph CONSTANT)
+    // The Overview's suggestions: [{key, title, apps: [app maps]}], empty when switched off or not ready.
+    Q_PROPERTY(QVariantList showcase READ showcase NOTIFY showcaseChanged)
     Q_PROPERTY(bool dryRun READ dryRun CONSTANT)
     Q_PROPERTY(bool helperInstalled READ helperInstalled CONSTANT)
   public:
@@ -78,6 +80,9 @@ class InstallController : public QObject
         m_hasHelperOverride = true;
     } // tests
     QString hubCachePath() const { return m_hubCache; }
+    QVariantList showcase() const { return m_showcase; }
+    // Where the editors' list comes from (tests point this at a local server).
+    void setPicksUrl(const QString &url) { m_picksUrl = url; }
 
     QVariantList results() const { return m_results; }
     bool searching() const { return m_searching; }
@@ -127,6 +132,8 @@ class InstallController : public QObject
     Q_INVOKABLE void setPageSize(int size); // 50, 100 or 250; stays near the same apps
     // Rebuild when the index is missing, or stale under the user's refresh policy.
     Q_INVOKABLE void ensureIndex();
+    // Works out the suggestions again, fetching the editors' list first if it is more than a week old.
+    Q_INVOKABLE void refreshShowcase();
     Q_INVOKABLE void rebuildIndex();
     Q_INVOKABLE void
     updateCommunityCatalogue(); // fetches the AppImageHub feed; only when the user asked and enabled it
@@ -159,6 +166,7 @@ class InstallController : public QObject
     void indexChanged();
     void filterChanged();
     void ratingsChanged();
+    void showcaseChanged();
     void reviewsReady(const QString &appKey, const QVariantMap &data);
     void descriptionReady(const QString &appid, const QString &text);
     void planReady(const QString &appKey, const QString &memberKey, const QVariantMap &plan);
@@ -176,6 +184,9 @@ class InstallController : public QObject
         QStringList aurCommand;
     };
     void applySearch(const QString &text, const QList<CatalogApp> &apps);
+    void applyShowcase(const CatalogService::Showcase &showcase);
+    void registerApp(const CatalogApp &app); // so its install window can be opened
+    void fetchPicks();
     void requestPage(const QString &key, const QString &filter, int page);
     void applyCategory(const QString &key, const QString &filter, const QList<CatalogApp> &apps);
     QVariantMap appMap(const CatalogApp &app) const;
@@ -223,6 +234,12 @@ class InstallController : public QObject
     QString m_odrsBase = QString::fromLatin1(OdrsBase), m_ratingsCache;
     bool m_fetchingRatings = false, m_ratingsWereOn = true;
     bool m_steamWasOn = true;
+    bool m_suggestionsWereOn = true;
+    bool m_fetchingPicks = false;
+    QVariantList m_showcase;
+    QList<CatalogApp> m_showcaseApps;
+    QString m_picksCache;
+    QString m_picksUrl; // empty: nothing is fetched (the app sets it; tests do not)
     SteamDescriptions *m_descriptions = nullptr;
     QHash<QString, QVariantMap> m_reviews;
 

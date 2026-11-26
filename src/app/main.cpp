@@ -325,6 +325,8 @@ int main(int argc, char *argv[])
                            u"/wrangler/aur-reviewed"_s);
     if (!parser.isSet(fakeOpt)) {
         installer.setGamePaths(currentGamePaths());
+        // The list KDE publishes for Discover's "Editor's Choice".
+        installer.setPicksUrl(u"https://autoconfig.kde.org/discover/featured-5.9.json"_s);
         installer.ensureIndex();
     }
     // Keep the browse results' "installed" marks honest after anything changes.

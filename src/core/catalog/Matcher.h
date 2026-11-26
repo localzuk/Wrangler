@@ -19,6 +19,7 @@ struct CatalogApp {
     double rating = 0; // of the most rated member (ratings follow the AppStream id, so members mostly agree)
     int ratingCount = 0;
     qint64 size = 0;     // installed size of the smallest copy any source states; 0: none does
+    qint64 released = 0; // the newest release date any member states
     QString appstreamId; // the first member's AppStream id, which reviews are fetched by
     QList<CatalogEntry> members;
     QHash<QString, double> confidence; // member key -> 1.0 certain, lower for "probably the same app"

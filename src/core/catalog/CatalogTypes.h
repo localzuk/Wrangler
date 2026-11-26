@@ -32,6 +32,7 @@ struct CatalogEntry {
     QString license;     // SPDX expression or whatever the packager wrote; empty when not stated
     double rating = 0;   // average stars, 0 to 5, from ODRS; 0 with ratingCount 0: nobody rated
     int ratingCount = 0; // how many people rated it
+    qint64 released = 0; // when the newest release AppStream lists came out (Unix time); 0: not stated
     QString details;     // one line of extra facts on the card (AUR: votes, popularity, flags)
 
     QString key() const { return QString::number(int(ref.source)) + QLatin1Char(':') + ref.id; }

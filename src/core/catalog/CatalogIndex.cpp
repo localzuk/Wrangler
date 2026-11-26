@@ -20,6 +20,8 @@
 #include <AppStreamQt/icon.h>
 #include <AppStreamQt/launchable.h>
 #include <AppStreamQt/pool.h>
+#include <AppStreamQt/release-list.h>
+#include <AppStreamQt/release.h>
 #include <alpm.h>
 
 namespace Wrangler
@@ -81,14 +83,16 @@ CatalogEntry fromRow(QSqlQuery &q)
     e.license = q.value(20).toString();
     e.rating = q.value(21).toDouble();
     e.ratingCount = q.value(22).toInt();
+    e.released = q.value(23).toLongLong();
     return e;
 }
 
-constexpr int SchemaVersion = 5; // 2: licence, rating; 3: Steam games; 4: their descriptions; 5: Flatpak sizes
+// 2: licence, rating; 3: Steam games; 4: their descriptions; 5: Flatpak sizes; 6: release dates
+constexpr int SchemaVersion = 6;
 
 constexpr auto Columns = "id, source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
                          "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, "
-                         "license, rating, rating_count";
+                         "license, rating, rating_count, released";
 
 QString cleanId(QString id)
 {
@@ -136,6 +140,7 @@ bool insertEntry(QSqlQuery &q, const CatalogEntry &e)
     q.addBindValue(e.license);
     q.addBindValue(e.rating);
     q.addBindValue(e.ratingCount);
+    q.addBindValue(e.released);
     q.addBindValue(CatalogIndex::normalise(e.name));
     return q.exec();
 }
@@ -143,6 +148,7 @@ bool insertEntry(QSqlQuery &q, const CatalogEntry &e)
 struct AppMeta {
     QString name, summary, id, launchable, icon, publisher, keywords, license;
     QStringList categories;
+    qint64 released = 0;
     bool desktop = false;
 };
 
@@ -185,6 +191,12 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
         m.publisher = c.developer().name();
         m.license = c.projectLicense();
         m.desktop = desktop;
+        const auto releases = c.releasesPlain(); // what the catalogue carries; nothing is fetched
+        for (const AppStream::Release &release : releases.entries()) {
+            if (release.timestamp().isValid()) {
+                m.released = std::max(m.released, release.timestamp().toSecsSinceEpoch());
+            }
+        }
         // An image on disk (Flathub ships cached ones, named after the app id, which no icon theme has) beats a
         // theme name; apps without cached images fall back to their theme name.
         int bestWidth = -1;
@@ -226,6 +238,7 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
             e.icon = m.icon;
             e.publisher = m.publisher;
             e.license = m.license;
+            e.released = m.released;
             e.hasAppData = true;
             flatpaks.append(e);
         }
@@ -533,6 +546,26 @@ QList<CatalogEntry> CatalogIndex::inCategory(const QStringList &raw, const QStri
     return out;
 }
 
+QList<CatalogEntry> CatalogIndex::desktopApps(quint32 sourceMask) const
+{
+    QList<CatalogEntry> out;
+    Db db(m_path);
+    if (!db.ok) {
+        return out;
+    }
+    QSqlQuery q(db.get());
+    q.prepare(QStringLiteral("SELECT %1 FROM entry WHERE ((1 << source) & ?) != 0 AND appstream_id != '' AND "
+                             "categories != '' ORDER BY lower(name), source")
+                  .arg(QLatin1String(Columns)));
+    q.addBindValue(sourceMask);
+    if (q.exec()) {
+        while (q.next()) {
+            out.append(fromRow(q));
+        }
+    }
+    return out;
+}
+
 QList<CatalogEntry> CatalogIndex::related(const CatalogEntry &entry) const
 {
     QList<CatalogEntry> out;
@@ -635,8 +668,8 @@ void CatalogIndex::cacheEntries(Source source, const QString &query, const QList
         q.prepare(QStringLiteral(
             "INSERT INTO entry(source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
             "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, license, rating, "
-            "rating_count, norm_name) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+            "rating_count, released, norm_name) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         insertEntry(q, e);
     }
     d.commit();
@@ -695,6 +728,7 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
                 e.keywords += it->keywords;
                 e.icon = it->icon;
                 e.publisher = it->publisher;
+                e.released = it->released;
                 if (e.license.isEmpty()) {
                     e.license = it->license;
                 }
@@ -717,7 +751,7 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
                            "TEXT, summary TEXT, appstream_id TEXT, launchable TEXT, version TEXT, "
                            "isize INT, dsize INT, origin TEXT, categories TEXT, keywords TEXT, icon TEXT, publisher "
                            "TEXT, confinement TEXT, has_appdata INT, base TEXT, url TEXT, details TEXT, license TEXT, "
-                           "rating REAL, rating_count INT, "
+                           "rating REAL, rating_count INT, released INT, "
                            "norm_name TEXT)"),
             QStringLiteral("CREATE INDEX entry_ref ON entry(source, ref)"),
             QStringLiteral("CREATE INDEX entry_appstream ON entry(appstream_id)"),
@@ -738,8 +772,8 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
         q.prepare(QStringLiteral(
             "INSERT INTO entry(source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
             "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, license, rating, "
-            "rating_count, norm_name) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+            "rating_count, released, norm_name) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         for (const CatalogEntry &e : std::as_const(entries)) {
             insertEntry(q, e);
         }

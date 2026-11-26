@@ -47,6 +47,13 @@ class CatalogService : public QObject
         int count = 0;
     };
     QList<CategoryInfo> categoryInfos() const;
+    // The Overview's suggestions, like Discover's home page: `pickIds` (an editors' list of AppStream ids) in its
+    // order; the most rated; the most recently released; the best rated games. At most `each` of every kind.
+    struct Showcase {
+        QList<CatalogApp> picks, popular, recent, games;
+    };
+    Showcase showcaseBlocking(const QStringList &pickIds, int each) const;
+    void showcase(const QStringList &pickIds, int each); // result via showcaseReady
     // Every app in the category (A to Z), or one page of them: `offset` apps in, at most `limit` (-1: all). `total` is
     // how many apps match in all, so a pager can say "51 to 100 of 635".
     QList<CatalogApp> browseCategoryBlocking(const QString &key, const QString &filter = {}, int offset = 0,
@@ -68,6 +75,7 @@ class CatalogService : public QObject
                           int total);
     void rebuilt(bool ok, const QString &message);
     void ratingsApplied();
+    void showcaseReady(const Wrangler::CatalogService::Showcase &showcase);
 
   private:
     QString m_path;

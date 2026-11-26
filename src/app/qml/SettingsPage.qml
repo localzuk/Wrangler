@@ -135,6 +135,15 @@ Kirigami.ScrollablePage {
             text: i18n("Ratings and reviews come from ODRS, the Open Desktop Ratings Service at odrs.gnome.org, which Flathub apps, GNOME Software and Discover use too. Wrangler downloads the whole ratings table about once a week, which says nothing about what you look at. Opening an app's install window asks ODRS for that app's reviews by its id, and nothing else. Reviews are written by anyone and are shown as plain text. Switch this off and Wrangler asks ODRS nothing.")
         }
         QQC2.Switch {
+            text: i18n("Suggest apps on the Overview")
+            checked: page.prefs.showSuggestions
+            onToggled: page.prefs.showSuggestions = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("Popular, recent and highly rated apps are worked out on this computer. For the editors' choice, Wrangler downloads the list KDE publishes for Discover from autoconfig.kde.org about once a week.")
+        }
+        QQC2.Switch {
             text: i18n("List my Steam games in Browse")
             checked: page.prefs.steamLibrary
             onToggled: page.prefs.steamLibrary = checked

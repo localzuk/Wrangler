@@ -20,13 +20,17 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLocale>
 #include <QMutex>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSaveFile>
 #include <QtConcurrent>
 #include <unistd.h>
 
@@ -111,6 +115,12 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
     m_hubCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/hub.json");
     m_ratingsCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/ratings.json");
     m_reviewDir = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/aur-reviewed");
+    m_picksCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/featured.json");
+    m_suggestionsWereOn = prefs->showSuggestions();
+    connect(m_catalog, &CatalogService::showcaseReady, this,
+            [this](const CatalogService::Showcase &s) { applyShowcase(s); });
+    connect(m_catalog, &CatalogService::rebuilt, this, [this] { refreshShowcase(); });
+    connect(m_catalog, &CatalogService::ratingsApplied, this, [this] { refreshShowcase(); });
     m_descriptions = new SteamDescriptions(
         QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/steam-descriptions.json"), this);
     connect(m_descriptions, &SteamDescriptions::ready, this, &InstallController::descriptionReady);
@@ -158,6 +168,10 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
             if (m_gamePaths) {
                 rebuildIndex();
             }
+        }
+        if (m_suggestionsWereOn != m_prefs->showSuggestions()) {
+            m_suggestionsWereOn = m_prefs->showSuggestions();
+            refreshShowcase();
         }
         if (m_ratingsWereOn != m_prefs->showRatings()) {
             m_ratingsWereOn = m_prefs->showRatings();
@@ -714,16 +728,106 @@ void InstallController::applySearch(const QString &text, const QList<CatalogApp>
     m_members.clear();
     m_apps.clear();
     m_memberApp.clear();
+    for (const CatalogApp &a : std::as_const(m_showcaseApps)) {
+        registerApp(a); // the suggestions stay openable whatever is searched for
+    }
     for (const CatalogApp &a : apps) {
-        m_apps.insert(a.key, a);
-        for (const CatalogEntry &e : a.members) {
-            m_members.insert(e.key(), e);
-            m_memberApp.insert(e.key(), a.key);
-        }
+        registerApp(a);
         m_results.append(appMap(a));
     }
     Q_EMIT searchingChanged();
     Q_EMIT resultsChanged();
+}
+
+void InstallController::registerApp(const CatalogApp &app)
+{
+    m_apps.insert(app.key, app);
+    for (const CatalogEntry &e : app.members) {
+        m_members.insert(e.key(), e);
+        m_memberApp.insert(e.key(), app.key);
+    }
+}
+
+// ---------------------------------------------------------------- suggestions
+
+void InstallController::refreshShowcase()
+{
+    if (!m_prefs->showSuggestions() || m_catalog->needsBuild()) {
+        if (!m_showcase.isEmpty()) {
+            m_showcase.clear();
+            m_showcaseApps.clear();
+            Q_EMIT showcaseChanged();
+        }
+        return;
+    }
+    QStringList picks;
+    QFile f(m_picksCache);
+    if (f.open(QIODevice::ReadOnly)) {
+        for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array()) {
+            picks << v.toString().remove(QStringLiteral("appstream://"));
+        }
+    }
+    const QFileInfo cached(m_picksCache);
+    if (!cached.exists() || cached.lastModified().secsTo(QDateTime::currentDateTime()) > 7 * 24 * 3600) {
+        fetchPicks();
+    }
+    m_catalog->showcase(picks, 12);
+}
+
+void InstallController::fetchPicks()
+{
+    if (m_fetchingPicks || m_picksUrl.isEmpty()) {
+        return;
+    }
+    if (!m_net) {
+        m_net = new QNetworkAccessManager(this);
+    }
+    m_fetchingPicks = true;
+    QNetworkRequest req{QUrl(m_picksUrl)};
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Wrangler"));
+    req.setTransferTimeout(30000);
+    QNetworkReply *r = m_net->get(req);
+    connect(r, &QNetworkReply::finished, this, [this, r] {
+        r->deleteLater();
+        m_fetchingPicks = false;
+        const QByteArray body = r->error() == QNetworkReply::NoError ? r->read(1024 * 1024) : QByteArray();
+        if (!QJsonDocument::fromJson(body).isArray()) {
+            return; // quietly: the other sections do not need it, and the next visit tries again
+        }
+        QDir().mkpath(QFileInfo(m_picksCache).absolutePath());
+        QSaveFile out(m_picksCache);
+        if (out.open(QIODevice::WriteOnly) && out.write(body) == body.size() && out.commit()) {
+            refreshShowcase();
+        }
+    });
+}
+
+void InstallController::applyShowcase(const CatalogService::Showcase &s)
+{
+    m_showcase.clear();
+    m_showcaseApps.clear();
+    auto add = [this](const QString &key, const QString &title, const QList<CatalogApp> &apps) {
+        if (apps.isEmpty() || !m_prefs->showSuggestions()) {
+            return;
+        }
+        QVariantList maps;
+        for (const CatalogApp &a : apps) {
+            registerApp(a);
+            m_showcaseApps.append(a);
+            maps.append(appMap(a));
+        }
+        m_showcase.append(QVariantMap{
+            {QStringLiteral("key"), key}, {QStringLiteral("title"), title}, {QStringLiteral("apps"), maps}});
+    };
+    add(QStringLiteral("picks"), tr("Editors' choice"), s.picks);
+    if (m_prefs->showRatings()) {
+        add(QStringLiteral("popular"), tr("Most popular"), s.popular);
+    }
+    add(QStringLiteral("recent"), tr("Recently released and updated"), s.recent);
+    if (m_prefs->showRatings()) {
+        add(QStringLiteral("games"), tr("Highest rated games"), s.games);
+    }
+    Q_EMIT showcaseChanged();
 }
 
 QString InstallController::appKeyOf(const QString &memberKey) const

@@ -207,6 +207,47 @@ class BrowseFilterTest : public QObject
         QCOMPARE(names(BrowseFilter::NameReversed), QStringLiteral("eel dog cat bee Ant"));
     }
 
+    void theOverviewSuggestsPicksPopularRecentAndRatedGames()
+    {
+        QTemporaryDir state;
+        const QString idx = state.filePath(QStringLiteral("catalog.sqlite"));
+        auto app = [](const char *id, const char *category, qint64 released, Source source = Source::Flatpak) {
+            CatalogEntry e = entry(source, id, id, id, "MIT");
+            e.categories = {QString::fromLatin1(category)};
+            e.released = released;
+            return e;
+        };
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        CatalogIndex::BuildOptions o;
+        o.readPacman = false;
+        o.readAppStream = false;
+        o.extra = {app("org.x.Old", "Office", 1000),
+                   app("org.x.New", "Office", now - 60),
+                   app("org.x.Future", "Office", now + 30 * 24 * 3600), // a wrong date is not "newest"
+                   app("org.x.LovedByFew", "Game", 2000),
+                   app("org.x.LikedByMany", "ActionGame", 3000),
+                   app("org.x.Steam", "Game", now, Source::Game)};
+        o.ratings.insert(ratingKey(QStringLiteral("org.x.LovedByFew")), {5.0, 2});
+        o.ratings.insert(ratingKey(QStringLiteral("org.x.LikedByMany")), {4.5, 900});
+        o.ratings.insert(ratingKey(QStringLiteral("org.x.Old")), {2.0, 5000});
+        QVERIFY(CatalogIndex::rebuild(idx, o));
+
+        CatalogService catalog(idx);
+        const auto s = catalog.showcaseBlocking(
+            {QStringLiteral("org.x.New.desktop"), QStringLiteral("org.x.Missing"), QStringLiteral("org.x.Old")}, 3);
+        auto names = [](const QList<CatalogApp> &apps) {
+            QStringList out;
+            for (const CatalogApp &a : apps) {
+                out << a.name.section(QLatin1Char('.'), -1);
+            }
+            return out.join(QLatin1Char(' '));
+        };
+        QCOMPARE(names(s.picks), QStringLiteral("New Old")); // the editors' order; what is not available is left out
+        QCOMPARE(names(s.popular), QStringLiteral("Old LikedByMany LovedByFew"));
+        QCOMPARE(names(s.recent), QStringLiteral("New LikedByMany LovedByFew")); // no Steam game, no future date
+        QCOMPARE(names(s.games), QStringLiteral("LikedByMany LovedByFew"));
+    }
+
     void flatpakSizesAreRead()
     {
         const auto sizes =

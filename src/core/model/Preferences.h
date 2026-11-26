@@ -30,6 +30,7 @@ class Preferences : public QObject
     Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
     Q_PROPERTY(int browsePageSize READ browsePageSize WRITE setBrowsePageSize NOTIFY changed)
     Q_PROPERTY(bool browseTiles READ browseTiles WRITE setBrowseTiles NOTIFY changed)
+    Q_PROPERTY(bool showSuggestions READ showSuggestions WRITE setShowSuggestions NOTIFY changed)
     Q_PROPERTY(QStringList gameFolders READ gameFolders WRITE setGameFolders NOTIFY changed)
     Q_PROPERTY(bool trayAutostart READ trayAutostart WRITE setTrayAutostart NOTIFY changed)
     Q_PROPERTY(int updateCheckHours READ updateCheckHours WRITE setUpdateCheckHours NOTIFY changed)
@@ -75,6 +76,9 @@ class Preferences : public QObject
     // Browse shows apps as tiles rather than a list.
     bool browseTiles() const { return m_tiles; }
     void setBrowseTiles(bool v);
+    // Suggested apps on the Overview. The editors' list is fetched from KDE about once a week while this is on.
+    bool showSuggestions() const { return m_suggest; }
+    void setShowSuggestions(bool v);
     static QList<int> pageSizes() { return {50, 100, 250}; }
 
     // Extra folders where Steam, Lutris or Heroic keep their files, for installs that are not in the usual places.
@@ -120,6 +124,7 @@ class Preferences : public QObject
     bool m_steam = true;
     bool m_steamStore = true;
     bool m_tiles = false;
+    bool m_suggest = true;
     QString m_refresh = QStringLiteral("daily");
     bool m_news = true; // reading the distribution news feeds, only when the Updates page asks
     bool m_tray = false;

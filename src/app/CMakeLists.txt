@@ -11,7 +11,7 @@ qt_add_qml_module(wrangler
         qml/InstalledPage.qml
         qml/PlaceholderPage.qml
         qml/SourceBadge.qml
-        qml/StarRating.qml
+        qml/StarRating.qml qml/SuggestionTile.qml
         qml/AppIcon.qml
         qml/OverviewPage.qml
         qml/DetailPage.qml

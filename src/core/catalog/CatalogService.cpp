@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "catalog/CatalogService.h"
+#include "catalog/Ratings.h"
 
 #include "aur/AurRpc.h"
 #include "catalog/CatalogCategories.h"
 #include "catalog/SnapCatalog.h"
 
+#include <QDateTime>
 #include <QFutureWatcher>
 #include <QSet>
 #include <QtConcurrent>
@@ -226,6 +228,63 @@ void CatalogService::browseCategory(const QString &key, const QString &filter, i
         page.apps = browseCategoryBlocking(key, filter, offset, limit, &page.total, bf);
         return page;
     })));
+}
+
+CatalogService::Showcase CatalogService::showcaseBlocking(const QStringList &pickIds, int each) const
+{
+    // Applications from package sources: games kept by a launcher and AUR recipes have no ratings or release data.
+    const quint32 mask = m_settings.sourceMask & ~((1u << int(Source::Game)) | (1u << int(Source::Aur)));
+    const QList<CatalogApp> apps = Matcher(Matcher::defaultSnapMap(), m_overrides).group(m_index.desktopApps(mask));
+    const BrowseCategory *games = Wrangler::browseCategory(QStringLiteral("games"));
+    const qint64 tomorrow = QDateTime::currentSecsSinceEpoch() + 24 * 3600;
+
+    Showcase out;
+    QHash<QString, const CatalogApp *> byId;
+    QList<CatalogApp> rated, released, ratedGames;
+    for (const CatalogApp &a : apps) {
+        byId.insert(ratingKey(a.appstreamId), &a);
+        if (a.released > 0 && a.released < tomorrow) {
+            released.append(a);
+        }
+        if (a.ratingCount > 0) {
+            rated.append(a);
+            bool game = false;
+            for (const QString &category : a.categories) {
+                game = game || (games && games->raw.contains(category));
+            }
+            if (game) {
+                ratedGames.append(a);
+            }
+        }
+    }
+    for (const QString &id : pickIds) {
+        const CatalogApp *a = byId.value(ratingKey(id));
+        if (a && out.picks.size() < each) {
+            out.picks.append(*a);
+        }
+    }
+    // A few perfect scores should not beat thousands of very good ones: each app starts with some middling votes.
+    auto weighted = [](const CatalogApp &a) { return (a.rating * a.ratingCount + 3.0 * 20) / (a.ratingCount + 20); };
+    std::stable_sort(rated.begin(), rated.end(),
+                     [](const CatalogApp &a, const CatalogApp &b) { return a.ratingCount > b.ratingCount; });
+    std::stable_sort(released.begin(), released.end(),
+                     [](const CatalogApp &a, const CatalogApp &b) { return a.released > b.released; });
+    std::stable_sort(ratedGames.begin(), ratedGames.end(),
+                     [&](const CatalogApp &a, const CatalogApp &b) { return weighted(a) > weighted(b); });
+    out.popular = rated.mid(0, each);
+    out.recent = released.mid(0, each);
+    out.games = ratedGames.mid(0, each);
+    return out;
+}
+
+void CatalogService::showcase(const QStringList &pickIds, int each)
+{
+    auto *w = new QFutureWatcher<Showcase>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w] {
+        w->deleteLater();
+        Q_EMIT showcaseReady(w->result());
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this, pickIds, each] { return showcaseBlocking(pickIds, each); })));
 }
 
 void CatalogService::search(const QString &text, const BrowseFilter &bf)
