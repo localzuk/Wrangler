@@ -10,6 +10,7 @@
 #include "aur/PkgbuildReview.h"
 #include "catalog/BrowseFilter.h"
 #include "catalog/CatalogService.h"
+#include "games/GameScanner.h"
 #include "helper/AlpmOps.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
@@ -93,6 +94,8 @@ class InstallController : public QObject
     bool ratingsEnabled() const { return m_prefs->showRatings(); }
     void setOdrsBase(const QString &base) { m_odrsBase = base; }
     void setRatingsCache(const QString &file) { m_ratingsCache = file; }
+    // Where the game launchers are, so the library Steam knows about can be listed under Games. Not set: none listed.
+    void setGamePaths(const GamePaths &paths) { m_gamePaths = paths; }
     bool indexReady() const;
     bool indexBuilding() const { return m_building; }
     QString indexInfo() const;
@@ -191,6 +194,7 @@ class InstallController : public QObject
     QString m_snapSocket = QStringLiteral("/run/snapd.socket");
     QString m_githubApi = QStringLiteral("https://api.github.com");
     QString m_hubCache, m_configFile;
+    std::optional<GamePaths> m_gamePaths;
     TerminalLauncher *m_launcher = nullptr;
     QString m_aurBase = QStringLiteral("https://aur.archlinux.org");
     QString m_reviewDir, m_aurHelperOverride;
@@ -213,6 +217,7 @@ class InstallController : public QObject
     QNetworkAccessManager *m_net = nullptr;
     QString m_odrsBase = QString::fromLatin1(OdrsBase), m_ratingsCache;
     bool m_fetchingRatings = false, m_ratingsWereOn = true;
+    bool m_steamWasOn = true;
     QHash<QString, QVariantMap> m_reviews;
 
   private:

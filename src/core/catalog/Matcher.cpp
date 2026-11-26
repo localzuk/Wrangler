@@ -118,7 +118,8 @@ QList<CatalogApp> Matcher::group(const QList<CatalogEntry> &input) const
         }
         const CatalogEntry &e = entries.at(i);
         const QString norm = CatalogIndex::normalise(e.name);
-        if (norm.isEmpty()) {
+        // A launcher's game is never taken to be a package that happens to share its name ("Portal", say).
+        if (norm.isEmpty() || e.ref.source == Source::Game) {
             continue;
         }
         if (!byName.contains(norm)) {

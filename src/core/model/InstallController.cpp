@@ -3,6 +3,9 @@
 
 #include "model/InstallController.h"
 
+#include "backends/games/GamesBackend.h"
+#include "games/SteamLibrary.h"
+#include "model/IconSource.h"
 #include <QCoreApplication>
 #include <memory>
 
@@ -135,6 +138,7 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
         }
     });
     // Preferences change what is searched and how matches are drawn.
+    m_steamWasOn = m_prefs->steamLibrary();
     connect(m_prefs, &Preferences::changed, this, [this] {
         CatalogService::Settings st = m_catalog->settings();
         st.allowSnapStore = m_prefs->allowSnapStore();
@@ -142,6 +146,12 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
         st.sourceMask = m_prefs->sourceMask();
         m_catalog->setSettings(st);
         m_catalog->setOverrides(m_prefs->matchOverrides());
+        if (m_steamWasOn != m_prefs->steamLibrary()) {
+            m_steamWasOn = m_prefs->steamLibrary();
+            if (m_gamePaths) {
+                rebuildIndex();
+            }
+        }
         if (m_ratingsWereOn != m_prefs->showRatings()) {
             m_ratingsWereOn = m_prefs->showRatings();
             if (m_ratingsWereOn) {
@@ -207,6 +217,38 @@ Alpm::Context InstallController::nativeContext() const
 
 // ---------------------------------------------------------------- index
 
+namespace
+{
+QList<CatalogEntry> steamCatalogue(const GamePaths &paths)
+{
+    QList<CatalogEntry> out;
+    for (const SteamGame &g : steamLibrary(paths)) {
+        CatalogEntry e;
+        e.ref = {Source::Game, g.appid};
+        e.name = g.name;
+        e.summary = !g.oslist.isEmpty() && !g.oslist.contains(QLatin1String("linux"))
+                        ? InstallController::tr("Steam game for Windows: runs on Linux only through Proton")
+                        : InstallController::tr("Steam game");
+        e.origin = g.flatpak ? QStringLiteral("Steam (Flatpak)")
+                   : g.snap  ? QStringLiteral("Steam (Snap)")
+                             : QStringLiteral("Steam");
+        e.base = g.flatpak ? QStringLiteral("flatpak") : g.snap ? QStringLiteral("snap") : QString();
+        e.categories = {QStringLiteral("Game")};
+        e.keywords = QStringLiteral("steam");
+        e.icon = g.icon.isEmpty() ? QString() : IconSource::fileUrl(g.icon);
+        e.hasAppData = true;
+        out.append(e);
+    }
+    return out;
+}
+
+// The name on a listing's badge. The only games listed to install are Steam's, so they say so.
+QString listingSourceName(Source s)
+{
+    return s == Source::Game ? QStringLiteral("Steam") : sourceName(s);
+}
+} // namespace
+
 void InstallController::ensureIndex()
 {
     const QDateTime built = m_catalog->index().builtAt();
@@ -215,6 +257,13 @@ void InstallController::ensureIndex()
         stale = true;
     } else if (!stale && m_prefs->refreshPolicy() == QLatin1String("daily")) {
         stale = built.secsTo(QDateTime::currentDateTime()) > 24 * 3600;
+    }
+    // So is one built before Steam last added games to its library cache.
+    if (!stale && m_gamePaths && m_prefs->refreshPolicy() != QLatin1String("manual")) {
+        for (const SteamRoot &r : steamRoots(*m_gamePaths)) {
+            const QFileInfo cache(r.dir + QStringLiteral("/appcache/librarycache"));
+            stale = stale || (cache.exists() && cache.lastModified() > built);
+        }
     }
     // A package database refreshed since the index was built makes the index wrong, whatever the policy says.
     if (!stale && m_prefs->refreshPolicy() != QLatin1String("manual")) {
@@ -379,6 +428,9 @@ void InstallController::rebuildIndex()
     if (m_prefs->appImageHub()) {
         opts.extra = loadHubCache(m_hubCache);
     }
+    if (m_gamePaths && m_prefs->steamLibrary()) {
+        opts.extra += steamCatalogue(*m_gamePaths);
+    }
     m_catalog->setBuildOptions(opts);
     Q_EMIT indexChanged();
     m_catalog->rebuild();
@@ -513,9 +565,16 @@ QString InstallController::installedKeyFor(const CatalogEntry &e) const
             }
             break;
         case Source::Game:
+            if (it.ref.source == Source::Game) {
+                const GamesBackend::Parsed p = GamesBackend::parseItemId(it.ref.id);
+                if (p.launcher == QLatin1String("steam") && p.id == e.ref.id) {
+                    return ItemListModel::refKey(it.ref);
+                }
+            }
+            break;
         case Source::Container:
         case Source::Unmanaged:
-            break; // none of these is installed from a catalogue
+            break; // neither is installed from a catalogue
         }
     }
     return {};
@@ -570,7 +629,7 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
         members.append(
             QVariantMap{{QStringLiteral("key"), e.key()},
                         {QStringLiteral("source"), int(e.ref.source)},
-                        {QStringLiteral("sourceName"), sourceName(e.ref.source)},
+                        {QStringLiteral("sourceName"), listingSourceName(e.ref.source)},
                         {QStringLiteral("ref"), e.ref.id},
                         {QStringLiteral("name"), e.name},
                         {QStringLiteral("version"), e.version},
@@ -585,7 +644,9 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
                         {QStringLiteral("recommended"), e.key() == recommended},
                         {QStringLiteral("unverified"), e.ref.source == Source::AppImage || e.ref.source == Source::Aur},
                         {QStringLiteral("needsReview"), e.ref.source == Source::Aur},
-                        {QStringLiteral("details"), e.details}});
+                        {QStringLiteral("details"), e.details},
+                        // For a game: which copy of the launcher has it ("", "flatpak" or "snap").
+                        {QStringLiteral("variant"), e.ref.source == Source::Game ? e.base : QString()}});
     }
     return {{QStringLiteral("key"), app.key},
             {QStringLiteral("name"), app.name},
@@ -647,7 +708,7 @@ InstallController::PlanBundle InstallController::computePlan(const CatalogEntry 
     PlanBundle b;
     QVariantMap &m = b.map;
     m[QStringLiteral("source")] = int(e.ref.source);
-    m[QStringLiteral("sourceName")] = sourceName(e.ref.source);
+    m[QStringLiteral("sourceName")] = listingSourceName(e.ref.source);
     m[QStringLiteral("key")] = e.key();
     m[QStringLiteral("name")] = e.name;
     QVariantList items;
@@ -1051,8 +1112,13 @@ InstallController::PlanBundle InstallController::computePlan(const CatalogEntry 
         break;
     }
     case Source::Game:
-        m[QStringLiteral("ok")] = false;
-        m[QStringLiteral("error")] = tr("Games are installed from their own launcher.");
+        // Steam does the installing: it asks where to put the game and shows the size before anything is downloaded.
+        m[QStringLiteral("ok")] = true;
+        m[QStringLiteral("launcher")] = QStringLiteral("steam");
+        m[QStringLiteral("sandbox")] =
+            sandboxFor(QStringLiteral("none"),
+                       tr("Steam installs and updates this game. It asks where to put it and shows the size first."));
+        m[QStringLiteral("commands")] = QStringList{QStringLiteral("steam steam://install/%1").arg(e.ref.id)};
         break;
     case Source::Container:
         m[QStringLiteral("ok")] = false;

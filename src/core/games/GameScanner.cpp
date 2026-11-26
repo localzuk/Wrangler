@@ -285,21 +285,6 @@ QString firstExisting(const QString &dir, const QStringList &names)
 
 // ---------------------------------------------------------------- Steam
 
-// Steam keeps a small icon (named by its hash) and bigger art for each game in its library cache.
-QString steamIcon(const QString &root, const QString &appid)
-{
-    const QString dir = root + QStringLiteral("/appcache/librarycache/") + appid;
-    static const QRegularExpression hashed(QStringLiteral("^[0-9a-f]{40}\\.(jpg|png)$"));
-    const QStringList files = QDir(dir).entryList(QDir::Files, QDir::Name);
-    for (const QString &f : files) {
-        if (hashed.match(f).hasMatch()) {
-            return dir + QLatin1Char('/') + f;
-        }
-    }
-    return firstExisting(
-        dir, {QStringLiteral("library_600x900.jpg"), QStringLiteral("logo.png"), QStringLiteral("header.jpg")});
-}
-
 bool isSteamRuntimeName(const QString &name)
 {
     static const QRegularExpression re(
@@ -309,31 +294,9 @@ bool isSteamRuntimeName(const QString &name)
 
 void scanSteam(const GamePaths &p, QList<GameEntry> &out)
 {
-    struct Root {
-        QString dir;
-        bool flatpak;
-        bool snap;
-    };
-    QList<Root> roots{{p.data() + QStringLiteral("/Steam"), false, false},
-                      {p.home + QStringLiteral("/.steam/steam"), false, false},
-                      {p.home + QStringLiteral("/.steam/root"), false, false},
-                      {p.home + QStringLiteral("/.var/app/com.valvesoftware.Steam/.local/share/Steam"), true, false},
-                      {p.home + QStringLiteral("/snap/steam/common/.local/share/Steam"), false, true}};
-    for (const QString &extra : p.extraFolders) {
-        if (classifyLauncherFolder(extra) == QLatin1String("steam")) {
-            // A steamapps folder itself (not its parent) was chosen: its parent is the library.
-            roots.append(
-                {QFileInfo(extra).fileName() == QLatin1String("steamapps") ? QFileInfo(extra).absolutePath() : extra,
-                 false, false});
-        }
-    }
-    QSet<QString> seenLibraries, seenRoots;
-    for (const Root &r : roots) {
-        const QString canon = QFileInfo(r.dir).canonicalFilePath();
-        if (canon.isEmpty() || seenRoots.contains(canon)) {
-            continue;
-        }
-        seenRoots.insert(canon);
+    QSet<QString> seenLibraries;
+    for (const SteamRoot &r : steamRoots(p)) {
+        const QString canon = r.dir;
         QStringList libraries{canon};
         const VdfNode lf = parseVdf(readFile(canon + QStringLiteral("/steamapps/libraryfolders.vdf")));
         if (const VdfNode *folders = lf.child(QStringLiteral("libraryfolders"))) {
@@ -1161,6 +1124,49 @@ void scanItch(const GamePaths &p, QList<GameEntry> &out)
 }
 
 } // namespace
+
+// Steam keeps a small icon (named by its hash) and bigger art for each game in its library cache.
+QString steamIcon(const QString &root, const QString &appid)
+{
+    const QString dir = root + QStringLiteral("/appcache/librarycache/") + appid;
+    static const QRegularExpression hashed(QStringLiteral("^[0-9a-f]{40}\\.(jpg|png)$"));
+    const QStringList files = QDir(dir).entryList(QDir::Files, QDir::Name);
+    for (const QString &f : files) {
+        if (hashed.match(f).hasMatch()) {
+            return dir + QLatin1Char('/') + f;
+        }
+    }
+    return firstExisting(
+        dir, {QStringLiteral("library_600x900.jpg"), QStringLiteral("logo.png"), QStringLiteral("header.jpg")});
+}
+
+QList<SteamRoot> steamRoots(const GamePaths &p)
+{
+    QList<SteamRoot> roots{
+        {p.data() + QStringLiteral("/Steam"), false, false},
+        {p.home + QStringLiteral("/.steam/steam"), false, false},
+        {p.home + QStringLiteral("/.steam/root"), false, false},
+        {p.home + QStringLiteral("/.var/app/com.valvesoftware.Steam/.local/share/Steam"), true, false},
+        {p.home + QStringLiteral("/snap/steam/common/.local/share/Steam"), false, true}};
+    for (const QString &extra : p.extraFolders) {
+        if (classifyLauncherFolder(extra) == QLatin1String("steam")) {
+            // A steamapps folder itself (not its parent) was chosen: its parent is the library.
+            roots.append(
+                {QFileInfo(extra).fileName() == QLatin1String("steamapps") ? QFileInfo(extra).absolutePath() : extra,
+                 false, false});
+        }
+    }
+    QList<SteamRoot> out;
+    QSet<QString> seen;
+    for (SteamRoot r : std::as_const(roots)) {
+        r.dir = QFileInfo(r.dir).canonicalFilePath();
+        if (!r.dir.isEmpty() && !seen.contains(r.dir)) {
+            seen.insert(r.dir);
+            out.append(r);
+        }
+    }
+    return out;
+}
 
 QList<GameEntry> scanSteamGames(const GamePaths &paths)
 {

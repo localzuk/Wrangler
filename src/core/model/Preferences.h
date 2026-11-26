@@ -24,6 +24,7 @@ class Preferences : public QObject
     Q_PROPERTY(bool includeAur READ includeAur WRITE setIncludeAur NOTIFY changed)
     Q_PROPERTY(bool appImageHub READ appImageHub WRITE setAppImageHub NOTIFY changed)
     Q_PROPERTY(bool showRatings READ showRatings WRITE setShowRatings NOTIFY changed)
+    Q_PROPERTY(bool steamLibrary READ steamLibrary WRITE setSteamLibrary NOTIFY changed)
     Q_PROPERTY(bool checkNews READ checkNews WRITE setCheckNews NOTIFY changed)
     Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
     Q_PROPERTY(int browsePageSize READ browsePageSize WRITE setBrowsePageSize NOTIFY changed)
@@ -55,6 +56,9 @@ class Preferences : public QObject
     void setAppImageHub(bool v);
     // Ratings and reviews are fetched from odrs.gnome.org (see catalog/Ratings.h).
     bool showRatings() const { return m_ratings; }
+    // List the games in the Steam library on this machine under Browse. Read from Steam's own files; nothing is asked.
+    bool steamLibrary() const { return m_steam; }
+    void setSteamLibrary(bool v);
     void setShowRatings(bool v);
     bool checkNews() const { return m_news; }
     void setCheckNews(bool v);
@@ -105,6 +109,7 @@ class Preferences : public QObject
     bool m_aur = false; // the AUR sends search words to aur.archlinux.org and offers unreviewed recipes: opt-in
     bool m_hub = false; // the community catalogue is unverified, so it is opt-in
     bool m_ratings = true;
+    bool m_steam = true;
     QString m_refresh = QStringLiteral("daily");
     bool m_news = true; // reading the distribution news feeds, only when the Updates page asks
     bool m_tray = false;

@@ -49,7 +49,7 @@ Kirigami.Dialog {
             const p = Object.assign({}, dialog.plans);
             p[memberKey] = plan;
             dialog.plans = p;
-            if (plan.ok && (dialog.detailKey === "" || plan.review !== undefined)) {
+            if (plan.ok && plan.launcher === undefined && (dialog.detailKey === "" || plan.review !== undefined)) {
                 // An AUR recipe is shown first, because reading it is the point.
                 dialog.detailKey = memberKey;
                 dialog.installer.showPlanGraph(memberKey);
@@ -118,6 +118,7 @@ Kirigami.Dialog {
                     readonly property var plan: dialog.plans[modelData.key]
                     readonly property bool classic: plan !== undefined && plan.classic === true
                     readonly property bool aur: plan !== undefined && plan.review !== undefined
+                    readonly property bool game: modelData.source === 5 // installed by its launcher
                     readonly property bool readIt: dialog.reviewed[modelData.key] === true
                     readonly property bool accepted: dialog.consent[modelData.key] === true
                     readonly property bool canInstall: plan !== undefined && plan.ok === true && (!modelData.installed || modelData.updateAvailable === true)
@@ -160,12 +161,13 @@ Kirigami.Dialog {
                             spacing: Kirigami.Units.smallSpacing
                             QQC2.Label {
                                 Layout.fillWidth: true
+                                visible: !col.game
                                 wrapMode: Text.Wrap
                                 font.bold: true
                                 text: col.plan ? i18np("Adds %1 item", "Adds %1 items", col.plan.newCount) + (col.plan.upgradeCount > 0 ? i18np(", upgrades %1", ", upgrades %1", col.plan.upgradeCount) : "") : ""
                             }
-                            QQC2.Label { text: col.plan ? (col.plan.sizeUnknown ? i18n("Download and size: known only after the build") : i18n("Download: %1", Qt.locale().formattedDataSize(col.plan.downloadBytes))) : "" }
-                            QQC2.Label { visible: col.plan && !col.plan.sizeUnknown; text: col.plan ? i18n("Disk space: %1%2", col.plan.deltaBytes >= 0 ? "+" : "−", Qt.locale().formattedDataSize(Math.abs(col.plan.deltaBytes))) : "" }
+                            QQC2.Label { visible: !col.game; text: col.plan ? (col.plan.sizeUnknown ? i18n("Download and size: known only after the build") : i18n("Download: %1", Qt.locale().formattedDataSize(col.plan.downloadBytes))) : "" }
+                            QQC2.Label { visible: !col.game && col.plan && !col.plan.sizeUnknown; text: col.plan ? i18n("Disk space: %1%2", col.plan.deltaBytes >= 0 ? "+" : "−", Qt.locale().formattedDataSize(Math.abs(col.plan.deltaBytes))) : "" }
                             RowLayout {
                                 Kirigami.Icon {
                                     source: col.plan ? (col.plan.sandbox.level === "sandboxed" ? "security-high" : col.plan.sandbox.level === "partial" ? "security-medium" : "security-low") : ""
@@ -202,6 +204,7 @@ Kirigami.Dialog {
                                 onToggled: { const c = Object.assign({}, dialog.consent); c[col.modelData.key] = checked; dialog.consent = c; }
                             }
                             QQC2.Button {
+                                visible: !col.game
                                 text: dialog.detailKey === col.modelData.key ? i18n("Hide details") : i18n("Show what gets added")
                                 flat: true
                                 icon.name: "view-list-tree"
@@ -217,11 +220,19 @@ Kirigami.Dialog {
                             text: col.modelData.installed && col.modelData.updateAvailable === true
                                 ? (dialog.installer.dryRun ? i18n("Dry run: update in a terminal") : i18n("Update to %1 in a terminal", col.modelData.version))
                                 : col.modelData.installed ? i18n("Installed") : (col.aur ? (dialog.installer.dryRun ? i18n("Dry run: build in a terminal") : i18n("Build in a terminal"))
+                                : col.game ? i18n("Install in Steam")
                                 : (dialog.installedMember ? i18n("Switch to %1", col.modelData.sourceName) : (dialog.installer.dryRun ? i18n("Dry run") : i18n("Install"))))
                             icon.name: dialog.installedMember ? "exchange-positions" : "download"
                             highlighted: col.modelData.recommended
                             enabled: col.canInstall
                             onClicked: {
+                                if (col.game) {
+                                    if (dialog.installer.dryRun)
+                                        applicationWindow().showPassiveNotification(i18n("Dry run: Steam was not asked to install anything."));
+                                    else if (applicationWindow().gamesModel.installSteam(col.modelData.ref, col.modelData.variant))
+                                        dialog.close();
+                                    return;
+                                }
                                 const id = col.aur
                                     ? dialog.installer.installAur(col.modelData.key, col.readIt)
                                     : (dialog.installedMember

@@ -60,6 +60,16 @@ QList<GameEntry> scanGames(const GamePaths &paths);
 void measureSizes(QList<GameEntry> &entries);
 qint64 directorySize(const QString &path);
 
+// The Steam folders on this machine (canonical paths, each once), and which copy of Steam owns each.
+struct SteamRoot {
+    QString dir;
+    bool flatpak = false;
+    bool snap = false;
+};
+QList<SteamRoot> steamRoots(const GamePaths &paths);
+// The small icon (or other art) Steam has cached for a game under that folder; empty if none.
+QString steamIcon(const QString &root, const QString &appid);
+
 // Only Steam's side of scanGames(): fast (it reads small manifest files), for the Updates page. Entries whose
 // updateBytes is not -1 are the ones Steam has recorded an update for.
 QList<GameEntry> scanSteamGames(const GamePaths &paths);

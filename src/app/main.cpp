@@ -324,6 +324,7 @@ int main(int argc, char *argv[])
                                 : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)) +
                            u"/wrangler/aur-reviewed"_s);
     if (!parser.isSet(fakeOpt)) {
+        installer.setGamePaths(currentGamePaths());
         installer.ensureIndex();
     }
     // Keep the browse results' "installed" marks honest after anything changes.
@@ -372,6 +373,8 @@ int main(int argc, char *argv[])
             }
             gamesModel.setPaths(gp);
             if (!parser.isSet(fakeOpt)) {
+                installer.setGamePaths(gp);
+                installer.rebuildIndex();
                 updates.setGamePaths(gp);
                 updates.check();
             }

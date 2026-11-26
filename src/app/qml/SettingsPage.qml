@@ -135,6 +135,15 @@ Kirigami.ScrollablePage {
             text: i18n("Ratings and reviews come from ODRS, the Open Desktop Ratings Service at odrs.gnome.org, which Flathub apps, GNOME Software and Discover use too. Wrangler downloads the whole ratings table about once a week, which says nothing about what you look at. Opening an app's install window asks ODRS for that app's reviews by its id, and nothing else. Reviews are written by anyone and are shown as plain text. Switch this off and Wrangler asks ODRS nothing.")
         }
         QQC2.Switch {
+            text: i18n("List my Steam games in Browse")
+            checked: page.prefs.steamLibrary
+            onToggled: page.prefs.steamLibrary = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("Read from the files Steam keeps on this computer, with no sign-in and nothing sent anywhere. It lists the games Steam has fetched library pictures for here, so one you have never seen in Steam on this computer can be missing. Installing opens Steam, which asks before downloading.")
+        }
+        QQC2.Switch {
             text: i18n("Include the AppImageHub community catalogue")
             checked: page.prefs.appImageHub
             onToggled: page.prefs.appImageHub = checked

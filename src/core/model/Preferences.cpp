@@ -98,6 +98,7 @@ Preferences::Preferences(const QString &file, QObject *parent)
     m_aur = s.value(QStringLiteral("includeAur"), false).toBool();
     m_hub = s.value(QStringLiteral("appImageHub"), false).toBool();
     m_ratings = s.value(QStringLiteral("showRatings"), true).toBool();
+    m_steam = s.value(QStringLiteral("steamLibrary"), true).toBool();
     m_refresh = s.value(QStringLiteral("refresh"), QStringLiteral("daily")).toString();
     m_news = s.value(QStringLiteral("checkNews"), true).toBool();
     m_tray = s.value(QStringLiteral("tray"), false).toBool();
@@ -127,6 +128,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("includeAur"), m_aur);
     s.setValue(QStringLiteral("appImageHub"), m_hub);
     s.setValue(QStringLiteral("showRatings"), m_ratings);
+    s.setValue(QStringLiteral("steamLibrary"), m_steam);
     s.setValue(QStringLiteral("refresh"), m_refresh);
     s.setValue(QStringLiteral("checkNews"), m_news);
     s.setValue(QStringLiteral("tray"), m_tray);
@@ -326,6 +328,16 @@ QList<Source> Preferences::orderFor(const QStringList &categories) const
     return out;
 }
 
+void Preferences::setSteamLibrary(bool v)
+{
+    if (m_steam == v) {
+        return;
+    }
+    m_steam = v;
+    save();
+    Q_EMIT changed();
+}
+
 quint32 Preferences::sourceMask() const
 {
     quint32 mask = 0;
@@ -337,6 +349,9 @@ quint32 Preferences::sourceMask() const
     }
     if (m_aur) {
         mask |= 1u << int(Source::Aur); // a source of its own: it is only searched when the user has switched it on
+    }
+    if (m_steam) {
+        mask |= 1u << int(Source::Game); // likewise: Steam's library, switched separately from the package sources
     }
     return mask;
 }

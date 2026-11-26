@@ -35,6 +35,8 @@ class GamesController : public QObject
     // Opens the launcher that manages this entry (Steam on the game's own page). False if it could not be started.
     // `variant` is "", "flatpak" or "snap": which copy of the launcher manages it.
     Q_INVOKABLE bool modify(const QString &launcher, const QString &id, const QString &variant = {});
+    // Asks Steam to install a game (it shows its own window and waits for a yes). False if it could not be asked.
+    Q_INVOKABLE bool installSteam(const QString &appid, const QString &variant = {});
     // What a folder the user is adding is: "Steam", "Lutris", "Heroic", "CurseForge", "Prism Launcher", "Bottles",
     // "itch.io app", or empty if it is none of them.
     Q_INVOKABLE QString describeFolder(const QString &path) const;

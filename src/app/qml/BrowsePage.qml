@@ -145,7 +145,7 @@ Kirigami.Page {
 
             readonly property var sourceChoices: [
                 { bit: 0, name: i18n("pacman") }, { bit: 1, name: i18n("AUR") }, { bit: 2, name: i18n("Flatpak") },
-                { bit: 3, name: i18n("Snap") }, { bit: 4, name: i18n("AppImage") }
+                { bit: 3, name: i18n("Snap") }, { bit: 4, name: i18n("AppImage") }, { bit: 5, name: i18n("Steam") }
             ]
             function toggleSource(bit) {
                 page.installer.setFilter(page.installer.filterSources ^ (1 << bit), page.installer.filterLicense,

@@ -110,6 +110,13 @@ QString GamesController::describeFolder(const QString &path) const
     return l ? QString::fromLatin1(l->name) : QString();
 }
 
+bool GamesController::installSteam(const QString &appid, const QString &variant)
+{
+    bool numeric = false;
+    appid.toUInt(&numeric);
+    return numeric && modify(QStringLiteral("steam"), QStringLiteral("install:") + appid, variant);
+}
+
 bool GamesController::modify(const QString &launcher, const QString &id, const QString &variant)
 {
     const LauncherInfo *l = find(launcher);
@@ -129,9 +136,10 @@ bool GamesController::modify(const QString &launcher, const QString &id, const Q
         bool numeric = false;
         id.toLongLong(&numeric);
         // The game's own page in Steam has Properties and Uninstall under the gear menu.
-        args << (numeric                            ? QStringLiteral("steam://nav/games/details/") + id
-                 : id == QLatin1String("downloads") ? QStringLiteral("steam://open/downloads")
-                                                    : QStringLiteral("steam://open/main"));
+        args << (id.startsWith(QLatin1String("install:")) ? QStringLiteral("steam://install/") + id.mid(8)
+                 : numeric                                ? QStringLiteral("steam://nav/games/details/") + id
+                 : id == QLatin1String("downloads")       ? QStringLiteral("steam://open/downloads")
+                                                          : QStringLiteral("steam://open/main"));
     }
     bool ok = false;
     if (useSnap) {
