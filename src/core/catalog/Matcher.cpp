@@ -194,6 +194,9 @@ QList<CatalogApp> Matcher::group(const QList<CatalogEntry> &input) const
                 app.rating = e.rating;
                 app.ratingCount = e.ratingCount;
             }
+            if (e.installedSize > 0 && (app.size == 0 || e.installedSize < app.size)) {
+                app.size = e.installedSize;
+            }
             app.members.append(e);
             // Certain when the member shares a stronger key with another member; otherwise it rode in on the name.
             bool strong = members.size() == 1;

@@ -3,7 +3,7 @@
 
 # Maintainer: Tony Ayre <me@tonyayre.net>
 pkgname=wrangler
-pkgver=0.12.0
+pkgver=0.13.0
 pkgrel=1
 pkgdesc='See, understand and control all software on a KDE Plasma machine'
 arch=(x86_64)

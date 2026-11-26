@@ -150,6 +150,21 @@ bool BrowseFilter::passes(const CatalogApp &app) const
     return true;
 }
 
+namespace
+{
+// Where an app sorts "by source": the first of its sources in Source order, among those the filter lets through.
+int firstSource(const CatalogApp &app, quint32 sources)
+{
+    int first = 1000;
+    for (const CatalogEntry &e : app.members) {
+        if (sources == 0 || (sources & (1u << int(e.ref.source)))) {
+            first = std::min(first, int(e.ref.source));
+        }
+    }
+    return first;
+}
+} // namespace
+
 void BrowseFilter::order(QList<CatalogApp> &apps, bool byNameWhenDefault) const
 {
     auto byName = [](const CatalogApp &a, const CatalogApp &b) {
@@ -175,6 +190,28 @@ void BrowseFilter::order(QList<CatalogApp> &apps, bool byNameWhenDefault) const
             }
             if (ra && a.ratingCount != b.ratingCount) {
                 return a.ratingCount > b.ratingCount; // equally good: the one more people agree on first
+            }
+            return byName(a, b);
+        });
+        break;
+    case NameReversed:
+        std::stable_sort(apps.begin(), apps.end(),
+                         [&](const CatalogApp &a, const CatalogApp &b) { return byName(b, a); });
+        break;
+    case BySource:
+        std::stable_sort(apps.begin(), apps.end(), [&](const CatalogApp &a, const CatalogApp &b) {
+            const int sa = firstSource(a, sources), sb = firstSource(b, sources);
+            return sa != sb ? sa < sb : byName(a, b);
+        });
+        break;
+    case Largest:
+    case Smallest:
+        std::stable_sort(apps.begin(), apps.end(), [&](const CatalogApp &a, const CatalogApp &b) {
+            if ((a.size > 0) != (b.size > 0)) {
+                return a.size > 0; // known before unknown, either way round
+            }
+            if (a.size != b.size) {
+                return sort == Largest ? a.size > b.size : a.size < b.size;
             }
             return byName(a, b);
         });

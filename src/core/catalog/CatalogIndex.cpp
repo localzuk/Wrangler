@@ -84,7 +84,7 @@ CatalogEntry fromRow(QSqlQuery &q)
     return e;
 }
 
-constexpr int SchemaVersion = 4; // 2: licence, rating columns; 3: Steam games; 4: their descriptions
+constexpr int SchemaVersion = 5; // 2: licence, rating; 3: Steam games; 4: their descriptions; 5: Flatpak sizes
 
 constexpr auto Columns = "id, source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
                          "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, "
@@ -232,6 +232,30 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
     }
 }
 
+// AppStream gives no sizes, but Flatpak keeps its remotes' lists on this machine: read those (--cached: no network).
+void addFlatpakSizes(QList<CatalogEntry> &flatpaks)
+{
+    QHash<QString, QPair<qint64, qint64>> sizes;
+    for (const QString &installation : {QStringLiteral("--user"), QStringLiteral("--system")}) {
+        QProcess p;
+        p.start(QStringLiteral("flatpak"),
+                {QStringLiteral("remote-ls"), QStringLiteral("--cached"), installation, QStringLiteral("--all"),
+                 QStringLiteral("--columns=ref,installed-size,download-size")});
+        if (p.waitForFinished(30000) && p.exitCode() == 0) {
+            sizes.insert(CatalogIndex::parseFlatpakSizes(p.readAllStandardOutput()));
+        } else {
+            p.kill();
+        }
+    }
+    for (CatalogEntry &e : flatpaks) {
+        const auto it = sizes.constFind(e.ref.id);
+        if (it != sizes.constEnd()) {
+            e.installedSize = it->first;
+            e.downloadSize = it->second;
+        }
+    }
+}
+
 // All packages in the sync repositories; the first repository that has a name wins, as with pacman.
 QList<CatalogEntry> collectPacman(const CatalogIndex::BuildOptions &o)
 {
@@ -277,6 +301,38 @@ QList<CatalogEntry> collectPacman(const CatalogIndex::BuildOptions &o)
     return out;
 }
 } // namespace
+
+QHash<QString, QPair<qint64, qint64>> CatalogIndex::parseFlatpakSizes(const QByteArray &output)
+{
+    // Sizes are written for people: "685.2 MB", with a non-breaking space, in powers of 1000.
+    static const QRegularExpression size(
+        QStringLiteral("^\\s*([0-9]+(?:[.,][0-9]+)?)[\\s\\x{00a0}]*([kMGT]?B|bytes?)"));
+    auto bytes = [&](const QString &text) -> qint64 {
+        const QRegularExpressionMatch m = size.match(text);
+        if (!m.hasMatch()) {
+            return 0;
+        }
+        const QString unit = m.captured(2);
+        const double factor = unit == QLatin1String("kB")   ? 1e3
+                              : unit == QLatin1String("MB") ? 1e6
+                              : unit == QLatin1String("GB") ? 1e9
+                              : unit == QLatin1String("TB") ? 1e12
+                                                            : 1;
+        return qint64(m.captured(1).replace(QLatin1Char(','), QLatin1Char('.')).toDouble() * factor);
+    };
+    QHash<QString, QPair<qint64, qint64>> out;
+    for (const QString &line : QString::fromUtf8(output).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QStringList cols = line.split(QLatin1Char('\t'));
+        if (cols.size() >= 3) {
+            QString ref = cols.at(0).trimmed();
+            if (ref.count(QLatin1Char('/')) == 2) {
+                ref.prepend(QStringLiteral("app/")); // some versions leave the kind off
+            }
+            out.insert(ref, {bytes(cols.at(1)), bytes(cols.at(2))});
+        }
+    }
+    return out;
+}
 
 QString CatalogIndex::normalise(const QString &s)
 {
@@ -623,6 +679,7 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
     QList<CatalogEntry> flatpaks;
     if (opt.readAppStream) {
         collectAppStream(meta, flatpaks);
+        addFlatpakSizes(flatpaks);
     }
     if (opt.readPacman) {
         entries = collectPacman(opt);

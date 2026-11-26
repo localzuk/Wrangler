@@ -404,7 +404,7 @@ void InstallController::setFilter(int sources, const QString &license, double mi
     f.sources = quint32(qMax(0, sources));
     f.license = license;
     f.minRating = m_prefs->showRatings() ? qBound(0.0, minRating, 5.0) : 0.0;
-    f.sort = BrowseFilter::Sort(qBound(0, sort, int(BrowseFilter::Reviews)));
+    f.sort = BrowseFilter::Sort(qBound(0, sort, int(BrowseFilter::NameReversed)));
     if (!m_prefs->showRatings() && (f.sort == BrowseFilter::Rating || f.sort == BrowseFilter::Reviews)) {
         f.sort = BrowseFilter::Default;
     }
@@ -687,6 +687,7 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
             {QStringLiteral("rating"), app.rating},
             {QStringLiteral("ratingCount"), app.ratingCount},
             {QStringLiteral("hasReviews"), !app.appstreamId.isEmpty()},
+            {QStringLiteral("size"), app.size},
             {QStringLiteral("uncertain"), app.uncertain()},
             {QStringLiteral("installed"), anyInstalled},
             {QStringLiteral("installedVersion"), installedVersion},

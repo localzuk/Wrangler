@@ -12,6 +12,8 @@ Kirigami.Page {
     required property QtObject installer
     required property QtObject inventory
     required property QtObject removal
+    readonly property QtObject prefs: installer.preferences
+    readonly property bool tiles: prefs.browseTiles // apps as tiles rather than a list
 
     title: i18n("Browse")
     padding: 0
@@ -155,20 +157,18 @@ Kirigami.Page {
                 page.installer.setFilter(page.installer.filterSources, license, minRating, sort);
             }
 
-            Row {
-                spacing: 0
-                QQC2.Label { text: i18n("From"); opacity: 0.7; anchors.verticalCenter: parent.verticalCenter; rightPadding: Kirigami.Units.smallSpacing }
-                Repeater {
-                    model: filters.sourceChoices
-                    delegate: QQC2.Button {
-                        required property var modelData
-                        flat: !checked
-                        checkable: true
-                        text: modelData.name
-                        checked: (page.installer.filterSources & (1 << modelData.bit)) !== 0
-                        onClicked: filters.toggleSource(modelData.bit)
-                        Accessible.name: i18n("Only show apps from %1", modelData.name)
-                    }
+            // Straight into the wrapping row: six sources side by side do not fit a narrow window.
+            QQC2.Label { text: i18n("From"); opacity: 0.7; height: licenseBox.height; verticalAlignment: Text.AlignVCenter }
+            Repeater {
+                model: filters.sourceChoices
+                delegate: QQC2.Button {
+                    required property var modelData
+                    flat: !checked
+                    checkable: true
+                    text: modelData.name
+                    checked: (page.installer.filterSources & (1 << modelData.bit)) !== 0
+                    onClicked: filters.toggleSource(modelData.bit)
+                    Accessible.name: i18n("Only show apps from %1", modelData.name)
                 }
             }
             QQC2.ComboBox {
@@ -199,7 +199,11 @@ Kirigami.Page {
                 readonly property var orders: {
                     const list = [
                         { value: 0, name: page.activeCategory !== "" ? i18n("Order: A to Z") : i18n("Order: best match") },
-                        { value: 1, name: i18n("Order: name") }
+                        { value: 1, name: i18n("Order: name") },
+                        { value: 7, name: i18n("Order: name, Z to A") },
+                        { value: 4, name: i18n("Order: source") },
+                        { value: 5, name: i18n("Order: largest first") },
+                        { value: 6, name: i18n("Order: smallest first") }
                     ];
                     if (page.installer.ratingsEnabled) {
                         list.push({ value: 2, name: i18n("Order: rating") });
@@ -211,6 +215,27 @@ Kirigami.Page {
                 textRole: "name"
                 currentIndex: Math.max(0, orders.findIndex(o => o.value === page.installer.filterSort))
                 onActivated: index => filters.apply(page.installer.filterLicense, page.installer.filterMinRating, orders[index].value)
+            }
+            Row {
+                spacing: 0
+                QQC2.ToolButton {
+                    icon.name: "view-list-details"
+                    checkable: true
+                    checked: !page.tiles
+                    onClicked: { page.prefs.browseTiles = false; checked = Qt.binding(() => !page.tiles); }
+                    Accessible.name: i18n("Show as a list")
+                    QQC2.ToolTip.text: Accessible.name
+                    QQC2.ToolTip.visible: hovered
+                }
+                QQC2.ToolButton {
+                    icon.name: "view-list-icons"
+                    checkable: true
+                    checked: page.tiles
+                    onClicked: { page.prefs.browseTiles = true; checked = Qt.binding(() => page.tiles); }
+                    Accessible.name: i18n("Show as tiles")
+                    QQC2.ToolTip.text: Accessible.name
+                    QQC2.ToolTip.visible: hovered
+                }
             }
             QQC2.ToolButton {
                 visible: page.installer.filterActive
@@ -287,6 +312,7 @@ Kirigami.Page {
     QQC2.ScrollView {
         id: resultsScroll
         anchors.fill: parent
+        clip: true // cards must not draw over the pager below
         contentWidth: availableWidth
         padding: Kirigami.Units.largeSpacing
 
@@ -383,136 +409,191 @@ Kirigami.Page {
                                                    : i18n("Try fewer words, or check which sources are enabled in Settings."))
             }
 
-            Repeater {
-                model: page.installer.results
-                delegate: Kirigami.AbstractCard {
-                    id: card
-                    required property var modelData
-                    Layout.fillWidth: true
-                    showClickFeedback: true
-                    onClicked: chooser.openFor(Object.assign({}, modelData, { summary: card.summary }))
+            // A list is a grid one column wide; tiles are as many columns as fit.
+            GridLayout {
+                id: appGrid
+                Layout.fillWidth: true
+                columns: page.tiles ? Math.max(1, Math.floor((width + columnSpacing) / (Kirigami.Units.gridUnit * 13 + columnSpacing))) : 1
+                columnSpacing: Kirigami.Units.largeSpacing
+                rowSpacing: Kirigami.Units.largeSpacing
+                uniformCellWidths: true
+                visible: page.installer.results.length > 0
 
-                    // A game without a description asks for one once it has stayed on screen for a moment.
-                    property string fetched: ""
-                    readonly property string summary: fetched !== "" ? fetched : modelData.summary
-                    readonly property bool onScreen: {
-                        const view = resultsScroll.contentItem;
-                        const top = card.y + (card.parent ? card.parent.y : 0);
-                        return view !== null && card.height > 0 && top + card.height > view.contentY && top < view.contentY + view.height;
-                    }
-                    Timer {
-                        interval: 500
-                        running: card.onScreen && (card.modelData.steamId ?? "") !== "" && card.fetched === ""
-                        onTriggered: page.installer.wantDescription(card.modelData.steamId)
-                    }
-                    Connections {
-                        target: page.installer
-                        enabled: (card.modelData.steamId ?? "") !== ""
-                        function onDescriptionReady(appid, text) { if (appid === card.modelData.steamId) card.fetched = text; }
-                    }
+                Repeater {
+                    model: page.installer.results
+                    delegate: Kirigami.AbstractCard {
+                        id: card
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.fillHeight: page.tiles
+                        Layout.preferredWidth: page.tiles ? 1 : -1
+                        readonly property string sizeText: modelData.size > 0 ? Qt.locale().formattedDataSize(modelData.size) : ""
+                        showClickFeedback: true
+                        onClicked: chooser.openFor(Object.assign({}, modelData, { summary: card.summary }))
 
-                    contentItem: RowLayout {
-                        spacing: Kirigami.Units.largeSpacing
-                        AppIcon {
-                            iconSource: card.modelData.icon ?? ""
-                            size: Kirigami.Units.iconSizes.large
-                            Layout.alignment: Qt.AlignTop
+                        // A game without a description asks for one once it has stayed on screen for a moment.
+                        property string fetched: ""
+                        readonly property string summary: fetched !== "" ? fetched : modelData.summary
+                        readonly property bool onScreen: {
+                            const view = resultsScroll.contentItem;
+                            const top = card.y + appGrid.y + (appGrid.parent ? appGrid.parent.y : 0);
+                            return view !== null && card.height > 0 && top + card.height > view.contentY && top < view.contentY + view.height;
                         }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: Kirigami.Units.smallSpacing
-                            RowLayout {
-                                Kirigami.Heading { level: 3; text: card.modelData.name; Layout.fillWidth: true; elide: Text.ElideRight }
-                                Kirigami.Icon {
-                                    visible: card.modelData.installed
-                                    source: "dialog-ok-apply"
-                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        Timer {
+                            interval: 500
+                            running: card.onScreen && (card.modelData.steamId ?? "") !== "" && card.fetched === ""
+                            onTriggered: page.installer.wantDescription(card.modelData.steamId)
+                        }
+                        Connections {
+                            target: page.installer
+                            enabled: (card.modelData.steamId ?? "") !== ""
+                            function onDescriptionReady(appid, text) { if (appid === card.modelData.steamId) card.fetched = text; }
+                        }
+
+                        contentItem: GridLayout {
+                            // Across in a list: icon, text, menu. Down in a tile.
+                            columns: page.tiles ? 1 : 3
+                            columnSpacing: Kirigami.Units.largeSpacing
+                            rowSpacing: Kirigami.Units.smallSpacing
+                            AppIcon {
+                                iconSource: card.modelData.icon ?? ""
+                                size: page.tiles ? Kirigami.Units.iconSizes.huge : Kirigami.Units.iconSizes.large
+                                Layout.alignment: page.tiles ? Qt.AlignHCenter : Qt.AlignTop
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: Kirigami.Units.smallSpacing
+                                RowLayout {
+                                    Kirigami.Heading {
+                                        level: page.tiles ? 4 : 3
+                                        text: card.modelData.name
+                                        textFormat: Text.PlainText
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: page.tiles ? Text.AlignHCenter : Text.AlignLeft
+                                        wrapMode: page.tiles ? Text.Wrap : Text.NoWrap
+                                        maximumLineCount: page.tiles ? 2 : 1
+                                        elide: Text.ElideRight
+                                    }
+                                    Kirigami.Icon {
+                                        visible: card.modelData.installed && !page.tiles
+                                        source: "dialog-ok-apply"
+                                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                                    }
+                                    QQC2.Label { visible: card.modelData.installed && !page.tiles; text: i18n("Installed"); opacity: 0.7 }
+                                    StarRating {
+                                        visible: !page.tiles && page.installer.ratingsEnabled && card.modelData.ratingCount > 0
+                                        rating: card.modelData.rating
+                                        count: card.modelData.ratingCount
+                                    }
                                 }
-                                QQC2.Label { visible: card.modelData.installed; text: i18n("Installed"); opacity: 0.7 }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: card.summary
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: page.tiles ? 3 : 2
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: page.tiles ? Text.AlignHCenter : Text.AlignLeft
+                                    opacity: 0.8
+                                }
+                                // A tile keeps its rating, size and "installed" together under the text.
+                                Item { Layout.fillHeight: true; visible: page.tiles }
                                 StarRating {
-                                    visible: page.installer.ratingsEnabled && card.modelData.ratingCount > 0
+                                    Layout.alignment: Qt.AlignHCenter
+                                    visible: page.tiles && page.installer.ratingsEnabled && card.modelData.ratingCount > 0
                                     rating: card.modelData.rating
                                     count: card.modelData.ratingCount
                                 }
-                            }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                text: card.summary
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                maximumLineCount: 2
-                                elide: Text.ElideRight
-                                opacity: 0.8
-                            }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                visible: text !== ""
-                                text: card.modelData.note ?? ""
-                                wrapMode: Text.Wrap
-                                opacity: 0.6
-                                font: Kirigami.Theme.smallFont
-                            }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                readonly property string licence: card.modelData.license
-                                visible: card.modelData.publisher.length > 0 || licence.length > 0
-                                text: [card.modelData.publisher, licence.length > 0 ? i18n("Licence: %1", licence) : ""].filter(t => t.length > 0).join("  ·  ")
-                                elide: Text.ElideRight
-                                opacity: 0.6
-                                font: Kirigami.Theme.smallFont
-                            }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                visible: card.modelData.newerElsewhere === true
-                                wrapMode: Text.Wrap
-                                font: Kirigami.Theme.smallFont
-                                color: Kirigami.Theme.neutralTextColor
-                                text: i18n("Not an update: %1 has a newer version (%2) than your installed %3 copy (%4)",
-                                           card.modelData.newerSourceName, card.modelData.newerVersion,
-                                           card.modelData.installedSourceName, card.modelData.installedVersion)
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                spacing: Kirigami.Units.smallSpacing
-                                Repeater {
-                                    model: card.modelData.members
-                                    delegate: Row {
-                                        id: member
-                                        required property var modelData
-                                        spacing: 2
-                                        SourceBadge {
-                                            source: member.modelData.source
-                                            text: member.modelData.sourceName
-                                                  + (member.modelData.installed ? " ✓" : "")
-                                                  + (member.modelData.recommended ? " ★" : "")
-                                                  + (member.modelData.confidence < 1 ? " ?" : "")
-                                            opacity: member.modelData.installed ? 0.6 : 1
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    visible: page.tiles && text !== ""
+                                    text: [card.modelData.installed ? i18n("Installed ✓") : "", card.sizeText].filter(t => t !== "").join("  ·  ")
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    opacity: 0.6
+                                    font: Kirigami.Theme.smallFont
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    text: card.modelData.note ?? ""
+                                    horizontalAlignment: page.tiles ? Text.AlignHCenter : Text.AlignLeft
+                                    wrapMode: Text.Wrap
+                                    opacity: 0.6
+                                    font: Kirigami.Theme.smallFont
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    readonly property string licence: card.modelData.license
+                                    visible: !page.tiles && text !== ""
+                                    text: [card.modelData.publisher, licence.length > 0 ? i18n("Licence: %1", licence) : "",
+                                           card.sizeText !== "" ? i18n("Size: %1", card.sizeText) : ""].filter(t => t.length > 0).join("  ·  ")
+                                    elide: Text.ElideRight
+                                    opacity: 0.6
+                                    font: Kirigami.Theme.smallFont
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    visible: !page.tiles && card.modelData.newerElsewhere === true
+                                    wrapMode: Text.Wrap
+                                    font: Kirigami.Theme.smallFont
+                                    color: Kirigami.Theme.neutralTextColor
+                                    text: i18n("Not an update: %1 has a newer version (%2) than your installed %3 copy (%4)",
+                                               card.modelData.newerSourceName, card.modelData.newerVersion,
+                                               card.modelData.installedSourceName, card.modelData.installedVersion)
+                                }
+                                Flow {
+                                    id: badges
+                                    // In a tile the badges sit in the middle: as wide as they are, up to the tile.
+                                    readonly property real natural: {
+                                        let w = 0;
+                                        for (const c of children) if (c.implicitWidth > 0) w += c.implicitWidth + spacing;
+                                        return Math.max(0, w - spacing);
+                                    }
+                                    Layout.fillWidth: true
+                                    Layout.maximumWidth: page.tiles ? Math.ceil(natural) + 1 : Number.POSITIVE_INFINITY
+                                    Layout.alignment: page.tiles ? Qt.AlignHCenter : Qt.AlignLeft
+                                    spacing: Kirigami.Units.smallSpacing
+                                    Repeater {
+                                        model: card.modelData.members
+                                        delegate: Row {
+                                            id: member
+                                            required property var modelData
+                                            spacing: 2
+                                            SourceBadge {
+                                                source: member.modelData.source
+                                                text: member.modelData.sourceName
+                                                      + (member.modelData.installed ? " ✓" : "")
+                                                      + (member.modelData.recommended ? " ★" : "")
+                                                      + (member.modelData.confidence < 1 ? " ?" : "")
+                                                opacity: member.modelData.installed ? 0.6 : 1
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                        QQC2.ToolButton {
-                            Layout.alignment: Qt.AlignTop
-                            icon.name: "overflow-menu"
-                            display: QQC2.AbstractButton.IconOnly
-                            onClicked: cardMenu.popup()
-                            QQC2.Menu {
-                                id: cardMenu
-                                Repeater {
-                                    model: card.modelData.members.length > 1 ? card.modelData.members : []
-                                    delegate: QQC2.MenuItem {
-                                        required property var modelData
-                                        text: i18n("%1 is not the same app", modelData.sourceName)
-                                        icon.name: "edit-cut"
-                                        onTriggered: page.installer.splitMember(modelData.key)
+                            QQC2.ToolButton {
+                                Layout.alignment: page.tiles ? Qt.AlignRight | Qt.AlignBottom : Qt.AlignTop
+                                icon.name: "overflow-menu"
+                                display: QQC2.AbstractButton.IconOnly
+                                onClicked: cardMenu.popup()
+                                QQC2.Menu {
+                                    id: cardMenu
+                                    Repeater {
+                                        model: card.modelData.members.length > 1 ? card.modelData.members : []
+                                        delegate: QQC2.MenuItem {
+                                            required property var modelData
+                                            text: i18n("%1 is not the same app", modelData.sourceName)
+                                            icon.name: "edit-cut"
+                                            onTriggered: page.installer.splitMember(modelData.key)
+                                        }
                                     }
-                                }
-                                QQC2.MenuItem {
-                                    text: i18n("This is the same app as another result…")
-                                    icon.name: "merge"
-                                    onTriggered: { page.mergeSource = card.modelData; mergeDialog.open(); }
+                                    QQC2.MenuItem {
+                                        text: i18n("This is the same app as another result…")
+                                        icon.name: "merge"
+                                        onTriggered: { page.mergeSource = card.modelData; mergeDialog.open(); }
+                                    }
                                 }
                             }
                         }

@@ -105,6 +105,7 @@ Preferences::Preferences(const QString &file, QObject *parent)
     m_tray = s.value(QStringLiteral("tray"), false).toBool();
     m_checkHours = qBound(1, s.value(QStringLiteral("updateCheckHours"), 6).toInt(), 168);
     m_gameFolders = s.value(QStringLiteral("gameFolders")).toStringList();
+    m_tiles = s.value(QStringLiteral("browseTiles"), false).toBool();
     m_pageSize = pageSizes().contains(s.value(QStringLiteral("browsePageSize"), 50).toInt())
                      ? s.value(QStringLiteral("browsePageSize"), 50).toInt()
                      : 50;
@@ -137,6 +138,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("updateCheckHours"), m_checkHours);
     s.setValue(QStringLiteral("gameFolders"), m_gameFolders);
     s.setValue(QStringLiteral("browsePageSize"), m_pageSize);
+    s.setValue(QStringLiteral("browseTiles"), m_tiles);
     s.endGroup();
     s.beginGroup(QStringLiteral("PreferencesByCategory"));
     s.remove(QString());
@@ -266,6 +268,16 @@ void Preferences::setTrayAutostart(bool on)
     } else {
         QFile::remove(path);
     }
+    Q_EMIT changed();
+}
+
+void Preferences::setBrowseTiles(bool v)
+{
+    if (m_tiles == v) {
+        return;
+    }
+    m_tiles = v;
+    save();
     Q_EMIT changed();
 }
 

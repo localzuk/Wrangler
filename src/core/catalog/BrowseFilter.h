@@ -14,10 +14,14 @@ namespace Wrangler
 // How the user narrows and orders what Browse and search show.
 struct BrowseFilter {
     enum Sort {
-        Default, // search: best match first; a category: A to Z
-        Name,    // A to Z
-        Rating,  // best rated first; apps nobody rated come last
-        Reviews  // most reviewed first
+        Default,  // search: best match first; a category: A to Z
+        Name,     // A to Z
+        Rating,   // best rated first; apps nobody rated come last
+        Reviews,  // most reviewed first
+        BySource, // pacman, AUR, Flatpak, Snap, AppImage, Steam; A to Z within each
+        Largest,  // by installed size; apps whose size no source states come last
+        Smallest,
+        NameReversed // Z to A
     };
     quint32 sources = 0;  // bit N = Source N; 0: every source
     QString license;      // a licence family key (see licenseFamilies()); empty: any

@@ -170,6 +170,56 @@ class BrowseFilterTest : public QObject
         QCOMPARE(licenseFamilies(license), families);
     }
 
+    void appsCanBeOrderedBySourceSizeAndNameBackwards()
+    {
+        auto app = [](const char *name, QList<Source> sources, qint64 size) {
+            CatalogApp a;
+            a.name = QString::fromLatin1(name);
+            a.size = size;
+            for (Source s : sources) {
+                CatalogEntry e;
+                e.ref = {s, a.name};
+                a.members << e;
+            }
+            return a;
+        };
+        const QList<CatalogApp> apps{app("bee", {Source::Flatpak}, 50), app("Ant", {Source::Snap}, 0),
+                                     app("cat", {Source::Flatpak, Source::Native}, 900), app("dog", {Source::Game}, 5),
+                                     app("eel", {Source::Native}, 0)};
+        auto names = [&](BrowseFilter::Sort sort, quint32 sources = 0) {
+            BrowseFilter f;
+            f.sort = sort;
+            f.sources = sources;
+            QList<CatalogApp> copy = apps;
+            f.order(copy, true);
+            QStringList out;
+            for (const CatalogApp &a : copy) {
+                out << a.name;
+            }
+            return out.join(QLatin1Char(' '));
+        };
+        QCOMPARE(names(BrowseFilter::BySource), QStringLiteral("cat eel bee Ant dog"));
+        // Narrowed to Flatpak, an app counts as the source that is being shown.
+        QCOMPARE(names(BrowseFilter::BySource, 1u << int(Source::Flatpak)), QStringLiteral("bee cat Ant dog eel"));
+        // Unknown sizes go last whichever way round.
+        QCOMPARE(names(BrowseFilter::Largest), QStringLiteral("cat bee dog Ant eel"));
+        QCOMPARE(names(BrowseFilter::Smallest), QStringLiteral("dog bee cat Ant eel"));
+        QCOMPARE(names(BrowseFilter::NameReversed), QStringLiteral("eel dog cat bee Ant"));
+    }
+
+    void flatpakSizesAreRead()
+    {
+        const auto sizes =
+            CatalogIndex::parseFlatpakSizes(QByteArray("app/org.a/x86_64/stable\t1.1\xc2\xa0GB\t685.2\xc2\xa0MB\n"
+                                                       "org.b/x86_64/stable\t12,5 kB\t90 bytes\n"
+                                                       "runtime/org.c/x86_64/1\t?\t\n"));
+        QCOMPARE(sizes.value(QStringLiteral("app/org.a/x86_64/stable")).first, qint64(1100000000));
+        QCOMPARE(sizes.value(QStringLiteral("app/org.a/x86_64/stable")).second, qint64(685200000));
+        QCOMPARE(sizes.value(QStringLiteral("app/org.b/x86_64/stable")).first, qint64(12500));
+        QCOMPARE(sizes.value(QStringLiteral("app/org.b/x86_64/stable")).second, qint64(90));
+        QCOMPARE(sizes.value(QStringLiteral("runtime/org.c/x86_64/1")).first, qint64(0));
+    }
+
     void licencesReadWellOnACard()
     {
         QCOMPARE(licenseLabel(QStringLiteral("LicenseRef-proprietary=https://example.com/eula.pdf")),

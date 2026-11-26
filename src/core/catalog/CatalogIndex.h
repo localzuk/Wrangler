@@ -60,6 +60,8 @@ class CatalogIndex
 
     // Builds a fresh index next to `path` and moves it into place. Blocking; run on a worker thread.
     static bool rebuild(const QString &path, const BuildOptions &options, QString *error = nullptr);
+    // `flatpak remote-ls --columns=ref,installed-size,download-size` output: ref -> {installed, download} bytes.
+    static QHash<QString, QPair<qint64, qint64>> parseFlatpakSizes(const QByteArray &output);
     static QString normalise(const QString &s); // lowercase letters and digits only, for name matching
 
   private:
