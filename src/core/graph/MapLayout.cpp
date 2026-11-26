@@ -83,24 +83,23 @@ void squarify(const QList<int> &ids, const QList<double> &areas, QRectF rect, QL
 }
 
 void layoutLevel(const MapTree &t, int node, const QRectF &rect, int level, int levels, double header, double pad,
-                 QList<TreemapCell> &out)
+                 bool balanced, QList<TreemapCell> &out)
 {
     const MapTree::Node &n = t.nodes.at(node);
     QList<int> ids;
-    QList<double> areas;
-    double total = 0;
+    QList<double> values;
     for (int c : n.children) {
         if (t.nodes.at(c).value > 0) {
             ids.append(c);
-            total += t.nodes.at(c).value;
+            values.append(t.nodes.at(c).value);
         }
     }
-    if (ids.isEmpty() || total <= 0) {
+    if (ids.isEmpty()) {
         return;
     }
-    const double scale = rect.width() * rect.height() / total;
-    for (int c : ids) {
-        areas.append(t.nodes.at(c).value * scale);
+    QList<double> areas = mapShares(values, balanced);
+    for (double &a : areas) {
+        a *= rect.width() * rect.height();
     }
     QList<std::pair<int, QRectF>> cells;
     squarify(ids, areas, rect, cells);
@@ -109,7 +108,7 @@ void layoutLevel(const MapTree &t, int node, const QRectF &rect, int level, int 
         if (level + 1 < levels && !t.nodes.at(c).children.isEmpty() && r.width() > 3 * pad + 20 &&
             r.height() > header + 3 * pad + 10) {
             layoutLevel(t, c, QRectF(r.x() + pad, r.y() + header, r.width() - 2 * pad, r.height() - header - pad),
-                        level + 1, levels, header, pad, out);
+                        level + 1, levels, header, pad, balanced, out);
         }
     }
 }
@@ -131,18 +130,61 @@ QList<int> MapTree::pathTo(int node) const
     return p;
 }
 
+QList<double> mapShares(const QList<double> &values, bool balanced)
+{
+    QList<double> shares;
+    double total = 0;
+    for (double v : values) {
+        const double w = v > 0 ? (balanced ? std::sqrt(v) : v) : 0;
+        shares.append(w);
+        total += w;
+    }
+    if (total <= 0) {
+        return shares;
+    }
+    for (double &s : shares) {
+        s /= total;
+    }
+    if (!balanced || shares.size() < 3) {
+        return shares;
+    }
+    // Whatever is over the limit is handed to the others in proportion, which can push another one over: repeat.
+    QList<bool> held(shares.size(), false);
+    for (;;) {
+        double excess = 0, free = 0;
+        for (qsizetype i = 0; i < shares.size(); ++i) {
+            if (!held[i] && shares[i] > MapLargestShare) {
+                excess += shares[i] - MapLargestShare;
+                shares[i] = MapLargestShare;
+                held[i] = true;
+            }
+        }
+        for (qsizetype i = 0; i < shares.size(); ++i) {
+            free += held[i] ? 0 : shares[i];
+        }
+        if (excess <= 1e-12 || free <= 0) {
+            return shares;
+        }
+        for (qsizetype i = 0; i < shares.size(); ++i) {
+            if (!held[i]) {
+                shares[i] += excess * shares[i] / free;
+            }
+        }
+    }
+}
+
 QList<TreemapCell> treemapLayout(const MapTree &tree, int focus, const QRectF &area, int levels, double header,
-                                 double pad)
+                                 double pad, bool balanced)
 {
     QList<TreemapCell> out;
     if (focus < 0 || focus >= tree.nodes.size() || area.isEmpty()) {
         return out;
     }
-    layoutLevel(tree, focus, area, 0, levels, header, pad, out);
+    layoutLevel(tree, focus, area, 0, levels, header, pad, balanced, out);
     return out;
 }
 
-QList<SunburstArc> sunburstLayout(const MapTree &tree, int focus, int levels, double minSpan)
+QList<SunburstArc> sunburstLayout(const MapTree &tree, int focus, int levels, double minSpan, bool balanced)
 {
     QList<SunburstArc> out;
     if (focus < 0 || focus >= tree.nodes.size()) {
@@ -152,17 +194,17 @@ QList<SunburstArc> sunburstLayout(const MapTree &tree, int focus, int levels, do
         if (level >= levels) {
             return;
         }
-        double total = 0;
-        for (int c : tree.nodes.at(node).children) {
-            total += tree.nodes.at(c).value;
+        const QList<int> &children = tree.nodes.at(node).children;
+        QList<double> values;
+        for (int c : children) {
+            values.append(tree.nodes.at(c).value);
         }
-        if (total <= 0) {
-            return;
-        }
+        const QList<double> shares = mapShares(values, balanced);
         double a = start;
-        for (int c : tree.nodes.at(node).children) {
-            const double s = span * tree.nodes.at(c).value / total;
-            if (s >= minSpan) {
+        for (qsizetype i = 0; i < children.size(); ++i) {
+            const int c = children.at(i);
+            const double s = span * shares.at(i);
+            if (s >= minSpan && s > 0) {
                 out.append({c, level, a, s});
                 self(self, c, a, s, level + 1);
             }

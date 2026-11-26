@@ -110,6 +110,16 @@ void MapView::setBackgroundColor(const QColor &c)
     update();
 }
 
+void MapView::setBalanced(bool on)
+{
+    if (m_balanced != on) {
+        m_balanced = on;
+        m_hoverNode = -1;
+        relayout();
+        Q_EMIT balancedChanged();
+    }
+}
+
 QString MapView::focusPath() const
 {
     if (m_focus < 0 || m_focus >= m_tree.nodes.size()) {
@@ -158,9 +168,9 @@ void MapView::relayout()
     m_arcs.clear();
     if (!m_tree.nodes.isEmpty()) {
         if (m_mode == 0) {
-            m_cells = treemapLayout(m_tree, m_focus, QRectF(0, 0, width(), height()), 2);
+            m_cells = treemapLayout(m_tree, m_focus, QRectF(0, 0, width(), height()), 2, 16, 2, m_balanced);
         } else {
-            m_arcs = sunburstLayout(m_tree, m_focus, Levels);
+            m_arcs = sunburstLayout(m_tree, m_focus, Levels, 0.004, m_balanced);
         }
     }
     update();
@@ -304,8 +314,19 @@ void MapView::paint(QPainter *p)
             const MapTree::Node &n = m_tree.nodes.at(c.node);
             if (c.rect.width() > 46 && c.rect.height() > 15) {
                 p->setPen(col.lightness() > 150 ? Qt::black : Qt::white);
-                p->drawText(c.rect.adjusted(4, 1, -3, 0), Qt::AlignTop | Qt::AlignLeft | Qt::TextSingleLine,
-                            p->fontMetrics().elidedText(n.name, Qt::ElideRight, int(c.rect.width()) - 8));
+                // The size is written on the block where it fits: on the one line of a group's heading (the only line
+                // it has), under the name on any other block.
+                const QString size = QLocale().formattedDataSize(qint64(n.value), 1);
+                const int room = int(c.rect.width()) - 8;
+                const bool heading = c.level == 0 && !n.children.isEmpty();
+                const QString line =
+                    heading && p->fontMetrics().horizontalAdvance(n.name + QStringLiteral(" · ") + size) <= room
+                        ? n.name + QStringLiteral(" · ") + size
+                        : p->fontMetrics().elidedText(n.name, Qt::ElideRight, room);
+                p->drawText(c.rect.adjusted(4, 1, -3, 0), Qt::AlignTop | Qt::AlignLeft | Qt::TextSingleLine, line);
+                if (!heading && c.rect.height() > 30 && p->fontMetrics().horizontalAdvance(size) <= room) {
+                    p->drawText(c.rect.adjusted(4, 15, -3, 0), Qt::AlignTop | Qt::AlignLeft | Qt::TextSingleLine, size);
+                }
             }
         }
     } else {

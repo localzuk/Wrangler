@@ -87,6 +87,52 @@ class MapLayoutTest : public QObject
         QVERIFY(nested >= 5);
     }
 
+    void balancedSharesStopOneBlockTakingOver()
+    {
+        // Games, containers and the rest, in GiB: to scale the first is nearly everything.
+        const QList<double> sizes{1690, 38, 27, 21, 3, 2, 1, 0.3};
+        QVERIFY(mapShares(sizes, false).first() > 0.9);
+        const QList<double> s = mapShares(sizes, true);
+        double sum = 0;
+        for (int i = 0; i < s.size(); ++i) {
+            sum += s[i];
+            QVERIFY(s[i] <= MapLargestShare + 1e-9);
+            QVERIFY(i == 0 || s[i] <= s[i - 1] + 1e-9); // bigger is never drawn smaller
+        }
+        QVERIFY(qAbs(sum - 1) < 1e-9);
+        QCOMPARE(s.first(), MapLargestShare);
+        QVERIFY(s[1] > 0.1);
+        // Two huge ones: handing out the first one's excess must not push the second over.
+        for (double v : mapShares({1000, 900, 1}, true)) {
+            QVERIFY(v <= MapLargestShare + 1e-9);
+        }
+        // With only two, or one, there is no limit to apply; equal sizes stay equal.
+        QVERIFY(mapShares({100, 1}, true).first() > MapLargestShare);
+        QCOMPARE(mapShares({5}, true).first(), 1.0);
+        QCOMPARE(mapShares({2, 2, 2, 2}, true), (QList<double>{0.25, 0.25, 0.25, 0.25}));
+    }
+
+    void balancedMapsStillFillTheCanvas()
+    {
+        const MapTree t =
+            MapTree::fromVariant(group("root", {leaf("games", 1000000), leaf("a", 100), leaf("b", 50), leaf("c", 10)}));
+        const QRectF area(0, 0, 400, 300);
+        double sum = 0, biggest = 0;
+        for (const TreemapCell &c : treemapLayout(t, 0, area, 1, 16, 2, true)) {
+            const double a = c.rect.width() * c.rect.height();
+            sum += a;
+            biggest = qMax(biggest, a);
+        }
+        QVERIFY(qAbs(sum - 120000) < 1.0);
+        QVERIFY(qAbs(biggest - 120000 * MapLargestShare) < 1.0);
+        double spans = 0;
+        for (const SunburstArc &a : sunburstLayout(t, 0, 1, 0.004, true)) {
+            spans += a.span;
+            QVERIFY(a.span <= 2 * M_PI * MapLargestShare + 1e-9);
+        }
+        QVERIFY(qAbs(spans - 2 * M_PI) < 1e-6);
+    }
+
     void sunburstSpansAddUpPerRing()
     {
         const MapTree t = sample();

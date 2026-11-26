@@ -32,6 +32,7 @@ Kirigami.ApplicationWindow {
     // What the Map is told to leave out, kept here so it survives leaving the page and coming back.
     property var mapHiddenSources: []
     property var mapHiddenCategories: []
+    property bool mapBalanced: true
 
     function showPage(page: string, component: Component): void {
         if (currentPage === page && pageStack.depth > 0) {
@@ -233,6 +234,8 @@ Kirigami.ApplicationWindow {
         id: mapPage
         MapPage {
             inventory: root.inventory
+            balanced: root.mapBalanced
+            onBalancedChosen: value => root.mapBalanced = value
             hiddenSources: root.mapHiddenSources
             hiddenCategories: root.mapHiddenCategories
             onHiddenChanged: (sources, categories) => { root.mapHiddenSources = sources; root.mapHiddenCategories = categories; }

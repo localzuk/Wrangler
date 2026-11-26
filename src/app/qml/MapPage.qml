@@ -26,6 +26,8 @@ Kirigami.Page {
     padding: 0
 
     property bool appsOnly: true
+    property bool balanced: true
+    signal balancedChosen(bool value) // the choice is kept by the window, for every map page
     // Sources (as numbers in strings) and category names left off the map, so the big ones do not crowd out the rest.
     property var hiddenSources: []
     property var hiddenCategories: []
@@ -68,6 +70,14 @@ Kirigami.Page {
             model: [i18n("Apps"), i18n("Everything")]
             currentIndex: page.appsOnly ? 0 : 1
             onActivated: index => page.appsOnly = index === 0
+        }
+        QQC2.ComboBox {
+            Accessible.name: i18n("How blocks are sized")
+            model: [i18n("Balanced sizes"), i18n("Exact scale")]
+            currentIndex: page.balanced ? 0 : 1
+            onActivated: index => page.balancedChosen(index === 0)
+            QQC2.ToolTip.text: i18n("Balanced keeps bigger things bigger but stops one block, such as games, filling the map. Every block's real size is the same either way.")
+            QQC2.ToolTip.visible: hovered
         }
         QQC2.Button {
             icon.name: "view-visible"
@@ -119,6 +129,7 @@ Kirigami.Page {
 
     MapView {
         id: map
+        balanced: page.balanced
         Accessible.role: Accessible.Graphic
         Accessible.name: i18n("Map of everything installed, by source and category")
         Accessible.description: i18n("A picture only: the Installed page lists the same items with their sizes")

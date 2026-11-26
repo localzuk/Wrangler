@@ -28,6 +28,12 @@ struct MapTree {
     QList<int> pathTo(int node) const; // root ... node
 };
 
+// How much of its parent each of `values` is given, adding up to 1. To scale, that is simply its part of the total.
+// Balanced keeps the order of sizes but draws big ones less big (by square root) and lets none of three or more take
+// over the picture, so that one huge group, usually games or containers, leaves the rest readable.
+QList<double> mapShares(const QList<double> &values, bool balanced);
+constexpr double MapLargestShare = 0.4; // balanced: with three or more, no block gets more than this
+
 struct TreemapCell {
     int node = 0;
     int level = 0; // 0 = direct children of the focus
@@ -35,7 +41,7 @@ struct TreemapCell {
 };
 // Squarified treemap of `focus`'s subtree. Parents come before their children in the result.
 QList<TreemapCell> treemapLayout(const MapTree &tree, int focus, const QRectF &area, int levels,
-                                 double headerHeight = 16, double padding = 2);
+                                 double headerHeight = 16, double padding = 2, bool balanced = false);
 
 struct SunburstArc {
     int node = 0;
@@ -44,5 +50,6 @@ struct SunburstArc {
     double span = 0;
 };
 // Rings for `focus`'s descendants. Arcs narrower than `minSpan` radians are dropped.
-QList<SunburstArc> sunburstLayout(const MapTree &tree, int focus, int levels, double minSpan = 0.004);
+QList<SunburstArc> sunburstLayout(const MapTree &tree, int focus, int levels, double minSpan = 0.004,
+                                  bool balanced = false);
 } // namespace Wrangler
