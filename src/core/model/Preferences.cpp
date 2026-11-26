@@ -99,6 +99,7 @@ Preferences::Preferences(const QString &file, QObject *parent)
     m_hub = s.value(QStringLiteral("appImageHub"), false).toBool();
     m_ratings = s.value(QStringLiteral("showRatings"), true).toBool();
     m_steam = s.value(QStringLiteral("steamLibrary"), true).toBool();
+    m_steamStore = s.value(QStringLiteral("steamStoreDescriptions"), true).toBool();
     m_refresh = s.value(QStringLiteral("refresh"), QStringLiteral("daily")).toString();
     m_news = s.value(QStringLiteral("checkNews"), true).toBool();
     m_tray = s.value(QStringLiteral("tray"), false).toBool();
@@ -129,6 +130,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("appImageHub"), m_hub);
     s.setValue(QStringLiteral("showRatings"), m_ratings);
     s.setValue(QStringLiteral("steamLibrary"), m_steam);
+    s.setValue(QStringLiteral("steamStoreDescriptions"), m_steamStore);
     s.setValue(QStringLiteral("refresh"), m_refresh);
     s.setValue(QStringLiteral("checkNews"), m_news);
     s.setValue(QStringLiteral("tray"), m_tray);
@@ -334,6 +336,16 @@ void Preferences::setSteamLibrary(bool v)
         return;
     }
     m_steam = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setSteamStore(bool v)
+{
+    if (m_steamStore == v) {
+        return;
+    }
+    m_steamStore = v;
     save();
     Q_EMIT changed();
 }

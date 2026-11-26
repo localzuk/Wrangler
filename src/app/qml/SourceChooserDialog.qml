@@ -32,6 +32,7 @@ Kirigami.Dialog {
         reviews = null;
         reviewsLoading = false;
         installer.planApp(appMap.key);
+        if ((appMap.steamId ?? "") !== "") installer.wantDescription(appMap.steamId);
         open();
     }
     function member(key) { return app.members.find(m => m.key === key); }
@@ -39,6 +40,9 @@ Kirigami.Dialog {
 
     Connections {
         target: dialog.installer
+        function onDescriptionReady(appid, text) {
+            if (appid === dialog.app.steamId) dialog.app = Object.assign({}, dialog.app, { summary: text });
+        }
         function onReviewsReady(appKey, data) {
             if (appKey !== dialog.app.key) return;
             dialog.reviews = data;
@@ -69,7 +73,8 @@ Kirigami.Dialog {
         // Opaque, so the page behind the dialog (its app icons) never shows through gaps between the cards.
         Rectangle { anchors.fill: parent; z: -1; color: Kirigami.Theme.backgroundColor }
 
-        QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: dialog.app.summary ?? ""; opacity: 0.8 }
+        QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: dialog.app.summary ?? ""; opacity: 0.8 }
+        QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: text !== ""; text: dialog.app.note ?? ""; opacity: 0.6; font: Kirigami.Theme.smallFont }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: dialog.installer.dryRun

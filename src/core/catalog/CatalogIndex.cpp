@@ -84,7 +84,7 @@ CatalogEntry fromRow(QSqlQuery &q)
     return e;
 }
 
-constexpr int SchemaVersion = 3; // 2: licence and rating columns; 3: Steam games listed
+constexpr int SchemaVersion = 4; // 2: licence, rating columns; 3: Steam games; 4: their descriptions
 
 constexpr auto Columns = "id, source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
                          "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, "

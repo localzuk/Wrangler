@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "catalog/Matcher.h"
+#include "catalog/SteamDescriptions.h"
 #include "games/SteamLibrary.h"
 #include "model/GamesController.h"
 #include "model/Preferences.h"
 
 #include <QDir>
 #include <QFile>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtTest>
@@ -130,6 +133,11 @@ class SteamLibraryTest : public QObject
         QCOMPARE(games.first().appid, QStringLiteral("400"));
         QCOMPARE(games.first().icon, QFileInfo(icon).canonicalFilePath());
         QVERIFY(!games.first().flatpak && !games.first().snap);
+        QVERIFY(games.first().description.isEmpty());
+        // What Steam saved when the game's library page was opened.
+        write(root + QStringLiteral("/userdata/123/config/librarycache/400.json"),
+              R"([["badge",{}],["descriptions",{"version":4,"data":{"strSnippet":"Think with portals."}}]])");
+        QCOMPARE(steamLibrary(paths).first().description, QStringLiteral("Think with portals."));
     }
 
     void aGameIsNotMergedWithAPackageOfTheSameName()
@@ -145,6 +153,57 @@ class SteamLibraryTest : public QObject
         flatpak.name = QStringLiteral("Portal");
         const auto apps = Matcher({}, {}).group({game, package, flatpak});
         QCOMPARE(apps.size(), 2); // the packages still match each other
+    }
+
+    void storeTextIsMadePlain()
+    {
+        QCOMPARE(steamPlainText(QStringLiteral("The &quot;Cake&quot; &amp;<br>more&#33; &#x41; &bogus; <b>x</b>")),
+                 QStringLiteral("The \"Cake\" & more! A &bogus; x"));
+        bool answered = false;
+        QCOMPARE(parseSteamAppDetails(R"({"400":{"success":true,"data":{"short_description":"Hi"}}})",
+                                      QStringLiteral("400"), &answered),
+                 QStringLiteral("Hi"));
+        QVERIFY(answered);
+        QVERIFY(parseSteamAppDetails(R"({"400":{"success":false}})", QStringLiteral("400"), &answered).isEmpty());
+        QVERIFY(answered);
+        parseSteamAppDetails("null", QStringLiteral("400"), &answered);
+        QVERIFY(!answered);
+    }
+
+    void theStoreIsAskedOnceAndRefusalsAreRetried()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QStringList asked;
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *s = server.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, s, [&asked, s] {
+                asked << QString::fromLatin1(s->readLine()).trimmed();
+                const bool refuse = asked.size() == 1;
+                const QByteArray body =
+                    refuse ? QByteArray() : R"({"400":{"success":true,"data":{"short_description":"Portals."}}})";
+                s->write(QByteArray(refuse ? "HTTP/1.1 429 Too Many" : "HTTP/1.1 200 OK") +
+                         "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" +
+                         body);
+                s->disconnectFromHost();
+            });
+        });
+        QTemporaryDir dir;
+        const QString cache = dir.filePath(QStringLiteral("d.json"));
+        SteamDescriptions d(cache);
+        d.setBase(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+        d.setTiming(10, 50);
+        QSignalSpy ready(&d, &SteamDescriptions::ready);
+        d.want(QStringLiteral("400&x=1")); // not an app number: ignored
+        d.want(QStringLiteral("400"));
+        QVERIFY(ready.wait(5000));
+        QCOMPARE(asked.size(), 2);
+        QVERIFY(asked.last().contains(QStringLiteral("appids=400&")));
+        QCOMPARE(d.text(QStringLiteral("400")), QStringLiteral("Portals."));
+        d.want(QStringLiteral("400"));
+        QTest::qWait(100);
+        QCOMPARE(asked.size(), 2);                                                                  // remembered
+        QCOMPARE(SteamDescriptions(cache).text(QStringLiteral("400")), QStringLiteral("Portals.")); // across runs
     }
 
     void theLibraryCanBeSwitchedOff()

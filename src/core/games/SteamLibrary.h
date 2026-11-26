@@ -11,8 +11,9 @@ namespace Wrangler
 struct SteamGame {
     QString appid;
     QString name;
-    QString icon;   // image file on disk; may be empty
-    QString oslist; // as Steam states it: "windows,macos,linux"; may be empty
+    QString icon;        // image file on disk; may be empty
+    QString oslist;      // as Steam states it: "windows,macos,linux"; may be empty
+    QString description; // the short one Steam saved when its library page was opened here; may be empty, may be HTML
     bool flatpak = false;
     bool snap = false;
 };

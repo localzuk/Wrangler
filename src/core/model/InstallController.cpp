@@ -15,6 +15,7 @@
 #include "backends/snap/SnapOps.h"
 #include "catalog/HubFeed.h"
 #include "catalog/Ratings.h"
+#include "catalog/SteamDescriptions.h"
 #include "jobs/KAuthJob.h"
 
 #include <QCryptographicHash>
@@ -110,6 +111,9 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
     m_hubCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/hub.json");
     m_ratingsCache = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/ratings.json");
     m_reviewDir = QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/aur-reviewed");
+    m_descriptions = new SteamDescriptions(
+        QFileInfo(appImagePaths.cacheFile).absolutePath() + QStringLiteral("/steam-descriptions.json"), this);
+    connect(m_descriptions, &SteamDescriptions::ready, this, &InstallController::descriptionReady);
     connect(m_catalog, &CatalogService::searchFinished, this,
             [this](const QString &text, const QList<CatalogApp> &apps) { applySearch(text, apps); });
     connect(m_catalog, &CatalogService::categoryFinished, this,
@@ -146,6 +150,9 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
         st.sourceMask = m_prefs->sourceMask();
         m_catalog->setSettings(st);
         m_catalog->setOverrides(m_prefs->matchOverrides());
+        if (!m_prefs->steamLibrary() || !m_prefs->steamStore()) {
+            m_descriptions->clearQueue();
+        }
         if (m_steamWasOn != m_prefs->steamLibrary()) {
             m_steamWasOn = m_prefs->steamLibrary();
             if (m_gamePaths) {
@@ -226,9 +233,10 @@ QList<CatalogEntry> steamCatalogue(const GamePaths &paths)
         CatalogEntry e;
         e.ref = {Source::Game, g.appid};
         e.name = g.name;
-        e.summary = !g.oslist.isEmpty() && !g.oslist.contains(QLatin1String("linux"))
-                        ? InstallController::tr("Steam game for Windows: runs on Linux only through Proton")
-                        : InstallController::tr("Steam game");
+        e.summary = steamPlainText(g.description); // empty: the card asks the store, if allowed
+        if (!g.oslist.isEmpty() && !g.oslist.contains(QLatin1String("linux"))) {
+            e.details = InstallController::tr("Windows game: runs on Linux only through Proton");
+        }
         e.origin = g.flatpak ? QStringLiteral("Steam (Flatpak)")
                    : g.snap  ? QStringLiteral("Steam (Snap)")
                              : QStringLiteral("Steam");
@@ -310,6 +318,13 @@ void InstallController::refreshRatings(bool force)
         saveRatingsCache(m_ratingsCache, ratings);
         m_catalog->applyRatings(ratings);
     });
+}
+
+void InstallController::wantDescription(const QString &appid)
+{
+    if (m_prefs->steamLibrary() && m_prefs->steamStore()) {
+        m_descriptions->want(appid);
+    }
 }
 
 void InstallController::loadReviews(const QString &appKey)
@@ -648,9 +663,23 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
                         // For a game: which copy of the launcher has it ("", "flatpak" or "snap").
                         {QStringLiteral("variant"), e.ref.source == Source::Game ? e.base : QString()}});
     }
+    // A game on its own card: its description may still have to come from the store.
+    QString summary = app.summary, steamId, note;
+    if (app.members.size() == 1 && app.members.first().ref.source == Source::Game) {
+        note = app.members.first().details;
+        if (summary.isEmpty()) {
+            steamId = app.members.first().ref.id;
+            summary = m_prefs->steamStore() ? m_descriptions->text(steamId) : QString();
+            if (summary.isEmpty()) {
+                summary = tr("Steam game");
+            }
+        }
+    }
     return {{QStringLiteral("key"), app.key},
             {QStringLiteral("name"), app.name},
-            {QStringLiteral("summary"), app.summary},
+            {QStringLiteral("summary"), summary},
+            {QStringLiteral("note"), note},
+            {QStringLiteral("steamId"), steamId},
             {QStringLiteral("icon"), app.icon},
             {QStringLiteral("publisher"), app.publisher},
             {QStringLiteral("categories"), app.categories},

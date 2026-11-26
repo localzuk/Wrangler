@@ -28,6 +28,7 @@
 
 namespace Wrangler
 {
+class SteamDescriptions;
 // Browse, search, preview and install. Every install shows a plan first; the plan is computed by the package
 // manager's own resolver and is the same list the install is then checked against.
 class InstallController : public QObject
@@ -115,6 +116,9 @@ class InstallController : public QObject
     // An app's reviews from ODRS, by its AppStream id. Arrives via reviewsReady: {average, total, bars, reviews}, or
     // {disabled}, {none}, {error}.
     Q_INVOKABLE void loadReviews(const QString &appKey);
+    // A game is on screen without a description: ask the Steam store for it, if the user allows. descriptionReady.
+    Q_INVOKABLE void wantDescription(const QString &appid);
+    SteamDescriptions *steamDescriptions() const { return m_descriptions; } // tests point it at a local server
     // Exploring: [{key, name, icon, count}] for the landing page, and one category's apps (A to Z), optionally
     // narrowed by `filter`. Results arrive in `results`, like a search.
     Q_INVOKABLE QVariantList categories() const;
@@ -156,6 +160,7 @@ class InstallController : public QObject
     void filterChanged();
     void ratingsChanged();
     void reviewsReady(const QString &appKey, const QVariantMap &data);
+    void descriptionReady(const QString &appid, const QString &text);
     void planReady(const QString &appKey, const QString &memberKey, const QVariantMap &plan);
     void notice(const QString &message);
 
@@ -218,6 +223,7 @@ class InstallController : public QObject
     QString m_odrsBase = QString::fromLatin1(OdrsBase), m_ratingsCache;
     bool m_fetchingRatings = false, m_ratingsWereOn = true;
     bool m_steamWasOn = true;
+    SteamDescriptions *m_descriptions = nullptr;
     QHash<QString, QVariantMap> m_reviews;
 
   private:

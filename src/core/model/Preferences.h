@@ -25,6 +25,7 @@ class Preferences : public QObject
     Q_PROPERTY(bool appImageHub READ appImageHub WRITE setAppImageHub NOTIFY changed)
     Q_PROPERTY(bool showRatings READ showRatings WRITE setShowRatings NOTIFY changed)
     Q_PROPERTY(bool steamLibrary READ steamLibrary WRITE setSteamLibrary NOTIFY changed)
+    Q_PROPERTY(bool steamStore READ steamStore WRITE setSteamStore NOTIFY changed)
     Q_PROPERTY(bool checkNews READ checkNews WRITE setCheckNews NOTIFY changed)
     Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
     Q_PROPERTY(int browsePageSize READ browsePageSize WRITE setBrowsePageSize NOTIFY changed)
@@ -59,6 +60,9 @@ class Preferences : public QObject
     // List the games in the Steam library on this machine under Browse. Read from Steam's own files; nothing is asked.
     bool steamLibrary() const { return m_steam; }
     void setSteamLibrary(bool v);
+    // May the Steam store be asked for the descriptions of games on screen? It sees which games those are.
+    bool steamStore() const { return m_steamStore; }
+    void setSteamStore(bool v);
     void setShowRatings(bool v);
     bool checkNews() const { return m_news; }
     void setCheckNews(bool v);
@@ -110,6 +114,7 @@ class Preferences : public QObject
     bool m_hub = false; // the community catalogue is unverified, so it is opt-in
     bool m_ratings = true;
     bool m_steam = true;
+    bool m_steamStore = true;
     QString m_refresh = QStringLiteral("daily");
     bool m_news = true; // reading the distribution news feeds, only when the Updates page asks
     bool m_tray = false;

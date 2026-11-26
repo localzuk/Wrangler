@@ -5,6 +5,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QtEndian>
 
@@ -118,6 +121,34 @@ struct Reader {
         }
     }
 };
+// The snippet in one userdata/<user>/config/librarycache/<appid>.json: a list of [name, {data: …}] pairs.
+QString cachedSnippet(const QString &root, const QString &appid)
+{
+    const QString users = root + QStringLiteral("/userdata");
+    for (const QString &user : QDir(users).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile f(users + QLatin1Char('/') + user + QStringLiteral("/config/librarycache/") + appid +
+                QStringLiteral(".json"));
+        if (f.size() > 8 * 1024 * 1024 || !f.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array()) {
+            const QJsonArray pair = v.toArray();
+            if (pair.at(0).toString() != QLatin1String("descriptions")) {
+                continue;
+            }
+            const QString text = pair.at(1)
+                                     .toObject()
+                                     .value(QStringLiteral("data"))
+                                     .toObject()
+                                     .value(QStringLiteral("strSnippet"))
+                                     .toString();
+            if (!text.isEmpty()) {
+                return text;
+            }
+        }
+    }
+    return {};
+}
 } // namespace
 
 QHash<QString, SteamAppInfo> parseSteamAppInfo(const QByteArray &data, const QSet<QString> &wanted)
@@ -197,6 +228,7 @@ QList<SteamGame> steamLibrary(const GamePaths &paths)
             g.appid = it.key();
             g.name = it->name;
             g.oslist = it->oslist;
+            g.description = cachedSnippet(root.dir, g.appid);
             g.flatpak = root.flatpak;
             g.snap = root.snap;
             const QString named =

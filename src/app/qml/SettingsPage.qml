@@ -144,6 +144,16 @@ Kirigami.ScrollablePage {
             text: i18n("Read from the files Steam keeps on this computer, with no sign-in and nothing sent anywhere. It lists the games Steam has fetched library pictures for here, so one you have never seen in Steam on this computer can be missing. Installing opens Steam, which asks before downloading.")
         }
         QQC2.Switch {
+            text: i18n("Get game descriptions from the Steam store")
+            enabled: page.prefs.steamLibrary
+            checked: page.prefs.steamStore
+            onToggled: page.prefs.steamStore = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("Descriptions Steam already saved on this computer are always used. For other games, Wrangler asks store.steampowered.com about each one as it comes on screen, without signing in or sending cookies, and remembers the answer. Steam can tell from this which games you looked at.")
+        }
+        QQC2.Switch {
             text: i18n("Include the AppImageHub community catalogue")
             checked: page.prefs.appImageHub
             onToggled: page.prefs.appImageHub = checked

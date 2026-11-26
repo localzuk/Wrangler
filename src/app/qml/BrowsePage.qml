@@ -390,7 +390,26 @@ Kirigami.Page {
                     required property var modelData
                     Layout.fillWidth: true
                     showClickFeedback: true
-                    onClicked: chooser.openFor(modelData)
+                    onClicked: chooser.openFor(Object.assign({}, modelData, { summary: card.summary }))
+
+                    // A game without a description asks for one once it has stayed on screen for a moment.
+                    property string fetched: ""
+                    readonly property string summary: fetched !== "" ? fetched : modelData.summary
+                    readonly property bool onScreen: {
+                        const view = resultsScroll.contentItem;
+                        const top = card.y + (card.parent ? card.parent.y : 0);
+                        return view !== null && card.height > 0 && top + card.height > view.contentY && top < view.contentY + view.height;
+                    }
+                    Timer {
+                        interval: 500
+                        running: card.onScreen && (card.modelData.steamId ?? "") !== "" && card.fetched === ""
+                        onTriggered: page.installer.wantDescription(card.modelData.steamId)
+                    }
+                    Connections {
+                        target: page.installer
+                        enabled: (card.modelData.steamId ?? "") !== ""
+                        function onDescriptionReady(appid, text) { if (appid === card.modelData.steamId) card.fetched = text; }
+                    }
 
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.largeSpacing
@@ -419,11 +438,20 @@ Kirigami.Page {
                             }
                             QQC2.Label {
                                 Layout.fillWidth: true
-                                text: card.modelData.summary
+                                text: card.summary
+                                textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
                                 elide: Text.ElideRight
                                 opacity: 0.8
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: card.modelData.note ?? ""
+                                wrapMode: Text.Wrap
+                                opacity: 0.6
+                                font: Kirigami.Theme.smallFont
                             }
                             QQC2.Label {
                                 Layout.fillWidth: true
