@@ -50,6 +50,8 @@ endif()
 install(FILES data/net.tonyayre.wrangler.desktop data/net.tonyayre.wrangler.appimage.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES data/net.tonyayre.wrangler.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 install(FILES data/icons/net.tonyayre.wrangler.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)
+# A redrawn small size, so menus and the task bar do not shrink the detailed one to a blur.
+install(FILES data/icons/apps/16/net.tonyayre.wrangler.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/16x16/apps)
 # Monochrome Breeze-style icons for the sidebar, buttons and tray; they take the colour scheme's text colour.
 foreach(size 16 22)
     file(GLOB _wrangler_actions ${CMAKE_CURRENT_SOURCE_DIR}/data/icons/actions/${size}/*.svg)
