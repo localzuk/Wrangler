@@ -5,6 +5,7 @@
 
 #include "backends/Backend.h"
 #include "catalog/AppDetails.h"
+#include "games/ProtonDb.h"
 
 namespace Wrangler
 {
@@ -30,6 +31,7 @@ class FakeBackend : public Backend
     // machine, nothing is downloaded), links and Flatpak permissions.
     static AppDetails appDetails(const QString &appstreamId, bool preferFlatpak);
     static QString flatpakPermissions(const QString &itemId); // a `flatpak info --show-permissions` answer
+    static std::optional<ProtonRating> protonDbAnswer(const QString &appid); // canned, for the fixture's games
 
   private:
     Inventory m_inventory;

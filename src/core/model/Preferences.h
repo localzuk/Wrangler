@@ -26,6 +26,7 @@ class Preferences : public QObject
     Q_PROPERTY(bool showRatings READ showRatings WRITE setShowRatings NOTIFY changed)
     Q_PROPERTY(bool steamLibrary READ steamLibrary WRITE setSteamLibrary NOTIFY changed)
     Q_PROPERTY(bool steamStore READ steamStore WRITE setSteamStore NOTIFY changed)
+    Q_PROPERTY(bool protonDb READ protonDb WRITE setProtonDb NOTIFY changed)
     Q_PROPERTY(bool fetchScreenshots READ fetchScreenshots WRITE setFetchScreenshots NOTIFY changed)
     Q_PROPERTY(bool checkNews READ checkNews WRITE setCheckNews NOTIFY changed)
     Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
@@ -66,6 +67,9 @@ class Preferences : public QObject
     // May the Steam store be asked for the descriptions of games on screen? It sees which games those are.
     bool steamStore() const { return m_steamStore; }
     void setSteamStore(bool v);
+    // May protondb.com be asked for the ratings of Windows games on screen? It sees their Steam app ids.
+    bool protonDb() const { return m_protonDb; }
+    void setProtonDb(bool v);
     // May app pages download the screenshots AppStream lists (from Flathub's and the distribution's media servers)?
     bool fetchScreenshots() const { return m_screenshots; }
     void setFetchScreenshots(bool v);
@@ -127,6 +131,7 @@ class Preferences : public QObject
     bool m_ratings = true;
     bool m_steam = true;
     bool m_steamStore = true;
+    bool m_protonDb = true;
     bool m_screenshots = true;
     bool m_tiles = false;
     bool m_suggest = true;

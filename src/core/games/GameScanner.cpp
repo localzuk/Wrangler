@@ -4,6 +4,7 @@
 #include "games/GameScanner.h"
 
 #include "categorise/Yaml.h"
+#include "games/SteamLibrary.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -18,8 +19,11 @@
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QStandardPaths>
 #include <QUuid>
+
+#include <functional>
 
 namespace Wrangler
 {
@@ -297,6 +301,7 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
     QSet<QString> seenLibraries;
     for (const SteamRoot &r : steamRoots(p)) {
         const QString canon = r.dir;
+        QList<int> rootGames; // the games this copy of Steam has installed, by index in `out`
         QStringList libraries{canon};
         const VdfNode lf = parseVdf(readFile(canon + QStringLiteral("/steamapps/libraryfolders.vdf")));
         if (const VdfNode *folders = lf.child(QStringLiteral("libraryfolders"))) {
@@ -336,6 +341,11 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
                 e.snap = r.snap;
                 e.icon = steamIcon(canon, id);
                 e.runtime = isSteamRuntimeName(name);
+                if (!e.runtime) {
+                    e.steamAppId = id;
+                    e.steamAppIdFrom = QStringLiteral("steam");
+                    rootGames.append(int(out.size()));
+                }
                 e.detail = e.runtime ? QObject::tr("Steam runtime or compatibility tool") : QString();
                 // StateFlags bit 2: an update is required. Steam writes this when it has seen a newer build, so it is
                 // only as fresh as the last time Steam was running.
@@ -352,6 +362,23 @@ void scanSteam(const GamePaths &p, QList<GameEntry> &out)
                 const qint64 size = st->text(QStringLiteral("SizeOnDisk")).toLongLong(&ok);
                 e.size = ok ? size : -1;
                 out.append(e);
+            }
+        }
+        // Native or through Proton: what Steam says the game runs on, unless the user forced a compatibility tool.
+        if (!rootGames.isEmpty()) {
+            const QHash<QString, QString> forced =
+                steamCompatToolMapping(readFile(canon + QStringLiteral("/config/config.vdf")));
+            QSet<QString> wanted;
+            for (int i : std::as_const(rootGames)) {
+                wanted.insert(out.at(i).id);
+            }
+            QFile info(canon + QStringLiteral("/appcache/appinfo.vdf"));
+            const QHash<QString, SteamAppInfo> apps = info.size() <= 512 * 1024 * 1024 && info.open(QIODevice::ReadOnly)
+                                                          ? parseSteamAppInfo(info.readAll(), wanted)
+                                                          : QHash<QString, SteamAppInfo>();
+            for (int i : std::as_const(rootGames)) {
+                GameEntry &g = out[i];
+                g.platform = steamPlatform(apps.value(g.id).oslist, forced.contains(g.id));
             }
         }
         // Proton builds the user added by hand (GE-Proton and friends).
@@ -471,6 +498,7 @@ void mergeLutrisGames(QList<GameEntry> games, QList<GameEntry> &out)
                     g.id = QStringLiteral("inner:") + QString::number(i) + QLatin1Char('/') + name;
                     g.title = name;
                     g.detail = QObject::tr("Installed by %1 (in Lutris)").arg(QLatin1String(layout.store));
+                    g.platform = QStringLiteral("windows"); // a Windows store's game in a Wine prefix
                     g.path = gameDir;
                     g.flatpak = store.flatpak;
                     g.icon = store.icon; // the store's own picture is the closest thing it has
@@ -509,18 +537,34 @@ void scanLutris(const GamePaths &p, QList<GameEntry> &out)
                 if (db.open()) {
                     QSqlQuery q(db);
                     // Games Lutris runs through Steam are Steam's games, listed once there.
-                    if (q.exec(QStringLiteral(
-                            "SELECT id, name, runner, directory, slug FROM games WHERE installed = 1 AND "
-                            "IFNULL(runner, '') != 'steam' AND IFNULL(service, '') != 'steam'"))) {
+                    if (q.exec(QStringLiteral("SELECT * FROM games WHERE installed = 1 AND "
+                                              "IFNULL(runner, '') != 'steam' AND IFNULL(service, '') != 'steam'"))) {
+                        // By name: older Lutris databases lack some columns (platform).
+                        const QSqlRecord rec = q.record();
+                        const int cId = rec.indexOf(QStringLiteral("id")), cName = rec.indexOf(QStringLiteral("name")),
+                                  cRunner = rec.indexOf(QStringLiteral("runner")),
+                                  cDir = rec.indexOf(QStringLiteral("directory")),
+                                  cSlug = rec.indexOf(QStringLiteral("slug")),
+                                  cPlatform = rec.indexOf(QStringLiteral("platform"));
+                        auto col = [&q](int c) { return c < 0 ? QString() : q.value(c).toString(); };
                         while (q.next()) {
                             GameEntry e;
                             e.launcher = QStringLiteral("lutris");
-                            e.id = q.value(0).toString();
-                            e.title = q.value(1).toString();
-                            e.detail = q.value(2).toString();
-                            e.path = q.value(3).toString();
+                            e.id = col(cId);
+                            e.title = col(cName);
+                            e.detail = col(cRunner);
+                            e.path = col(cDir);
                             e.flatpak = r.second;
-                            const QString slug = q.value(4).toString();
+                            // The runner says how it runs: "linux" is a native build, Wine and Proton run Windows ones.
+                            const QString runner = e.detail.toLower();
+                            const QString platform = col(cPlatform).toLower();
+                            if (runner == QLatin1String("linux") || platform == QLatin1String("linux")) {
+                                e.platform = QStringLiteral("linux");
+                            } else if (runner == QLatin1String("wine") || runner == QLatin1String("proton") ||
+                                       platform == QLatin1String("windows")) {
+                                e.platform = QStringLiteral("windows");
+                            }
+                            const QString slug = col(cSlug);
                             if (!slug.isEmpty()) {
                                 // The desktop icon Lutris extracted, else its cover art.
                                 for (const QString &iconDir :
@@ -635,11 +679,21 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
             collectTitles(QJsonDocument::fromJson(readFile(canon + QStringLiteral("/store_cache/") + lib)).array(),
                           titles);
         }
-        auto add = [&](const QString &store, const QString &id, const QString &title, const QString &path,
-                       qint64 size) {
+        // Heroic keeps what it learnt from the umu database: "<runner>_<app name>" -> "umu-<Steam app id>".
+        const QJsonObject umu =
+            QJsonDocument::fromJson(readFile(canon + QStringLiteral("/store_cache/umu.json"))).object();
+        auto add = [&](const QString &store, const QString &id, const QString &title, const QString &path, qint64 size,
+                       const QString &runner, const QString &platform) {
             GameEntry e;
             e.launcher = QStringLiteral("heroic");
             e.id = id;
+            e.platform = platform.toLower() == QLatin1String("linux")     ? QStringLiteral("linux")
+                         : platform.toLower() == QLatin1String("windows") ? QStringLiteral("windows")
+                                                                          : QString();
+            e.steamAppId = steamAppIdFromUmu(umu.value(runner + QLatin1Char('_') + id).toString());
+            if (!e.steamAppId.isEmpty()) {
+                e.steamAppIdFrom = QStringLiteral("umu");
+            }
             e.title = !title.isEmpty()      ? title
                       : titles.contains(id) ? titles.value(id)
                       : !path.isEmpty()     ? QFileInfo(path).fileName()
@@ -670,7 +724,8 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
                 continue;
             }
             add(QObject::tr("Epic Games"), it.key(), o.value(QStringLiteral("title")).toString(),
-                o.value(QStringLiteral("install_path")).toString(), sizeOf(o.value(QStringLiteral("install_size"))));
+                o.value(QStringLiteral("install_path")).toString(), sizeOf(o.value(QStringLiteral("install_size"))),
+                QStringLiteral("legendary"), o.value(QStringLiteral("platform")).toString());
         }
         // GOG and Zoom: {"installed": [...]}.
         for (const QString &store : {QStringLiteral("gog_store"), QStringLiteral("zoom_store")}) {
@@ -686,8 +741,9 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
                 }
                 add(store == QLatin1String("gog_store") ? QStringLiteral("GOG") : QStringLiteral("Zoom"),
                     o.value(QStringLiteral("appName")).toString(), o.value(QStringLiteral("title")).toString(),
-                    o.value(QStringLiteral("install_path")).toString(),
-                    sizeOf(o.value(QStringLiteral("install_size"))));
+                    o.value(QStringLiteral("install_path")).toString(), sizeOf(o.value(QStringLiteral("install_size"))),
+                    store == QLatin1String("gog_store") ? QStringLiteral("gog") : QStringLiteral("zoom"),
+                    o.value(QStringLiteral("platform")).toString());
             }
         }
         // Amazon (nile): an array.
@@ -697,7 +753,8 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
             const QJsonObject o = v.toObject();
             add(QObject::tr("Amazon Games"), o.value(QStringLiteral("id")).toString(),
                 o.value(QStringLiteral("title")).toString(), o.value(QStringLiteral("path")).toString(),
-                sizeOf(o.value(QStringLiteral("size"))));
+                sizeOf(o.value(QStringLiteral("size"))), QStringLiteral("nile"),
+                QStringLiteral("windows")); // Amazon only sells Windows builds
         }
         // Games and apps added by hand.
         const QJsonArray side = QJsonDocument::fromJson(readFile(canon + QStringLiteral("/sideload_apps/library.json")))
@@ -710,7 +767,8 @@ void scanHeroic(const GamePaths &p, QList<GameEntry> &out)
                 continue;
             }
             add(QObject::tr("Added by hand"), o.value(QStringLiteral("app_name")).toString(),
-                o.value(QStringLiteral("title")).toString(), o.value(QStringLiteral("folder_name")).toString(), -1);
+                o.value(QStringLiteral("title")).toString(), o.value(QStringLiteral("folder_name")).toString(), -1,
+                QStringLiteral("sideload"), o.value(QStringLiteral("platform")).toString());
         }
         // Wine, Proton and DXVK builds Heroic downloaded.
         for (const QString &kind : subdirs(canon + QStringLiteral("/tools"))) {
@@ -983,6 +1041,7 @@ void scanBottles(const GamePaths &p, QList<GameEntry> &out)
             const int programs = int(y.value(QStringLiteral("External_Programs")).toObject().size());
             e.detail = join({QObject::tr("Wine prefix"), env, runner,
                              programs > 0 ? QObject::tr("%n program(s)", nullptr, programs) : QString()});
+            e.platform = QStringLiteral("windows"); // everything in a bottle runs through Wine
             // A bottle kept somewhere else says where.
             const QString custom = y.value(QStringLiteral("Custom_Path")).toString() == QLatin1String("true")
                                        ? y.value(QStringLiteral("Path")).toString()
@@ -1185,6 +1244,82 @@ QList<GameEntry> scanGames(const GamePaths &paths)
     scanPrism(paths, out);
     scanBottles(paths, out);
     scanItch(paths, out);
+    // Games from other launchers that are also on Steam, by name, against what this Steam has listed here.
+    QList<QPair<QString, QString>> steamGames;
+    for (const SteamGame &g : steamLibrary(paths)) {
+        steamGames.append({g.appid, g.name});
+    }
+    for (const GameEntry &e : std::as_const(out)) {
+        if (e.steamAppIdFrom == QLatin1String("steam")) {
+            steamGames.append({e.steamAppId, e.title});
+        }
+    }
+    matchSteamAppIds(out, steamGames);
     return out;
+}
+
+QHash<QString, QString> steamCompatToolMapping(const QByteArray &configVdf)
+{
+    QHash<QString, QString> out;
+    // InstallConfigStore/Software/Valve/Steam/CompatToolMapping, though only the last part matters.
+    std::function<void(const VdfNode &)> walk = [&](const VdfNode &n) {
+        for (const auto &k : n.kids) {
+            if (k.first.compare(QLatin1String("CompatToolMapping"), Qt::CaseInsensitive) == 0) {
+                for (const auto &app : k.second.kids) {
+                    const QString tool = app.second.text(QStringLiteral("name"));
+                    bool numeric = false;
+                    app.first.toUInt(&numeric);
+                    if (numeric && app.first != QLatin1String("0") && !tool.isEmpty()) {
+                        out.insert(app.first, tool);
+                    }
+                }
+            } else {
+                walk(k.second);
+            }
+        }
+    };
+    walk(parseVdf(configVdf));
+    return out;
+}
+
+QString steamPlatform(const QString &oslist, bool compatToolForced)
+{
+    if (compatToolForced) {
+        return QStringLiteral("windows");
+    }
+    if (oslist.trimmed().isEmpty()) {
+        return {};
+    }
+    return oslist.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QStringLiteral("linux"))
+               ? QStringLiteral("linux")
+               : QStringLiteral("windows");
+}
+
+QString steamAppIdFromUmu(const QString &umuId)
+{
+    static const QRegularExpression re(QStringLiteral("^umu-([0-9]{1,10})$"));
+    const QRegularExpressionMatch m = re.match(umuId);
+    return m.hasMatch() && m.captured(1) != QLatin1String("0") ? m.captured(1) : QString();
+}
+
+void matchSteamAppIds(QList<GameEntry> &entries, const QList<QPair<QString, QString>> &steamGames)
+{
+    QHash<QString, QSet<QString>> byName; // normalised name -> the app ids carrying it
+    for (const auto &g : steamGames) {
+        const QString n = normalised(g.second);
+        if (n.size() >= 3) {
+            byName[n].insert(g.first);
+        }
+    }
+    for (GameEntry &e : entries) {
+        if (e.runtime || !e.steamAppId.isEmpty() || e.platform == QLatin1String("linux")) {
+            continue;
+        }
+        const QSet<QString> ids = byName.value(normalised(e.title));
+        if (ids.size() == 1) {
+            e.steamAppId = *ids.cbegin();
+            e.steamAppIdFrom = QStringLiteral("name");
+        }
+    }
 }
 } // namespace Wrangler

@@ -738,9 +738,13 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
                         {QStringLiteral("variant"), e.ref.source == Source::Game ? e.base : QString()}});
     }
     // A game on its own card: its description may still have to come from the store.
-    QString summary = app.summary, steamId, note;
+    QString summary = app.summary, steamId, note, protonAppId;
     if (app.members.size() == 1 && app.members.first().ref.source == Source::Game) {
         note = app.members.first().details;
+        // The note is only there for a game Steam lists without a Linux version: worth a ProtonDB rating.
+        if (!note.isEmpty()) {
+            protonAppId = app.members.first().ref.id;
+        }
         if (summary.isEmpty()) {
             steamId = app.members.first().ref.id;
             summary = m_prefs->steamStore() ? m_descriptions->text(steamId) : QString();
@@ -754,6 +758,7 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
             {QStringLiteral("summary"), summary},
             {QStringLiteral("note"), note},
             {QStringLiteral("steamId"), steamId},
+            {QStringLiteral("protonAppId"), protonAppId},
             {QStringLiteral("icon"), app.icon},
             {QStringLiteral("publisher"), app.publisher},
             {QStringLiteral("categories"), app.categories},

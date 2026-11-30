@@ -50,6 +50,7 @@ add_library(wrangler-core STATIC
     model/GamesController.h model/GamesController.cpp
     games/GameScanner.h games/GameScanner.cpp
     games/SteamLibrary.h games/SteamLibrary.cpp
+    games/ProtonDb.h games/ProtonDb.cpp
     model/PlanGraphModel.h model/PlanGraphModel.cpp
     model/DependencyGraphModel.h model/DependencyGraphModel.cpp
     graph/MapLayout.h graph/MapLayout.cpp

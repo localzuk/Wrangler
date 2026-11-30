@@ -4,6 +4,7 @@
 #include "backends/fake/FakeBackend.h"
 
 #include <QColor>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QFuture>
@@ -133,9 +134,28 @@ Inventory FakeBackend::fixture()
         {QStringLiteral("firefox"), QStringLiteral("org.mozilla.firefox")},
         {QStringLiteral("org.videolan.VLC"), QStringLiteral("org.videolan.VLC")},
     };
+    // Games: real Steam app ids, so ProtonDB badges (answered by fakeProtonDb, nothing is fetched) look as they would.
+    struct GameFacts {
+        const char *id, *appid, *from, *platform;
+    };
+    static const GameFacts games[] = {
+        {"steam:1", "427520", "steam", "linux"},    // Factorio: native
+        {"steam:2", "413150", "steam", "linux"},    // Stardew Valley: native
+        {"steam:3", "1086940", "steam", "windows"}, // Baldur's Gate 3: Windows only, through Proton
+        {"heroic:4", "1562430", "umu", "windows"},  // DREDGE from GOG, matched through the umu database
+        {"lutris:6", "", "", "windows"},            // Anno 117: not on Steam here, so no rating
+        {"lutris:5", "", "", "windows"},            // Ubisoft Connect: a store, not a game
+    };
     for (Item &i : inv.items) {
         if (i.kind == K::Application && i.ref.source != S::Game) {
             i.appstreamId = appstream.value(i.ref.id);
+        }
+        for (const GameFacts &g : games) {
+            if (i.ref.source == S::Game && i.ref.id == QLatin1String(g.id)) {
+                i.steamAppId = QString::fromLatin1(g.appid);
+                i.steamAppIdFrom = QString::fromLatin1(g.from);
+                i.platform = QString::fromLatin1(g.platform);
+            }
         }
         i.category = i.ref.source == S::Game
                          ? (i.kind == K::Runtime ? QStringLiteral("Game runtimes") : QStringLiteral("Games"))
@@ -266,6 +286,32 @@ AppDetails FakeBackend::appDetails(const QString &appstreamId, bool preferFlatpa
         return d;
     }
     return {};
+}
+
+std::optional<ProtonRating> FakeBackend::protonDbAnswer(const QString &appid)
+{
+    ProtonRating r;
+    r.fetched = QDateTime::currentDateTime();
+    if (appid == QLatin1String("1086940")) {
+        r = {true,
+             QStringLiteral("platinum"),
+             QStringLiteral("platinum"),
+             QStringLiteral("platinum"),
+             QStringLiteral("strong"),
+             3020,
+             0.92,
+             QDateTime::currentDateTime()};
+    } else if (appid == QLatin1String("1562430")) {
+        r = {true,
+             QStringLiteral("gold"),
+             QStringLiteral("platinum"),
+             QStringLiteral("platinum"),
+             QStringLiteral("good"),
+             211,
+             0.81,
+             QDateTime::currentDateTime()};
+    }
+    return r; // anything else: no reports yet
 }
 
 QString FakeBackend::flatpakPermissions(const QString &itemId)

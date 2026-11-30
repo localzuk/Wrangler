@@ -23,6 +23,7 @@ Kirigami.ApplicationWindow {
     required property QtObject containerModel
     required property QtObject unmanagedModel
     required property QtObject appDetails
+    required property QtObject protonDb
     property string openAppImage: ""
 
     title: i18n("Wrangler")

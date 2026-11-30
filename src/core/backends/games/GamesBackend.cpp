@@ -96,6 +96,9 @@ Inventory GamesBackend::readInventory() const
                                                           : QString());
         it.path = e.path;
         it.icon = e.icon.isEmpty() ? QString() : IconSource::fileUrl(e.icon);
+        it.steamAppId = e.steamAppId;
+        it.steamAppIdFrom = e.steamAppIdFrom;
+        it.platform = e.platform;
         inv.items.append(it);
     }
     return inv;

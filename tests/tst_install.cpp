@@ -132,6 +132,31 @@ class InstallTest : public QObject
         QVERIFY(e.install->indexInfo().startsWith(QStringLiteral("1 ")));
     }
 
+    // A Steam game without a Linux version carries its app id for the ProtonDB badge; a native one does not.
+    void windowsSteamGamesCarryTheirAppIdForProtonDb()
+    {
+        Env e;
+        CatalogEntry windows;
+        windows.ref = {Source::Game, QStringLiteral("1086940")};
+        windows.name = QStringLiteral("Quest Windows");
+        windows.details = QStringLiteral("Windows game: runs on Linux only through Proton");
+        windows.categories = {QStringLiteral("Game")};
+        CatalogEntry native = windows;
+        native.ref.id = QStringLiteral("427520");
+        native.name = QStringLiteral("Quest Native");
+        native.details.clear();
+        e.entries = {windows, native};
+        e.init(Executors::DryRun, {}, {{QStringLiteral("newapp"), QStringLiteral("1.0-1")}});
+        e.install->search(QStringLiteral("quest"));
+        QTRY_COMPARE_WITH_TIMEOUT(e.install->results().size(), 2, 10000);
+        QCOMPARE(findApp(e.install->results(), QStringLiteral("Quest Windows")).value(QStringLiteral("protonAppId")),
+                 QVariant(QStringLiteral("1086940")));
+        QVERIFY(findApp(e.install->results(), QStringLiteral("Quest Native"))
+                    .value(QStringLiteral("protonAppId"))
+                    .toString()
+                    .isEmpty());
+    }
+
     void searchGroupsSourcesAndPreferencesChooseTheRecommendedOne()
     {
         Env e;

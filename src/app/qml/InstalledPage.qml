@@ -188,6 +188,8 @@ Kirigami.Page {
                         required property string refKey
                         required property string appIcon
                         required property int kind
+                        required property string steamAppId
+                        required property string gamePlatform
 
                         width: ListView.view.width
                         onClicked: page.openItem(refKey)
@@ -218,6 +220,12 @@ Kirigami.Page {
                                 QQC2.ToolTip.text: row.duplicateNote
                                 QQC2.ToolTip.visible: dupHover.hovered
                                 HoverHandler { id: dupHover }
+                            }
+                            // A Windows game's ProtonDB rating (asked once the row is on screen), or "Native".
+                            ProtonBadge {
+                                service: applicationWindow().protonDb
+                                appid: row.source === 5 && row.kind !== 2 ? row.steamAppId : ""
+                                platform: row.source === 5 && row.kind !== 2 ? row.gamePlatform : ""
                             }
                             QQC2.Label { text: row.kindName; opacity: 0.7 }
                             QQC2.ToolButton {
@@ -275,6 +283,8 @@ Kirigami.Page {
                         required property string refKey
                         required property string appIcon
                         required property int kind
+                        required property string steamAppId
+                        required property string gamePlatform
                         width: grid.cellWidth
                         height: grid.cellHeight
                         Kirigami.AbstractCard {
@@ -304,6 +314,11 @@ Kirigami.Page {
                                 Item { Layout.fillHeight: true }
                                 RowLayout {
                                     SourceBadge { source: cell.source; text: cell.sourceName }
+                                    ProtonBadge {
+                                        service: applicationWindow().protonDb
+                                        appid: cell.source === 5 && cell.kind !== 2 ? cell.steamAppId : ""
+                                        platform: cell.source === 5 && cell.kind !== 2 ? cell.gamePlatform : ""
+                                    }
                                     Item { Layout.fillWidth: true }
                                     QQC2.Label { text: Qt.locale().formattedDataSize(cell.installedSize); opacity: 0.7 }
                                 }

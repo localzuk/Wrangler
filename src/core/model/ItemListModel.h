@@ -40,7 +40,9 @@ class ItemListModel : public QAbstractListModel
         ExclusiveSizeRole,
         ExclusiveCountRole,
         OrphanRole,
-        IconRole, // theme name or file:// URL; empty if unknown
+        IconRole,       // theme name or file:// URL; empty if unknown
+        SteamAppIdRole, // games: the Steam app id when known for sure, for ProtonDB
+        PlatformRole,   // games: "linux", "windows" or ""
     };
     Q_ENUM(Role)
 

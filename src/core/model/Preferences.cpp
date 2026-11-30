@@ -100,6 +100,7 @@ Preferences::Preferences(const QString &file, QObject *parent)
     m_ratings = s.value(QStringLiteral("showRatings"), true).toBool();
     m_steam = s.value(QStringLiteral("steamLibrary"), true).toBool();
     m_steamStore = s.value(QStringLiteral("steamStoreDescriptions"), true).toBool();
+    m_protonDb = s.value(QStringLiteral("protonDb"), true).toBool();
     m_screenshots = s.value(QStringLiteral("fetchScreenshots"), true).toBool();
     m_refresh = s.value(QStringLiteral("refresh"), QStringLiteral("daily")).toString();
     m_news = s.value(QStringLiteral("checkNews"), true).toBool();
@@ -134,6 +135,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("showRatings"), m_ratings);
     s.setValue(QStringLiteral("steamLibrary"), m_steam);
     s.setValue(QStringLiteral("steamStoreDescriptions"), m_steamStore);
+    s.setValue(QStringLiteral("protonDb"), m_protonDb);
     s.setValue(QStringLiteral("fetchScreenshots"), m_screenshots);
     s.setValue(QStringLiteral("refresh"), m_refresh);
     s.setValue(QStringLiteral("checkNews"), m_news);
@@ -372,6 +374,16 @@ void Preferences::setFetchScreenshots(bool v)
         return;
     }
     m_screenshots = v;
+    save();
+    Q_EMIT changed();
+}
+
+void Preferences::setProtonDb(bool v)
+{
+    if (m_protonDb == v) {
+        return;
+    }
+    m_protonDb = v;
     save();
     Q_EMIT changed();
 }

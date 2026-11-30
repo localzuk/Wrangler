@@ -250,6 +250,11 @@ A Kirigami `ApplicationWindow` with a sidebar (GlobalDrawer, collapsible to icon
 - The permissions tab can open an override editor later (deferred; KDE's Flatpak KCM already exists, so link to it).
 - App pages show what an installed app may do in plain words, grouped like Discover's list (network, files, devices, display, sound, other programs), from `flatpak info --show-permissions`, so overrides count. Broad access (all files read-write, every device, the whole session bus, running commands outside the sandbox) is marked. The install window shows the same for an app not yet installed, from the metadata the install transaction already fetched.
 
+### Games and ProtonDB
+- Each game records how it runs here: `linux` (a native build), `windows` (through Wine or Proton) or unknown. Steam: the `oslist` in `appcache/appinfo.vdf`, unless `config.vdf`'s `CompatToolMapping` forces a compatibility tool for it. Heroic: the `platform` in its stores' `installed.json` (Amazon sells Windows builds only). Lutris: the runner (`linux`, `wine`, `proton`) and the `platform` column. Bottles: always Windows.
+- A Steam app id is only attached when it is certain: the Steam game itself; for Heroic, `store_cache/umu.json` (Heroic's copy of the umu database maps `<runner>_<app name>` to `umu-<Steam app id>`); otherwise one exact name match (case, spaces and punctuation aside) among the games this machine's Steam lists. Two Steam games with the name means no match.
+- Games that are not native get a ProtonDB badge: `https://www.protondb.com/api/v1/reports/summaries/<appid>.json` (tier, trending tier, reports; 404 means no reports), asked one at a time for games on screen, without cookies, kept a week in `~/.cache/wrangler/protondb.json`. The badge opens `https://www.protondb.com/app/<appid>`. Settings can switch it off; then nothing is asked.
+
 ### App pages (native and Flatpak)
 - Like Discover: screenshots (a gallery; click one to enlarge it), the long description, the developer and the links AppStream gives (homepage, documentation, FAQ, bug tracker, contact, source code, get involved, translate, donate).
 - All of it is stored in the catalogue index when it is built (table `app_details`, one row per app for the distribution's data and one for Flathub's), so a page reads it on a worker thread without loading AppStream again. The description markup is reduced to paragraphs, lists, emphasis and code, with everything else escaped.
@@ -293,7 +298,7 @@ AppImages get a proper lifecycle.
 - Source preference order, with per-category overrides.
 - Enabled sources (hide Snap entirely if the user wants).
 - AppImage library path and scan folders.
-- Refresh policy for the catalogue (on launch / daily / manual) and whether the Snap store or AppImageHub may be queried at all (privacy). Whether app screenshots are downloaded.
+- Refresh policy for the catalogue (on launch / daily / manual) and whether the Snap store or AppImageHub may be queried at all (privacy). Whether app screenshots are downloaded, and whether ProtonDB is asked about Windows games.
 - Pacman cache keep count. Confirm before every privileged action, on or off (default on).
 
 ## 9. Risks and mitigations

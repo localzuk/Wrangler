@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QPair>
 #include <QString>
@@ -35,6 +36,13 @@ struct GameEntry {
     bool runtime = false;
     bool flatpak = false; // the launcher is the Flatpak one
     bool snap = false;    // the launcher is the Snap one (Steam only)
+    // For ProtonDB: the game's Steam app id when it is known for sure, and how ("steam": it is a Steam game; "umu":
+    // Heroic's copy of the umu database maps the store's id to it; "name": exactly one game in the Steam library has
+    // the same name). Empty otherwise.
+    QString steamAppId;
+    QString steamAppIdFrom;
+    // How it runs here: "linux" (a native build), "windows" (through Wine or Proton), or "" when nothing says.
+    QString platform;
 };
 
 struct GamePaths {
@@ -73,6 +81,20 @@ QString steamIcon(const QString &root, const QString &appid);
 // Only Steam's side of scanGames(): fast (it reads small manifest files), for the Updates page. Entries whose
 // updateBytes is not -1 are the ones Steam has recorded an update for.
 QList<GameEntry> scanSteamGames(const GamePaths &paths);
+
+// Steam's config.vdf: which games the user told to run with a compatibility tool (appid -> tool name, e.g.
+// "proton_experimental"). Entries with an empty name mean "Steam's default" and are left out.
+QHash<QString, QString> steamCompatToolMapping(const QByteArray &configVdf);
+// "linux" when Steam's oslist names Linux and no compatibility tool is forced; "windows" when a tool is forced or the
+// oslist names other systems only; "" when the oslist is unknown.
+QString steamPlatform(const QString &oslist, bool compatToolForced);
+// "umu-1091500" -> "1091500". The umu database uses the Steam app id as the umu id when the game is on Steam; any other
+// form (umu-starcitizen, a store's own id) gives "".
+QString steamAppIdFromUmu(const QString &umuId);
+// Gives games from other launchers the Steam app id of the one game in `steamGames` (appid, name) with the same name,
+// ignoring case, spaces and punctuation. Games already known, native ones, runtimes and names matching several Steam
+// games are left alone: a rating is only shown when the match is certain.
+void matchSteamAppIds(QList<GameEntry> &entries, const QList<QPair<QString, QString>> &steamGames);
 
 // "34.85 GiB" and the like, as Heroic writes them; -1 when it is not a size.
 qint64 parseHumanSize(const QString &text);

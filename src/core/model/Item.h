@@ -46,6 +46,11 @@ struct Item {
     QString path; // AppImage file, Flatpak deploy dir, ...
     QString sha256;
     QString confinement;
+    // Games: the Steam app id when known for sure (for ProtonDB), how it was found ("steam", "umu", "name"), and how
+    // the game runs here: "linux" (native), "windows" (through Wine or Proton) or "" (unknown). See GameEntry.
+    QString steamAppId;
+    QString steamAppIdFrom;
+    QString platform;
 
     // Set by post-processing.
     QString categoryReason;

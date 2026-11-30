@@ -400,6 +400,14 @@ Kirigami.Page {
                     opacity: 0.6
                     font: Kirigami.Theme.smallFont
                 }
+                // A Windows game in the Steam library: how it runs through Proton, by ProtonDB's players.
+                ProtonBadge {
+                    Layout.alignment: page.tiles ? Qt.AlignHCenter : Qt.AlignLeft
+                    service: applicationWindow().protonDb
+                    appid: card.modelData.protonAppId ?? ""
+                    platform: appid !== "" ? "windows" : ""
+                    ask: card.onScreen
+                }
                 QQC2.Label {
                     Layout.fillWidth: true
                     visible: text !== ""

@@ -14,6 +14,7 @@
 #include "backends/snap/SnapBackend.h"
 #include "backends/unmanaged/UnmanagedBackend.h"
 #include "catalog/CatalogService.h"
+#include "games/ProtonDb.h"
 #include "graph/SystemGraph.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
@@ -370,6 +371,12 @@ int main(int argc, char *argv[])
     engine.setNetworkAccessManagerFactory(
         new CachingNetworkFactory(QFileInfo(catalogPath).absolutePath() + u"/screenshots"_s));
 
+    // ProtonDB ratings for Windows games, asked only for games on screen and remembered for a week.
+    Wrangler::ProtonDb protonDb(QFileInfo(catalogPath).absolutePath() + u"/protondb.json"_s, &prefs);
+    if (parser.isSet(fakeOpt)) {
+        protonDb.setResponder(&Wrangler::FakeBackend::protonDbAnswer);
+    }
+
     // Games: what Steam, Lutris and Heroic have installed, and a way to open the launcher that manages each.
     Wrangler::GamesController gamesModel(currentGamePaths());
     // Removing one image, container or volume, after saying exactly what that would do.
@@ -482,6 +489,7 @@ int main(int argc, char *argv[])
                                  {u"containerModel"_s, QVariant::fromValue(&containerModel)},
                                  {u"unmanagedModel"_s, QVariant::fromValue(&unmanagedModel)},
                                  {u"appDetails"_s, QVariant::fromValue(&appDetails)},
+                                 {u"protonDb"_s, QVariant::fromValue(&protonDb)},
                                  {u"openAppImage"_s, parser.value(appImageOpt)}});
     engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty()) {

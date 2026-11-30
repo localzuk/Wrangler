@@ -126,6 +126,10 @@ QVariant ItemListModel::data(const QModelIndex &index, int role) const
         return m_graph ? m_graph->exclusiveCount(index.row()) : 1;
     case IconRole:
         return i.icon;
+    case SteamAppIdRole:
+        return i.steamAppId;
+    case PlatformRole:
+        return i.platform;
     case OrphanRole:
         return m_graph && m_graph->isOrphan(index.row());
     }
@@ -155,6 +159,8 @@ QHash<int, QByteArray> ItemListModel::roleNames() const
         {ExclusiveCountRole, "exclusiveCount"},
         {OrphanRole, "orphan"},
         {IconRole, "appIcon"},
+        {SteamAppIdRole, "steamAppId"},
+        {PlatformRole, "gamePlatform"},
     };
 }
 
@@ -251,6 +257,9 @@ QVariantMap ItemListModel::details(const QString &key) const
                         {QStringLiteral("sha256"), i.sha256},
                         {QStringLiteral("confinement"), i.confinement},
                         {QStringLiteral("appstreamId"), i.appstreamId},
+                        {QStringLiteral("steamAppId"), i.steamAppId},
+                        {QStringLiteral("steamAppIdFrom"), i.steamAppIdFrom},
+                        {QStringLiteral("gamePlatform"), i.platform},
                         {QStringLiteral("duplicate"), i.duplicate},
                         {QStringLiteral("duplicateNote"), i.duplicateNote}};
     for (auto f = fp.cbegin(); f != fp.cend(); ++f) {

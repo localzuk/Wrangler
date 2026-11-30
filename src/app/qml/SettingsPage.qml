@@ -172,6 +172,15 @@ Kirigami.ScrollablePage {
             text: i18n("Descriptions Steam already saved on this computer are always used. For other games, Wrangler asks store.steampowered.com about each one as it comes on screen, without signing in or sending cookies, and remembers the answer. Steam can tell from this which games you looked at.")
         }
         QQC2.Switch {
+            text: i18n("Show ProtonDB ratings for Windows games")
+            checked: page.prefs.protonDb
+            onToggled: page.prefs.protonDb = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("ProtonDB (protondb.com) collects players' reports on how Windows games run on Linux through Proton. For each installed game without a Linux version that Wrangler can match to a Steam game, it asks protondb.com for the game's rating by its Steam app id when the game comes on screen, without cookies, and remembers the answer for a week. ProtonDB can tell from this which games you have. Games with a Linux version are marked Native and nothing is asked. Switch this off and Wrangler asks ProtonDB nothing.")
+        }
+        QQC2.Switch {
             text: i18n("Include the AppImageHub community catalogue")
             checked: page.prefs.appImageHub
             onToggled: page.prefs.appImageHub = checked

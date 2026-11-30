@@ -97,6 +97,50 @@ QQC2.ScrollView {
             flatpakItemId: page.d.source === 2 && (page.d.kind ?? 99) === 0 ? (page.d.id ?? "") : ""
         }
 
+        // A game: native, or how well it runs through Proton according to ProtonDB's players.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: page.d.source === 5 && page.d.kind !== 2
+            spacing: Kirigami.Units.smallSpacing
+            Kirigami.Heading { level: 2; text: i18n("Running on Linux") }
+            RowLayout {
+                spacing: Kirigami.Units.largeSpacing
+                ProtonBadge {
+                    id: proton
+                    service: applicationWindow().protonDb
+                    appid: page.d.steamAppId ?? ""
+                    platform: page.d.gamePlatform ?? ""
+                }
+                QQC2.BusyIndicator {
+                    visible: !proton.isNative && proton.appid !== "" && proton.service.enabled && proton.info.known !== true
+                    running: visible
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                    implicitHeight: implicitWidth
+                    Accessible.name: i18n("Asking ProtonDB")
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: proton.isNative ? i18n("It has a Linux version, so it runs without Proton.")
+                        : proton.appid === "" ? i18n("No ProtonDB rating: this game could not be matched to a Steam game for certain.")
+                        : !proton.service.enabled ? i18n("ProtonDB ratings are switched off in Settings.")
+                        : proton.info.known !== true ? i18n("Asking ProtonDB…")
+                        : proton.info.reported === true ? i18np("Rated %2 by players who ran it through Proton (%1 report).", "Rated %2 by players who ran it through Proton (%1 reports).", proton.info.total, proton.info.label)
+                        : i18n("Nobody has reported on it on ProtonDB yet.")
+                }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: !proton.isNative && proton.appid !== ""
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                font: Kirigami.Theme.smallFont
+                text: page.d.steamAppIdFrom === "umu" ? i18n("Steam app %1, from the umu database Heroic keeps.", proton.appid)
+                    : page.d.steamAppIdFrom === "name" ? i18n("Steam app %1: the one game in your Steam library with this name.", proton.appid)
+                    : i18n("Steam app %1.", proton.appid)
+            }
+        }
+
         Kirigami.FormLayout {
             Layout.fillWidth: true
             QQC2.Label { Kirigami.FormData.label: i18n("Kind:"); text: page.d.kindName }
