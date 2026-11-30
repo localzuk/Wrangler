@@ -109,6 +109,29 @@ class InstallTest : public QObject
     }
 
   private Q_SLOTS:
+    // Pages never wait on the database: what the index holds arrives a moment after the controller is made.
+    void theIndexIsLookedAtOffTheUiThread()
+    {
+        Env e;
+        e.entries = {native("newapp", "New App", "A new application", "org.example.NewApp", true)};
+        e.init(Executors::DryRun, {}, {{QStringLiteral("newapp"), QStringLiteral("1.0-1")}});
+        QVERIFY(!e.install->indexKnown());
+        QVERIFY(!e.install->indexReady());
+        QVERIFY(e.install->categories().isEmpty());
+        QCOMPARE(e.install->indexInfo(), InstallController::tr("Reading the catalogue…"));
+        QTRY_VERIFY_WITH_TIMEOUT(e.install->indexKnown(), 5000);
+        QVERIFY(e.install->indexReady());
+        QVERIFY(!e.install->categories().isEmpty());
+        int graphics = -1;
+        for (const QVariant &c : e.install->categories()) {
+            if (c.toMap().value(QStringLiteral("key")).toString() == QStringLiteral("graphics")) {
+                graphics = c.toMap().value(QStringLiteral("count")).toInt();
+            }
+        }
+        QCOMPARE(graphics, 1);
+        QVERIFY(e.install->indexInfo().startsWith(QStringLiteral("1 ")));
+    }
+
     void searchGroupsSourcesAndPreferencesChooseTheRecommendedOne()
     {
         Env e;

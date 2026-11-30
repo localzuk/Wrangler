@@ -43,22 +43,36 @@ void ItemListModel::reload()
     m_loading = true;
     Q_EMIT loadingChanged();
 
-    m_backend->loadInstalled().then(this, [this](Inventory inv) {
-        std::ranges::sort(inv.items,
-                          [](const Item &a, const Item &b) { return a.name.compare(b.name, Qt::CaseInsensitive) < 0; });
-        m_graph = std::make_shared<const SystemGraph>(SystemGraph::build(inv)); // after sorting: node N == row N
-        beginResetModel();
-        m_items = std::move(inv.items);
-        m_rowByKey.clear();
-        for (int i = 0; i < m_items.size(); ++i) {
-            m_rowByKey.insert(refKey(m_items.at(i).ref), i);
-        }
-        endResetModel();
-        m_loading = false;
-        Q_EMIT graphChanged();
-        Q_EMIT countChanged();
-        Q_EMIT loadingChanged();
-    });
+    // Sorting and the graph (dominators over a couple of thousand items) are worked out on a worker thread too.
+    struct Loaded {
+        QList<Item> items;
+        std::shared_ptr<const SystemGraph> graph;
+    };
+    m_backend->loadInstalled()
+        .then(QtFuture::Launch::Async,
+              [](Inventory inv) {
+                  std::ranges::sort(inv.items, [](const Item &a, const Item &b) {
+                      return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+                  });
+                  Loaded l;
+                  l.graph = std::make_shared<const SystemGraph>(SystemGraph::build(inv)); // sorted: node N == row N
+                  l.items = std::move(inv.items);
+                  return l;
+              })
+        .then(this, [this](Loaded loaded) {
+            m_graph = std::move(loaded.graph);
+            beginResetModel();
+            m_items = std::move(loaded.items);
+            m_rowByKey.clear();
+            for (int i = 0; i < m_items.size(); ++i) {
+                m_rowByKey.insert(refKey(m_items.at(i).ref), i);
+            }
+            endResetModel();
+            m_loading = false;
+            Q_EMIT graphChanged();
+            Q_EMIT countChanged();
+            Q_EMIT loadingChanged();
+        });
 }
 
 int ItemListModel::rowCount(const QModelIndex &parent) const

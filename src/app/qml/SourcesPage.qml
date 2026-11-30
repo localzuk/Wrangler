@@ -23,11 +23,20 @@ Kirigami.Page {
     property var list: []
     property var plan: ({})
     property string planId: ""
-    function refresh() { list = setup.sources(); }
-    Component.onCompleted: Qt.callLater(refresh)
+    // Checking runs pacman-conf, flatpak and the package resolver, on a worker thread: the page shows a busy state.
+    property bool checking: false
+    property bool planning: false
+    function refresh() { checking = true; setup.loadSources(); }
+    Component.onCompleted: refresh()
     Connections {
         target: page.setup
         function onSourcesChanged() { page.refresh(); }
+        function onSourcesLoaded(sources) { page.list = sources; page.checking = false; }
+        function onPreviewLoaded(id, plan) {
+            if (id !== page.planId) return;
+            page.plan = plan;
+            page.planning = false;
+        }
     }
     Connections {
         target: page.jobs
@@ -41,7 +50,9 @@ Kirigami.Page {
 
     function openPlan(id) {
         planId = id;
-        plan = setup.preview(id);
+        plan = ({});
+        planning = true;
+        setup.loadPreview(id);
         confirm.open();
     }
 
@@ -61,6 +72,20 @@ Kirigami.Page {
                 wrapMode: Text.Wrap
                 opacity: 0.8
                 text: i18n("Wrangler can find and manage apps from several places. Anything this machine is not ready for is listed here. “Set up” shows exactly what it will do before it does anything.")
+            }
+
+            // The first check, before there is anything to show.
+            Kirigami.PlaceholderMessage {
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.gridUnit * 2
+                visible: page.checking && page.list.length === 0
+                icon.name: "view-refresh"
+                text: i18n("Checking what this machine is ready for…")
+                QQC2.BusyIndicator {
+                    Layout.alignment: Qt.AlignHCenter
+                    running: parent.visible
+                    Accessible.name: i18n("Checking")
+                }
             }
 
             Repeater {
@@ -149,7 +174,7 @@ Kirigami.Page {
             Kirigami.Action {
                 text: i18n("Set up now")
                 icon.name: "dialog-ok-apply"
-                enabled: page.plan.ok === true && page.plan.needsHelper !== true
+                enabled: !page.planning && page.plan.ok === true && page.plan.needsHelper !== true
                 onTriggered: {
                     const id = page.setup.enable(page.planId);
                     confirm.close();
@@ -164,6 +189,12 @@ Kirigami.Page {
         ]
         ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
+            // Working out the plan asks the package manager, which can take a moment.
+            RowLayout {
+                visible: page.planning
+                QQC2.BusyIndicator { running: page.planning; Accessible.name: i18n("Working out what this would do") }
+                QQC2.Label { text: i18n("Working out what this would do…") }
+            }
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
                 visible: page.plan.needsHelper === true
@@ -179,6 +210,7 @@ Kirigami.Page {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
+                visible: !page.planning
                 text: i18np("This will do %1 thing, in order:", "This will do %1 things, in order:", (page.plan.steps ?? []).length)
             }
             Repeater {

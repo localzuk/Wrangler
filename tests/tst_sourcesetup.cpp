@@ -7,7 +7,10 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest>
+
+#include <atomic>
 
 using namespace Wrangler;
 
@@ -129,6 +132,37 @@ class SourceSetupTest : public QObject
         QVERIFY(steps.at(0).toMap().value(QStringLiteral("detail")).toString().contains(QLatin1String("wrangler-bak")));
         QCOMPARE(steps.at(1).toMap().value(QStringLiteral("commands")).toStringList(),
                  QStringList{QStringLiteral("pacman -Sy")});
+    }
+
+    // The page asks on a worker thread (the probes run pacman-conf and flatpak); the same answers arrive by signal.
+    void sourcesAndPreviewsAreWorkedOutOffTheUiThread()
+    {
+        JobQueue queue;
+        Preferences prefs(dir.filePath(QStringLiteral("async.ini")));
+        SourceSetup::Probe pr = bare();
+        QThread *ui = QThread::currentThread();
+        std::atomic<bool> probedOnUi = false;
+        pr.inRepo = [ui, &probedOnUi](const QString &n) {
+            probedOnUi = probedOnUi || QThread::currentThread() == ui;
+            return n == QLatin1String("lutris");
+        };
+        SourceSetup s(&queue, Executors(Executors::DryRun), &prefs, pr);
+        QSignalSpy loaded(&s, &SourceSetup::sourcesLoaded);
+        s.loadSources();
+        QCOMPARE(loaded.count(), 0);
+        QVERIFY(loaded.wait(5000));
+        QVERIFY(!probedOnUi);
+        const QVariantList l = loaded.first().at(0).toList();
+        QCOMPARE(find(l, QStringLiteral("steam")).value(QStringLiteral("state")).toString(),
+                 QStringLiteral("needsMultilib"));
+
+        QSignalSpy previewed(&s, &SourceSetup::previewLoaded);
+        s.loadPreview(QStringLiteral("multilib"));
+        QVERIFY(previewed.wait(5000));
+        QCOMPARE(previewed.first().at(0).toString(), QStringLiteral("multilib"));
+        const QVariantMap p = previewed.first().at(1).toMap();
+        QVERIFY(p.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(p.value(QStringLiteral("steps")).toList().size(), 2);
     }
 
     void steamInstallsDirectlyOnceMultilibIsOn()

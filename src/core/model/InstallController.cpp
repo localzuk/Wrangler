@@ -119,6 +119,13 @@ InstallController::InstallController(CatalogService *catalog, ItemListModel *inv
     m_suggestionsWereOn = prefs->showSuggestions();
     connect(m_catalog, &CatalogService::showcaseReady, this,
             [this](const CatalogService::Showcase &s) { applyShowcase(s); });
+    connect(m_catalog, &CatalogService::statusChanged, this, [this] {
+        Q_EMIT indexChanged();
+        if (m_showcasePending) {
+            refreshShowcase();
+        }
+    });
+    m_catalog->refreshStatus();
     connect(m_catalog, &CatalogService::rebuilt, this, [this] { refreshShowcase(); });
     connect(m_catalog, &CatalogService::ratingsApplied, this, [this] { refreshShowcase(); });
     m_descriptions = new SteamDescriptions(
@@ -198,7 +205,12 @@ bool InstallController::helperInstalled() const
 
 bool InstallController::indexReady() const
 {
-    return !m_catalog->needsBuild();
+    return m_catalog->status().ready;
+}
+
+bool InstallController::indexKnown() const
+{
+    return m_catalog->status().known;
 }
 
 QString InstallController::indexInfo() const
@@ -206,13 +218,14 @@ QString InstallController::indexInfo() const
     if (m_building) {
         return tr("Building the catalogue…");
     }
-    const QDateTime t = m_catalog->index().builtAt();
-    if (!t.isValid()) {
+    const CatalogService::Status st = m_catalog->status();
+    if (!st.known) {
+        return tr("Reading the catalogue…");
+    }
+    if (!st.builtAt.isValid()) {
         return tr("The catalogue has not been built yet");
     }
-    return tr("%1 listings, updated %2")
-        .arg(m_catalog->index().count())
-        .arg(QLocale().toString(t, QLocale::ShortFormat));
+    return tr("%1 listings, updated %2").arg(st.count).arg(QLocale().toString(st.builtAt, QLocale::ShortFormat));
 }
 
 void InstallController::setNativeContext(const Alpm::Context &ctx)
@@ -273,33 +286,45 @@ QString listingSourceName(Source s)
 
 void InstallController::ensureIndex()
 {
-    const QDateTime built = m_catalog->index().builtAt();
-    bool stale = m_catalog->needsBuild() || !built.isValid();
-    if (!stale && m_prefs->refreshPolicy() == QLatin1String("launch")) {
-        stale = true;
-    } else if (!stale && m_prefs->refreshPolicy() == QLatin1String("daily")) {
-        stale = built.secsTo(QDateTime::currentDateTime()) > 24 * 3600;
-    }
-    // So is one built before Steam last added games to its library cache.
-    if (!stale && m_gamePaths && m_prefs->refreshPolicy() != QLatin1String("manual")) {
-        for (const SteamRoot &r : steamRoots(*m_gamePaths)) {
-            const QFileInfo cache(r.dir + QStringLiteral("/appcache/librarycache"));
-            stale = stale || (cache.exists() && cache.lastModified() > built);
+    // Whether the index is out of date takes database and file reads, so it is worked out on a worker thread.
+    const QString policy = m_prefs->refreshPolicy();
+    const std::optional<GamePaths> gamePaths = m_gamePaths;
+    const CatalogIndex *index = &m_catalog->index();
+    const CatalogService *catalog = m_catalog;
+    auto *w = new QFutureWatcher<bool>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w] {
+        w->deleteLater();
+        if (w->result()) {
+            rebuildIndex();
+        } else {
+            refreshRatings();
         }
-    }
-    // A package database refreshed since the index was built makes the index wrong, whatever the policy says.
-    if (!stale && m_prefs->refreshPolicy() != QLatin1String("manual")) {
-        const QFileInfoList dbs =
-            QDir(QStringLiteral("/var/lib/pacman/sync")).entryInfoList({QStringLiteral("*.db")}, QDir::Files);
-        for (const QFileInfo &fi : dbs) {
-            stale = stale || fi.lastModified() > built;
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([policy, gamePaths, index, catalog] {
+        const QDateTime built = index->builtAt();
+        bool stale = catalog->needsBuild() || !built.isValid();
+        if (!stale && policy == QLatin1String("launch")) {
+            stale = true;
+        } else if (!stale && policy == QLatin1String("daily")) {
+            stale = built.secsTo(QDateTime::currentDateTime()) > 24 * 3600;
         }
-    }
-    if (stale) {
-        rebuildIndex();
-    } else {
-        refreshRatings();
-    }
+        // So is one built before Steam last added games to its library cache.
+        if (!stale && gamePaths && policy != QLatin1String("manual")) {
+            for (const SteamRoot &r : steamRoots(*gamePaths)) {
+                const QFileInfo cache(r.dir + QStringLiteral("/appcache/librarycache"));
+                stale = stale || (cache.exists() && cache.lastModified() > built);
+            }
+        }
+        // A package database refreshed since the index was built makes the index wrong, whatever the policy says.
+        if (!stale && policy != QLatin1String("manual")) {
+            const QFileInfoList dbs =
+                QDir(QStringLiteral("/var/lib/pacman/sync")).entryInfoList({QStringLiteral("*.db")}, QDir::Files);
+            for (const QFileInfo &fi : dbs) {
+                stale = stale || fi.lastModified() > built;
+            }
+        }
+        return stale;
+    })));
 }
 
 void InstallController::refreshRatings(bool force)
@@ -325,12 +350,22 @@ void InstallController::refreshRatings(bool force)
         if (r->error() != QNetworkReply::NoError) {
             return; // quietly: stars are a bonus, and the next start tries again
         }
-        const QHash<QString, Rating> ratings = parseRatings(r->readAll());
-        if (ratings.isEmpty() || !m_prefs->showRatings()) {
-            return;
-        }
-        saveRatingsCache(m_ratingsCache, ratings);
-        m_catalog->applyRatings(ratings);
+        // Half a megabyte of JSON: parsed and saved on a worker thread.
+        auto *w = new QFutureWatcher<QHash<QString, Rating>>(this);
+        connect(w, &QFutureWatcherBase::finished, this, [this, w] {
+            w->deleteLater();
+            const QHash<QString, Rating> ratings = w->result();
+            if (!ratings.isEmpty() && m_prefs->showRatings()) {
+                m_catalog->applyRatings(ratings);
+            }
+        });
+        w->setFuture(m_work.track(QtConcurrent::run([body = r->readAll(), cache = m_ratingsCache] {
+            const QHash<QString, Rating> ratings = parseRatings(body);
+            if (!ratings.isEmpty()) {
+                saveRatingsCache(cache, ratings);
+            }
+            return ratings;
+        })));
     });
 }
 
@@ -451,18 +486,22 @@ void InstallController::rebuildIndex()
         return;
     }
     m_building = true;
-    CatalogIndex::BuildOptions opts = m_catalog->buildOptions();
-    opts.extra.clear();
-    opts.ratings = m_prefs->showRatings() ? loadRatingsCache(m_ratingsCache) : QHash<QString, Rating>();
-    if (m_prefs->appImageHub()) {
-        opts.extra = loadHubCache(m_hubCache);
-    }
-    if (m_gamePaths && m_prefs->steamLibrary()) {
-        opts.extra += steamCatalogue(*m_gamePaths);
-    }
-    m_catalog->setBuildOptions(opts);
+    // The caches and the Steam library are read on the worker thread that builds the index.
+    const bool ratings = m_prefs->showRatings(), hub = m_prefs->appImageHub();
+    const std::optional<GamePaths> games =
+        m_gamePaths && m_prefs->steamLibrary() ? m_gamePaths : std::optional<GamePaths>();
     Q_EMIT indexChanged();
-    m_catalog->rebuild();
+    m_catalog->rebuild(
+        [ratings, hub, games, ratingsCache = m_ratingsCache, hubCache = m_hubCache](CatalogIndex::BuildOptions &opts) {
+            opts.extra.clear();
+            opts.ratings = ratings ? loadRatingsCache(ratingsCache) : QHash<QString, Rating>();
+            if (hub) {
+                opts.extra = loadHubCache(hubCache);
+            }
+            if (games) {
+                opts.extra += steamCatalogue(*games);
+            }
+        });
 }
 
 void InstallController::updateCommunityCatalogue()
@@ -498,7 +537,7 @@ void InstallController::updateCommunityCatalogue()
 QVariantList InstallController::categories() const
 {
     QVariantList out;
-    for (const CatalogService::CategoryInfo &c : m_catalog->categoryInfos()) {
+    for (const CatalogService::CategoryInfo &c : m_catalog->status().categories) { // read off the UI thread
         out.append(QVariantMap{
             {QStringLiteral("key"), c.key},
             {QStringLiteral("name"), QCoreApplication::translate("BrowseCategory", c.name.toUtf8().constData())},
@@ -562,49 +601,69 @@ void InstallController::search(const QString &text)
     m_catalog->search(m_query, m_filter);
 }
 
+namespace
+{
+// What an installed item can be found by from a catalogue entry (see installedKeyFor).
+QString installedLookupKey(Source source, const QString &id)
+{
+    return QString::number(int(source)) + QLatin1Char(':') + id;
+}
+} // namespace
+
 QString InstallController::installedKeyFor(const CatalogEntry &e) const
 {
     const auto graph = m_inventory->graph();
     if (!graph) {
         return {};
     }
-    for (int i = 0; i < graph->nodeCount(); ++i) {
-        const Item &it = graph->item(i);
-        switch (e.ref.source) {
-        case Source::Native:
-        case Source::Aur:
-            if ((it.ref.source == Source::Native || it.ref.source == Source::Aur) && it.ref.id == e.ref.id) {
-                return ItemListModel::refKey(it.ref);
-            }
-            break;
-        case Source::Flatpak:
-            if (it.ref.source == Source::Flatpak && it.ref.id.section(QLatin1Char('@'), 0, -2) == e.ref.id) {
-                return ItemListModel::refKey(it.ref);
-            }
-            break;
-        case Source::Snap:
-            if (it.ref.source == Source::Snap && it.ref.id == e.ref.id) {
-                return ItemListModel::refKey(it.ref);
-            }
-            break;
-        case Source::AppImage:
-            if (it.ref.source == Source::AppImage &&
-                CatalogIndex::normalise(it.name) == CatalogIndex::normalise(e.name)) {
-                return ItemListModel::refKey(it.ref);
-            }
-            break;
-        case Source::Game:
-            if (it.ref.source == Source::Game) {
+    // One pass over the installed items per inventory, not one per lookup: a page of results asks thousands of times.
+    if (graph != m_installedGraph) {
+        m_installedGraph = graph;
+        m_installedIndex.clear();
+        for (int i = graph->nodeCount() - 1; i >= 0; --i) { // the first match wins, as a forward search would find
+            const Item &it = graph->item(i);
+            const QString key = ItemListModel::refKey(it.ref);
+            switch (it.ref.source) {
+            case Source::Native:
+            case Source::Aur:
+                m_installedIndex.insert(installedLookupKey(Source::Native, it.ref.id), key);
+                break;
+            case Source::Flatpak:
+                m_installedIndex.insert(installedLookupKey(Source::Flatpak, it.ref.id.section(QLatin1Char('@'), 0, -2)),
+                                        key);
+                break;
+            case Source::Snap:
+                m_installedIndex.insert(installedLookupKey(Source::Snap, it.ref.id), key);
+                break;
+            case Source::AppImage:
+                m_installedIndex.insert(installedLookupKey(Source::AppImage, CatalogIndex::normalise(it.name)), key);
+                break;
+            case Source::Game: {
                 const GamesBackend::Parsed p = GamesBackend::parseItemId(it.ref.id);
-                if (p.launcher == QLatin1String("steam") && p.id == e.ref.id) {
-                    return ItemListModel::refKey(it.ref);
+                if (p.launcher == QLatin1String("steam")) {
+                    m_installedIndex.insert(installedLookupKey(Source::Game, p.id), key);
                 }
+                break;
             }
-            break;
-        case Source::Container:
-        case Source::Unmanaged:
-            break; // neither is installed from a catalogue
+            case Source::Container:
+            case Source::Unmanaged:
+                break; // neither is installed from a catalogue
+            }
         }
+    }
+    switch (e.ref.source) {
+    case Source::Native:
+    case Source::Aur:
+        return m_installedIndex.value(installedLookupKey(Source::Native, e.ref.id));
+    case Source::AppImage:
+        return m_installedIndex.value(installedLookupKey(Source::AppImage, CatalogIndex::normalise(e.name)));
+    case Source::Flatpak:
+    case Source::Snap:
+    case Source::Game:
+        return m_installedIndex.value(installedLookupKey(e.ref.source, e.ref.id));
+    case Source::Container:
+    case Source::Unmanaged:
+        break;
     }
     return {};
 }
@@ -752,7 +811,12 @@ void InstallController::registerApp(const CatalogApp &app)
 
 void InstallController::refreshShowcase()
 {
-    if (!m_prefs->showSuggestions() || m_catalog->needsBuild()) {
+    if (m_prefs->showSuggestions() && !m_catalog->status().known) {
+        m_showcasePending = true; // asked again once the index has been looked at
+        return;
+    }
+    m_showcasePending = false;
+    if (!m_prefs->showSuggestions() || !m_catalog->status().ready) {
         if (!m_showcase.isEmpty()) {
             m_showcase.clear();
             m_showcaseApps.clear();

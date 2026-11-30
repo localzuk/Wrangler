@@ -12,9 +12,11 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QtConcurrent>
 
 namespace Wrangler
 {
@@ -558,6 +560,29 @@ QVariantList SourceSetup::sources() const
         });
     }
     return out;
+}
+
+void SourceSetup::loadSources()
+{
+    const int gen = ++m_sourcesGeneration; // "Check again" while a check runs: only the newest answer counts
+    auto *w = new QFutureWatcher<QVariantList>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w, gen] {
+        w->deleteLater();
+        if (gen == m_sourcesGeneration) {
+            Q_EMIT sourcesLoaded(w->result());
+        }
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this] { return sources(); })));
+}
+
+void SourceSetup::loadPreview(const QString &id)
+{
+    auto *w = new QFutureWatcher<QVariantMap>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w, id] {
+        w->deleteLater();
+        Q_EMIT previewLoaded(id, w->result());
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this, id] { return preview(id); })));
 }
 
 QVariantMap SourceSetup::preview(const QString &id) const

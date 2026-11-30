@@ -326,6 +326,13 @@ class ContainersTest : public QObject
         QCOMPARE(notices.count(), 1);
         QCOMPARE(queue.rowCount(), 0); // nothing was queued
 
+        // The detail page asks on a worker thread, and gets the same answer.
+        QSignalSpy previewed(&c, &ContainerController::previewLoaded);
+        c.loadPreview(imageKey);
+        QVERIFY(previewed.wait(10000));
+        QCOMPARE(previewed.first().at(0).toString(), imageKey);
+        QVERIFY(previewed.first().at(1).toMap().value(QStringLiteral("blocked")).toBool());
+
         // Free of users: allowed, a dry run only records the command, and nothing is ever forced.
         f.usersOfImage = {};
         const QVariantMap ok = c.preview(imageKey);

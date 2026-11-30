@@ -32,23 +32,85 @@ bool CatalogService::rebuildBlocking(QString *error)
     return CatalogIndex::rebuild(m_path, m_build, error);
 }
 
-void CatalogService::rebuild()
+void CatalogService::setSettings(const Settings &s)
+{
+    const bool maskChanged = s.sourceMask != m_settings.sourceMask;
+    m_settings = s;
+    if (maskChanged && m_status.known) {
+        refreshStatus();
+    }
+}
+
+CatalogService::Status CatalogService::statusBlocking() const
+{
+    return statusFor(m_settings.sourceMask);
+}
+
+CatalogService::Status CatalogService::statusFor(quint32 sourceMask) const
+{
+    Status st;
+    st.known = true;
+    st.ready = !needsBuild();
+    if (st.ready) {
+        st.count = m_index.count();
+        st.builtAt = m_index.builtAt();
+        st.categories = categoryInfos(sourceMask);
+    } else {
+        st.builtAt = m_index.exists() ? m_index.builtAt() : QDateTime();
+        for (const BrowseCategory &c : browseCategories()) {
+            st.categories.append({c.key, c.name, c.icon, 0});
+        }
+    }
+    return st;
+}
+
+void CatalogService::refreshStatus()
+{
+    const int gen = ++m_statusGeneration; // a newer read (after a rebuild, say) wins over an older one
+    auto *w = new QFutureWatcher<Status>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w, gen] {
+        w->deleteLater();
+        if (gen == m_statusGeneration) {
+            m_status = w->result();
+            Q_EMIT statusChanged();
+        }
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this, mask = m_settings.sourceMask] { return statusFor(mask); })));
+}
+
+void CatalogService::rebuild(std::function<void(CatalogIndex::BuildOptions &)> prepare)
 {
     if (m_rebuilding) {
         return;
     }
     m_rebuilding = true;
-    auto *w = new QFutureWatcher<QPair<bool, QString>>(this);
+    struct Result {
+        bool ok = false;
+        QString error;
+        CatalogIndex::BuildOptions options;
+    };
+    auto *w = new QFutureWatcher<Result>(this);
     connect(w, &QFutureWatcherBase::finished, this, [this, w] {
-        const auto r = w->result();
+        const Result r = w->result();
         w->deleteLater();
+        m_build = r.options;
         m_rebuilding = false;
-        Q_EMIT rebuilt(r.first, r.second);
+        m_status.ready = m_status.ready || r.ok; // the counts follow, but the index is there now
+        refreshStatus();                         // the counts on the category tiles follow
+        Q_EMIT rebuilt(r.ok, r.error);
     });
-    w->setFuture(QtConcurrent::run([path = m_path, opts = m_build] {
-        QString err;
-        const bool ok = CatalogIndex::rebuild(path, opts, &err);
-        return QPair<bool, QString>(ok, ok ? QString() : err);
+    // Not tracked: it uses nothing of this object, and quitting should not wait for a rebuild to finish.
+    w->setFuture(QtConcurrent::run([path = m_path, opts = m_build, prepare]() mutable {
+        if (prepare) {
+            prepare(opts);
+        }
+        Result r;
+        r.ok = CatalogIndex::rebuild(path, opts, &r.error);
+        if (r.ok) {
+            r.error.clear();
+        }
+        r.options = std::move(opts);
+        return r;
     }));
 }
 
@@ -159,6 +221,11 @@ QList<CatalogApp> CatalogService::searchBlocking(const QString &text, int maxApp
 
 QList<CatalogService::CategoryInfo> CatalogService::categoryInfos() const
 {
+    return categoryInfos(m_settings.sourceMask);
+}
+
+QList<CatalogService::CategoryInfo> CatalogService::categoryInfos(quint32 sourceMask) const
+{
     QList<CategoryInfo> out;
     for (const BrowseCategory &c : browseCategories()) {
         CategoryInfo i;
@@ -166,7 +233,7 @@ QList<CatalogService::CategoryInfo> CatalogService::categoryInfos() const
         i.name = c.name;
         i.icon = c.icon;
         const bool other = c.key == QLatin1String("other");
-        i.count = m_index.categoryCount(other ? allBrowseCategoryTags() : c.raw, m_settings.sourceMask, other);
+        i.count = m_index.categoryCount(other ? allBrowseCategoryTags() : c.raw, sourceMask, other);
         out.append(i);
     }
     return out;

@@ -54,6 +54,8 @@ class InstallController : public QObject
     Q_PROPERTY(bool ratingsEnabled READ ratingsEnabled NOTIFY ratingsChanged)
     Q_PROPERTY(bool indexReady READ indexReady NOTIFY indexChanged)
     Q_PROPERTY(bool indexBuilding READ indexBuilding NOTIFY indexChanged)
+    // False until the index has first been looked at (off the UI thread): pages show "Reading the catalogue…".
+    Q_PROPERTY(bool indexKnown READ indexKnown NOTIFY indexChanged)
     Q_PROPERTY(QString indexInfo READ indexInfo NOTIFY indexChanged)
     Q_PROPERTY(QObject *preferences READ preferences CONSTANT)
     Q_PROPERTY(QObject *planGraph READ planGraph CONSTANT)
@@ -103,6 +105,7 @@ class InstallController : public QObject
     // Where the game launchers are, so the library Steam knows about can be listed under Games. Not set: none listed.
     void setGamePaths(const GamePaths &paths) { m_gamePaths = paths; }
     bool indexReady() const;
+    bool indexKnown() const;
     bool indexBuilding() const { return m_building; }
     QString indexInfo() const;
     QObject *preferences() const { return m_prefs; }
@@ -236,12 +239,16 @@ class InstallController : public QObject
     bool m_steamWasOn = true;
     bool m_suggestionsWereOn = true;
     bool m_fetchingPicks = false;
+    bool m_showcasePending = false;
     QVariantList m_showcase;
     QList<CatalogApp> m_showcaseApps;
     QString m_picksCache;
     QString m_picksUrl; // empty: nothing is fetched (the app sets it; tests do not)
     SteamDescriptions *m_descriptions = nullptr;
     QHash<QString, QVariantMap> m_reviews;
+    // installedKeyFor's lookup table, for the inventory it was built from. Used on the UI thread only.
+    mutable std::shared_ptr<const SystemGraph> m_installedGraph;
+    mutable QHash<QString, QString> m_installedIndex;
 
   private:
     // Last member: waits for background work that uses this object before the rest is destroyed.

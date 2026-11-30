@@ -56,11 +56,29 @@ Kirigami.ScrollablePage {
     readonly property int totalItems: stats.reduce((n, s) => n + s.count, 0)
     readonly property double totalSize: stats.reduce((n, s) => n + s.size, 0)
 
+    // The first inventory is still being read: no numbers yet rather than a row of noughts.
+    readonly property bool reading: inventory.loading && inventory.count === 0
+
     ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
 
         Kirigami.AbstractCard {
             Layout.fillWidth: true
+            visible: page.reading
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.largeSpacing
+                QQC2.BusyIndicator { running: page.reading; Accessible.name: i18n("Loading") }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: i18n("Reading what is installed from pacman, Flatpak, Snap, AppImages and game launchers…")
+                }
+            }
+        }
+
+        Kirigami.AbstractCard {
+            Layout.fillWidth: true
+            visible: !page.reading
             contentItem: Flow { // wraps on a narrow window
                 spacing: Kirigami.Units.gridUnit * 2
                 ColumnLayout {
@@ -105,6 +123,7 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.Heading {
+            visible: page.stats.length > 0
             text: i18n("By source")
             level: 2
         }

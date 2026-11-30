@@ -172,7 +172,9 @@ QQC2.ScrollView {
                 text: i18n("Remove…")
                 icon.name: "edit-delete"
                 onClicked: {
-                    page.containerPlan = applicationWindow().containerModel.preview(page.refKey);
+                    // The engine is asked on a worker thread; the dialog says so until it answers.
+                    page.containerPlan = ({ loading: true });
+                    applicationWindow().containerModel.loadPreview(page.refKey);
                     containerDialog.open();
                 }
             }
@@ -239,6 +241,10 @@ QQC2.ScrollView {
                                            : i18n("Install flatpak-kcm to change this app's permissions from System Settings")
             }
         }
+        Connections {
+            target: applicationWindow().containerModel
+            function onPreviewLoaded(refKey, plan) { if (refKey === page.refKey) page.containerPlan = plan; }
+        }
         Kirigami.PromptDialog {
             id: containerDialog
             title: page.containerPlan.title ?? i18n("Remove?")
@@ -263,6 +269,11 @@ QQC2.ScrollView {
             ]
             ColumnLayout {
                 spacing: Kirigami.Units.smallSpacing
+                RowLayout {
+                    visible: page.containerPlan.loading === true
+                    QQC2.BusyIndicator { running: parent.visible; Accessible.name: i18n("Asking the container engine") }
+                    QQC2.Label { text: i18n("Asking the container engine…") }
+                }
                 Repeater {
                     model: page.containerPlan.blockers ?? []
                     delegate: Kirigami.InlineMessage {

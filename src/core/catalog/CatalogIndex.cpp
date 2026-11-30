@@ -36,9 +36,10 @@ struct Db {
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
         db.setDatabaseName(path);
-        if (readOnly) {
-            db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
-        }
+        // Only worker threads open the index, so waiting out another thread's write (ratings arriving, a snap answer
+        // being cached) is better than failing after SQLite's default five seconds and reporting no index.
+        db.setConnectOptions(readOnly ? QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=30000")
+                                      : QStringLiteral("QSQLITE_BUSY_TIMEOUT=30000"));
         ok = db.open();
     }
     ~Db()

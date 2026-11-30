@@ -151,6 +151,8 @@ Top-level taxonomy shown in the UI:
 
 Search results show **one card per AppEntity**, with a badge for each available source.
 
+**Nothing waits on the UI thread.** Only worker threads open the index: another thread may be writing to it (ratings arriving, a snap answer being cached), and SQLite then makes readers wait. The UI keeps a status snapshot (ready, count, build date, category counts) that a worker refreshes after every rebuild, and pages show "Reading the catalogue…" or "Updating the catalogue…" until it arrives. Rebuild preparation (the ratings and AppImageHub caches, the Steam library), the staleness check, the inventory's graph, the Sources page's probes and container previews run on workers too. Browse makes only the result cards on or near the screen.
+
 ### 4.6 Transactions and the privileged helper
 
 - **pacman (`wrangler-alpm-helper`, KAuth/polkit)**

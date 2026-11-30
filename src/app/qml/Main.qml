@@ -117,8 +117,17 @@ Kirigami.ApplicationWindow {
         }
         else if (kind === "category") {
             showPage("browse", browsePage);
-            const c = installer.categories().find(x => x.key === name);
-            if (c) pageStack.currentItem.openCategory(c.key, c.name);
+            // The categories arrive once the catalogue has been looked at (off the UI thread).
+            const page = pageStack.currentItem;
+            const open = () => {
+                const c = installer.categories().find(x => x.key === name);
+                if (c) page.openCategory(c.key, c.name);
+                return c !== undefined || installer.indexKnown;
+            };
+            if (!open()) {
+                const once = () => { if (open()) installer.indexChanged.disconnect(once); };
+                installer.indexChanged.connect(once);
+            }
         }
         else if (kind === "settings") showPage("settings", settingsPage);
         else if (kind === "sources") showPage("sources", sourcesPage);

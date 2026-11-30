@@ -6,7 +6,9 @@
 #include "backends/containers/ContainerBackend.h"
 #include "containers/ContainerJobs.h"
 
+#include <QFutureWatcher>
 #include <QLocale>
+#include <QtConcurrent>
 
 namespace Wrangler
 {
@@ -28,17 +30,35 @@ ContainerEngine ContainerController::engineFor(const QString &program) const
 
 QVariantMap ContainerController::preview(const QString &refKey) const
 {
+    const ItemRef ref = m_inventory->itemRef(refKey);
+    const ContainerBackend::Parsed p = ContainerBackend::parseItemId(ref.id);
+    return previewOf(ref, m_inventory->details(refKey), engineFor(p.engine));
+}
+
+void ContainerController::loadPreview(const QString &refKey)
+{
+    // The inventory is read here; the engine is asked on a worker thread (it may be slow to answer, or not running).
+    const ItemRef ref = m_inventory->itemRef(refKey);
+    const ContainerBackend::Parsed p = ContainerBackend::parseItemId(ref.id);
+    auto *w = new QFutureWatcher<QVariantMap>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w, refKey] {
+        w->deleteLater();
+        Q_EMIT previewLoaded(refKey, w->result());
+    });
+    w->setFuture(m_work.track(QtConcurrent::run(
+        [ref, d = m_inventory->details(refKey), engine = engineFor(p.engine)] { return previewOf(ref, d, engine); })));
+}
+
+QVariantMap ContainerController::previewOf(const ItemRef &ref, const QVariantMap &d, const ContainerEngine &engine)
+{
     QVariantMap out{
         {QStringLiteral("ok"), false}, {QStringLiteral("blocked"), false}, {QStringLiteral("danger"), false}};
-    const ItemRef ref = m_inventory->itemRef(refKey);
     if (ref.source != Source::Container) {
         out[QStringLiteral("body")] = tr("This is not something a container engine holds.");
         return out;
     }
     const ContainerBackend::Parsed p = ContainerBackend::parseItemId(ref.id);
     const ContainerObject::Type type = ContainerBackend::typeOf(p.kind);
-    const ContainerEngine engine = engineFor(p.engine);
-    const QVariantMap d = m_inventory->details(refKey);
     const QString name = d.value(QStringLiteral("name")).toString();
     const QString size = QLocale().formattedDataSize(d.value(QStringLiteral("installedSize")).toLongLong());
     QStringList blockers, names; // names: an image carrying several is removed by all of them

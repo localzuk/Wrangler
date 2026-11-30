@@ -7,6 +7,7 @@
 #include "helper/AlpmOps.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
+#include "jobs/PendingWork.h"
 #include "model/Preferences.h"
 
 #include <QHash>
@@ -50,6 +51,10 @@ class SourceSetup : public QObject
     // What switching `id` on would do: {ok, error, title, steps:[{title, detail, commands}], packages, downloadBytes,
     // upgradeCount, systemUpgrade, notes, needsHelper}.
     Q_INVOKABLE QVariantMap preview(const QString &id) const;
+    // The same two, worked out on a worker thread (they run pacman-conf, flatpak and the package resolver): the answers
+    // arrive via sourcesLoaded and previewLoaded, so the page never waits.
+    Q_INVOKABLE void loadSources();
+    Q_INVOKABLE void loadPreview(const QString &id);
     // Queues the setup as one task; returns its job id (0 when there is nothing to do or it cannot be done).
     Q_INVOKABLE int enable(const QString &id);
     // Where AppImages go (CurseForge is downloaded into the library), and tests' stand-ins.
@@ -59,6 +64,8 @@ class SourceSetup : public QObject
 
   Q_SIGNALS:
     void sourcesChanged();
+    void sourcesLoaded(const QVariantList &sources);
+    void previewLoaded(const QString &id, const QVariantMap &plan);
     void setupFinished(const QString &id, bool success);
     void notice(const QString &message);
 
@@ -105,5 +112,9 @@ class SourceSetup : public QObject
     QString m_home;
     QString m_curseForgeUrl =
         QStringLiteral("https://curseforge.overwolf.com/downloads/curseforge-latest-linux.AppImage");
+    int m_sourcesGeneration = 0;
+
+    // Last member: waits for background work that uses this object before the rest is destroyed.
+    PendingWork m_work;
 };
 } // namespace Wrangler

@@ -140,4 +140,18 @@ Kirigami.Page {
         onZoomRequested: names => page.zoomInto(names)
         onZoomOutRequested: page.zoomOut()
     }
+
+    // Before the first inventory has arrived there is nothing to draw: say what is happening.
+    Kirigami.PlaceholderMessage {
+        anchors.centerIn: parent
+        width: parent.width - Kirigami.Units.gridUnit * 4
+        visible: page.inventory.loading && page.inventory.count === 0
+        icon.name: "view-refresh"
+        text: i18n("Reading what is installed…")
+        QQC2.BusyIndicator {
+            Layout.alignment: Qt.AlignHCenter
+            running: parent.visible
+            Accessible.name: i18n("Loading")
+        }
+    }
 }

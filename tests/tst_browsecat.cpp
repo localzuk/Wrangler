@@ -4,8 +4,13 @@
 #include "catalog/CatalogCategories.h"
 #include "catalog/CatalogService.h"
 
+#include <QElapsedTimer>
+#include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
 using namespace Wrangler;
 
@@ -183,6 +188,110 @@ class BrowseCategoryTest : public QObject
                 QCOMPARE(c.count, 0); // the only game is a snap
             }
         }
+    }
+
+    // The UI asks status(), which is read on a worker thread: nothing is known until it arrives.
+    void statusIsReadOffTheUiThread()
+    {
+        CatalogService svc(path());
+        QVERIFY(!svc.status().known);
+        QSignalSpy changed(&svc, &CatalogService::statusChanged);
+        svc.refreshStatus();
+        QVERIFY(!svc.status().known); // not answered in the call itself
+        QVERIFY(changed.wait(5000));
+        const CatalogService::Status st = svc.status();
+        QVERIFY(st.known);
+        QVERIFY(st.ready);
+        QCOMPARE(st.count, 9);
+        QVERIFY(st.builtAt.isValid());
+        QCOMPARE(st.categories.size(), int(browseCategories().size()));
+        for (const auto &c : st.categories) {
+            if (c.key == QStringLiteral("graphics")) {
+                QCOMPARE(c.count, 3);
+            }
+        }
+    }
+
+    // Another connection writing to the index (ratings arriving) locks it. The status waits for the write instead of
+    // reporting an empty index, and the thread that asked is never the one that waits.
+    void statusWaitsOutAWriterWithoutBlockingTheCaller()
+    {
+        QSqlDatabase writer = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("writer"));
+        writer.setDatabaseName(path());
+        QVERIFY(writer.open());
+        QSqlQuery lock(writer);
+        QVERIFY(lock.exec(QStringLiteral("BEGIN EXCLUSIVE")));
+
+        CatalogService svc(path());
+        QSignalSpy changed(&svc, &CatalogService::statusChanged);
+        QElapsedTimer t;
+        t.start();
+        svc.refreshStatus();
+        QVERIFY(t.elapsed() < 500);
+        QVERIFY(!changed.wait(1500)); // still waiting for the lock
+        QVERIFY(lock.exec(QStringLiteral("COMMIT")));
+        QVERIFY(changed.wait(10000));
+        QVERIFY(svc.status().ready);
+        QCOMPARE(svc.status().count, 9);
+        lock = QSqlQuery();
+        writer.close();
+        writer = QSqlDatabase();
+        QSqlDatabase::removeDatabase(QStringLiteral("writer"));
+    }
+
+    void statusFollowsTheSourceMask()
+    {
+        CatalogService svc(path());
+        QSignalSpy changed(&svc, &CatalogService::statusChanged);
+        svc.refreshStatus();
+        QVERIFY(changed.wait(5000));
+        CatalogService::Settings st = svc.settings();
+        st.sourceMask = 1u << int(Source::Native);
+        svc.setSettings(st); // the counts change, so they are read again
+        QVERIFY(changed.wait(5000));
+        for (const auto &c : svc.status().categories) {
+            if (c.key == QStringLiteral("graphics")) {
+                QCOMPARE(c.count, 2);
+            }
+        }
+    }
+
+    void missingIndexIsKnownButNotReady()
+    {
+        QTemporaryDir empty;
+        CatalogService svc(empty.filePath(QStringLiteral("none.sqlite")));
+        QSignalSpy changed(&svc, &CatalogService::statusChanged);
+        svc.refreshStatus();
+        QVERIFY(changed.wait(5000));
+        QVERIFY(svc.status().known);
+        QVERIFY(!svc.status().ready);
+        QCOMPARE(svc.status().categories.size(), int(browseCategories().size())); // the tiles, with no counts
+    }
+
+    // The rebuild's preparation (reading caches, the Steam library) runs on the worker, and what it set is kept.
+    void rebuildPreparesItsOptionsOnTheWorker()
+    {
+        QTemporaryDir other;
+        const QString file = other.filePath(QStringLiteral("catalog.sqlite"));
+        CatalogService svc(file);
+        CatalogIndex::BuildOptions o;
+        o.readPacman = false;
+        o.readAppStream = false;
+        svc.setBuildOptions(o);
+        QSignalSpy rebuilt(&svc, &CatalogService::rebuilt);
+        QSignalSpy changed(&svc, &CatalogService::statusChanged);
+        QThread *ui = QThread::currentThread();
+        QThread *prepared = nullptr;
+        svc.rebuild([&prepared](CatalogIndex::BuildOptions &opts) {
+            prepared = QThread::currentThread();
+            opts.extra = {app(Source::Native, "kate", "Kate", "org.kde.kate", {QStringLiteral("Utility")})};
+        });
+        QVERIFY(rebuilt.wait(10000));
+        QVERIFY(rebuilt.first().at(0).toBool());
+        QVERIFY(prepared && prepared != ui);
+        QCOMPARE(svc.buildOptions().extra.size(), 1);
+        QVERIFY(changed.wait(5000)); // the counts follow the rebuild
+        QCOMPARE(svc.status().count, 1);
     }
 };
 

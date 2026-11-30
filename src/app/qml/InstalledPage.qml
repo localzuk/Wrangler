@@ -315,8 +315,15 @@ Kirigami.Page {
 
             Kirigami.PlaceholderMessage {
                 anchors.centerIn: parent
+                width: parent.width - Kirigami.Units.gridUnit * 4
                 visible: page.filtered.count === 0
-                text: page.inventory.loading ? i18n("Loading…") : i18n("Nothing matches")
+                text: page.inventory.loading ? i18n("Reading what is installed…") : i18n("Nothing matches")
+                QQC2.BusyIndicator {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: page.inventory.loading
+                    running: visible
+                    Accessible.name: i18n("Loading")
+                }
             }
         }
     }
