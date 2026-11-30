@@ -58,7 +58,10 @@ class UiAuditTest : public QObject
     static QSet<QString> installedIcons()
     {
         QSet<QString> names;
-        for (const char *root : {"/usr/share/icons/breeze", "/usr/share/icons/hicolor"}) {
+        // The theme, plus the icons Wrangler ships itself (data/icons, installed into hicolor), so the check does
+        // not depend on a copy of Wrangler already being installed on the machine running it.
+        for (const char *root :
+             {"/usr/share/icons/breeze", "/usr/share/icons/hicolor", WRANGLER_SOURCE_DIR "/data/icons"}) {
             QDirIterator it(QString::fromLatin1(root), {QStringLiteral("*.svg"), QStringLiteral("*.png")}, QDir::Files,
                             QDirIterator::Subdirectories);
             while (it.hasNext()) {
