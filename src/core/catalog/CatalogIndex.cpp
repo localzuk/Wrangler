@@ -14,6 +14,8 @@
 #include <QUrl>
 #include <QUuid>
 
+#include "catalog/AppDetails.h"
+
 #include <AppStreamQt/bundle.h>
 #include <AppStreamQt/component.h>
 #include <AppStreamQt/developer.h>
@@ -88,8 +90,9 @@ CatalogEntry fromRow(QSqlQuery &q)
     return e;
 }
 
-// 2: licence, rating; 3: Steam games; 4: their descriptions; 5: Flatpak sizes; 6: release dates
-constexpr int SchemaVersion = 6;
+// 2: licence, rating; 3: Steam games; 4: their descriptions; 5: Flatpak sizes; 6: release dates; 7: app details
+// (long description, screenshots, links)
+constexpr int SchemaVersion = 7;
 
 constexpr auto Columns = "id, source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
                          "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, "
@@ -166,9 +169,11 @@ QStringList repoList(const CatalogIndex::BuildOptions &o)
     return QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 }
 
-// Everything AppStream knows: metadata for pacman packages, and Flatpak apps as their own entries.
-void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &flatpaks)
+// Everything AppStream knows: metadata for pacman packages, and Flatpak apps as their own entries. `details` gets
+// each app's long description, screenshots and links, once from the distribution's data and once from Flathub's.
+void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &flatpaks, QList<AppDetails> &details)
 {
+    QSet<QString> haveDetails; // "id|flatpak": an app can be in several catalogues of one kind; the first one wins
     AppStream::Pool pool;
     pool.setFlags(AppStream::Pool::Flags(AppStream::Pool::FlagLoadOsCatalog) | AppStream::Pool::FlagLoadFlatpak);
     if (!pool.load()) {
@@ -217,6 +222,22 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
             }
         }
         m.icon = !cachedIcon.isEmpty() ? QUrl::fromLocalFile(cachedIcon).toString() : stockIcon;
+        {
+            bool isFlatpak = false;
+            for (const AppStream::Bundle &b : c.bundles()) {
+                isFlatpak = isFlatpak || b.kind() == AppStream::Bundle::KindFlatpak;
+            }
+            const QString key = m.id + (isFlatpak ? QStringLiteral("|1") : QStringLiteral("|0"));
+            if (!haveDetails.contains(key)) {
+                AppDetails d = appDetailsFromComponent(c);
+                d.appstreamId = m.id;
+                d.flatpak = isFlatpak;
+                if (!d.isEmpty()) {
+                    haveDetails.insert(key);
+                    details.append(std::move(d));
+                }
+            }
+        }
         for (const QString &pkg : c.packageNames()) {
             const auto it = byPackage.constFind(pkg);
             if (it == byPackage.constEnd() || (!it->desktop && desktop)) {
@@ -403,6 +424,35 @@ void CatalogIndex::applyRatings(const QHash<QString, Rating> &ratings)
         u.exec();
     }
     d.commit();
+}
+
+AppDetails CatalogIndex::details(const QString &appstreamId, bool preferFlatpak) const
+{
+    AppDetails out;
+    const QString id = cleanId(appstreamId);
+    if (id.isEmpty()) {
+        return out;
+    }
+    Db db(m_path);
+    if (!db.ok) {
+        return out;
+    }
+    QSqlQuery q(db.get());
+    // The same kind of catalogue first (a Flatpak's own page from Flathub's data), then the other one.
+    q.prepare(
+        QStringLiteral("SELECT appstream_id, flatpak, description, developer, screenshots, links FROM app_details "
+                       "WHERE appstream_id = ? ORDER BY (flatpak = ?) DESC LIMIT 1"));
+    q.addBindValue(id);
+    q.addBindValue(preferFlatpak ? 1 : 0);
+    if (q.exec() && q.next()) {
+        out.appstreamId = q.value(0).toString();
+        out.flatpak = q.value(1).toInt() != 0;
+        out.description = q.value(2).toString();
+        out.developer = q.value(3).toString();
+        out.screenshots = AppDetails::screenshotsFromJson(q.value(4).toString());
+        out.links = AppDetails::linksFromJson(q.value(5).toString());
+    }
+    return out;
 }
 
 QDateTime CatalogIndex::builtAt() const
@@ -711,8 +761,9 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
     QList<CatalogEntry> entries;
     QHash<QString, AppMeta> meta;
     QList<CatalogEntry> flatpaks;
+    QList<AppDetails> details;
     if (opt.readAppStream) {
-        collectAppStream(meta, flatpaks);
+        collectAppStream(meta, flatpaks, details);
         addFlatpakSizes(flatpaks);
     }
     if (opt.readPacman) {
@@ -738,6 +789,7 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
     }
     entries += flatpaks;
     entries += opt.extra;
+    details += opt.extraDetails;
     applyRatingsTo(entries, opt.ratings);
 
     {
@@ -763,6 +815,8 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
             QStringLiteral("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)"),
             QStringLiteral("CREATE TABLE snap_cache(query TEXT PRIMARY KEY, fetched INT)"),
             QStringLiteral("CREATE TABLE snap_results(query TEXT, ref TEXT, PRIMARY KEY(query, ref))"),
+            QStringLiteral("CREATE TABLE app_details(appstream_id TEXT NOT NULL, flatpak INT NOT NULL, description "
+                           "TEXT, developer TEXT, screenshots TEXT, links TEXT, PRIMARY KEY(appstream_id, flatpak))"),
         };
         for (const QString &s : schema) {
             if (!q.exec(s)) {
@@ -777,6 +831,17 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         for (const CatalogEntry &e : std::as_const(entries)) {
             insertEntry(q, e);
+        }
+        q.prepare(QStringLiteral("INSERT OR REPLACE INTO app_details(appstream_id, flatpak, description, developer, "
+                                 "screenshots, links) VALUES(?,?,?,?,?,?)"));
+        for (const AppDetails &a : std::as_const(details)) {
+            q.addBindValue(cleanId(a.appstreamId));
+            q.addBindValue(a.flatpak ? 1 : 0);
+            q.addBindValue(a.description);
+            q.addBindValue(a.developer);
+            q.addBindValue(a.screenshotsJson());
+            q.addBindValue(a.linksJson());
+            q.exec();
         }
         d.commit();
         q.exec(QStringLiteral("INSERT INTO fts(fts) VALUES('rebuild')"));

@@ -26,6 +26,7 @@ class Preferences : public QObject
     Q_PROPERTY(bool showRatings READ showRatings WRITE setShowRatings NOTIFY changed)
     Q_PROPERTY(bool steamLibrary READ steamLibrary WRITE setSteamLibrary NOTIFY changed)
     Q_PROPERTY(bool steamStore READ steamStore WRITE setSteamStore NOTIFY changed)
+    Q_PROPERTY(bool fetchScreenshots READ fetchScreenshots WRITE setFetchScreenshots NOTIFY changed)
     Q_PROPERTY(bool checkNews READ checkNews WRITE setCheckNews NOTIFY changed)
     Q_PROPERTY(bool trayEnabled READ trayEnabled WRITE setTrayEnabled NOTIFY changed)
     Q_PROPERTY(int browsePageSize READ browsePageSize WRITE setBrowsePageSize NOTIFY changed)
@@ -65,6 +66,9 @@ class Preferences : public QObject
     // May the Steam store be asked for the descriptions of games on screen? It sees which games those are.
     bool steamStore() const { return m_steamStore; }
     void setSteamStore(bool v);
+    // May app pages download the screenshots AppStream lists (from Flathub's and the distribution's media servers)?
+    bool fetchScreenshots() const { return m_screenshots; }
+    void setFetchScreenshots(bool v);
     void setShowRatings(bool v);
     bool checkNews() const { return m_news; }
     void setCheckNews(bool v);
@@ -123,6 +127,7 @@ class Preferences : public QObject
     bool m_ratings = true;
     bool m_steam = true;
     bool m_steamStore = true;
+    bool m_screenshots = true;
     bool m_tiles = false;
     bool m_suggest = true;
     QString m_refresh = QStringLiteral("daily");

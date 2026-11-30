@@ -86,6 +86,17 @@ QQC2.ScrollView {
             }
         }
 
+        // Screenshots, the long description and links from AppStream; for a Flatpak app, its permissions too.
+        AppDetailsView {
+            Layout.fillWidth: true
+            visible: (page.d.appstreamId ?? "") !== "" || flatpakItemId !== ""
+            service: applicationWindow().appDetails
+            requestKey: page.refKey
+            appstreamId: page.d.appstreamId ?? ""
+            preferFlatpak: page.d.source === 2
+            flatpakItemId: page.d.source === 2 && (page.d.kind ?? 99) === 0 ? (page.d.id ?? "") : ""
+        }
+
         Kirigami.FormLayout {
             Layout.fillWidth: true
             QQC2.Label { Kirigami.FormData.label: i18n("Kind:"); text: page.d.kindName }

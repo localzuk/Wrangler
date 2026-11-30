@@ -181,8 +181,16 @@ Kirigami.Dialog {
                                 }
                                 QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: col.plan ? col.plan.sandbox.text : "" }
                             }
+                            // A Flatpak's permissions one per line with an icon; other sources' notes as before.
+                            PermissionList {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Kirigami.Units.largeSpacing
+                                visible: entries.length > 0
+                                compact: true
+                                entries: col.plan && col.plan.sandbox.entries !== undefined ? col.plan.sandbox.entries : []
+                            }
                             Repeater {
-                                model: col.plan ? col.plan.sandbox.permissions : []
+                                model: col.plan && col.plan.sandbox.entries === undefined ? col.plan.sandbox.permissions : []
                                 delegate: QQC2.Label { required property string modelData; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "• " + modelData; opacity: 0.8; font: Kirigami.Theme.smallFont; Layout.leftMargin: Kirigami.Units.largeSpacing }
                             }
                             Repeater {
@@ -257,6 +265,17 @@ Kirigami.Dialog {
                     }
                 }
             }
+        }
+
+        // Screenshots, the long description and links, as on an installed app's page.
+        AppDetailsView {
+            Layout.fillWidth: true
+            visible: (dialog.app.appstreamId ?? "") !== ""
+            service: applicationWindow().appDetails
+            requestKey: "browse:" + (dialog.app.key ?? "")
+            appstreamId: dialog.visible ? (dialog.app.appstreamId ?? "") : ""
+            // Flathub's text for an app only Flathub offers; otherwise the distribution's.
+            preferFlatpak: (dialog.app.members ?? []).every(m => m.source !== 0)
         }
 
 

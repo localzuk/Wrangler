@@ -12,6 +12,7 @@
 #include "appimage/HubInstallJob.h"
 #include "aur/AurRpc.h"
 #include "backends/flatpak/FlatpakOps.h"
+#include "backends/flatpak/FlatpakPermissions.h"
 #include "backends/snap/SnapOps.h"
 #include "catalog/HubFeed.h"
 #include "catalog/Ratings.h"
@@ -760,6 +761,7 @@ QVariantMap InstallController::appMap(const CatalogApp &app) const
             {QStringLiteral("rating"), app.rating},
             {QStringLiteral("ratingCount"), app.ratingCount},
             {QStringLiteral("hasReviews"), !app.appstreamId.isEmpty()},
+            {QStringLiteral("appstreamId"), app.appstreamId}, // for the install window's screenshots and links
             {QStringLiteral("size"), app.size},
             {QStringLiteral("uncertain"), app.uncertain()},
             {QStringLiteral("installed"), anyInstalled},
@@ -1003,9 +1005,13 @@ InstallController::PlanBundle InstallController::computePlan(const CatalogEntry 
         const QStringList &perms = p.permissions;
         const bool broad = perms.join(QLatin1Char(' ')).contains(QStringLiteral("whole")) ||
                            perms.join(QLatin1Char(' ')).contains(QStringLiteral("All devices"));
-        m[QStringLiteral("sandbox")] = sandboxFor(
+        QVariantMap sandbox = sandboxFor(
             broad ? QStringLiteral("partial") : QStringLiteral("sandboxed"),
             broad ? tr("Sandboxed, but with broad access.") : tr("Sandboxed: it only gets what is listed."), perms);
+        // The same, one line each with an icon and what it means, like the detail page shows for installed apps.
+        sandbox.insert(QStringLiteral("entries"),
+                       FlatpakPermissions::toVariant(FlatpakPermissions::describe(p.metadata)));
+        m[QStringLiteral("sandbox")] = sandbox;
         warnings = p.warnings;
         m[QStringLiteral("commands")] = QStringList{FlatpakOps::installCommandLine(b.installation, b.remote, b.ref)};
         break;

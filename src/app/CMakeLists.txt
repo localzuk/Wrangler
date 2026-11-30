@@ -16,6 +16,7 @@ qt_add_qml_module(wrangler
         qml/OverviewPage.qml
         qml/DetailPage.qml
         qml/DetailInfoTab.qml
+        qml/AppDetailsView.qml qml/PermissionList.qml
         qml/DependenciesTab.qml
         qml/WhyTab.qml
         qml/GraphView.qml

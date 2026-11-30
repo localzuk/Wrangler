@@ -22,6 +22,7 @@ Kirigami.ApplicationWindow {
     required property QtObject gamesModel
     required property QtObject containerModel
     required property QtObject unmanagedModel
+    required property QtObject appDetails
     property string openAppImage: ""
 
     title: i18n("Wrangler")

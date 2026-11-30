@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "catalog/AppDetails.h"
 #include "catalog/CatalogTypes.h"
 #include "catalog/Ratings.h"
 
@@ -25,9 +26,11 @@ class CatalogIndex
         bool readAppStream = true;      // OS catalogue (pacman packages) and Flatpak remotes
         QList<CatalogEntry> extra;      // injected entries, for tests and the AppImageHub feed
         QHash<QString, Rating> ratings; // by ratingKey(appstream id); applied to every entry with that id
+        QList<AppDetails> extraDetails; // injected app details, for tests
     };
 
     explicit CatalogIndex(const QString &path) : m_path(path) {}
+    QString path() const { return m_path; }
 
     bool exists() const;
     // An index built by an older Wrangler lacks columns the queries now ask for; it has to be rebuilt.
@@ -50,6 +53,10 @@ class CatalogIndex
     // normalised name. The Matcher decides which of them really are.
     QList<CatalogEntry> related(const CatalogEntry &entry) const;
     CatalogEntry find(Source source, const QString &ref) const;
+    // An app's long description, screenshots and links, by AppStream id ("org.kde.krita"; a ".desktop" ending is
+    // ignored). Flathub's and the distribution's data can differ: `preferFlatpak` says which to try first. Empty when
+    // AppStream has nothing more than the summary.
+    AppDetails details(const QString &appstreamId, bool preferFlatpak = false) const;
 
     // Answers from online sources (snap store, AUR) are fetched one query at a time, so they are cached by query.
     QList<CatalogEntry> cachedEntries(Source source, const QString &query, qint64 maxAgeSeconds) const;

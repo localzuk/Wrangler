@@ -135,6 +135,15 @@ Kirigami.ScrollablePage {
             text: i18n("Ratings and reviews come from ODRS, the Open Desktop Ratings Service at odrs.gnome.org, which Flathub apps, GNOME Software and Discover use too. Wrangler downloads the whole ratings table about once a week, which says nothing about what you look at. Opening an app's install window asks ODRS for that app's reviews by its id, and nothing else. Reviews are written by anyone and are shown as plain text. Switch this off and Wrangler asks ODRS nothing.")
         }
         QQC2.Switch {
+            text: i18n("Show screenshots of apps")
+            checked: page.prefs.fetchScreenshots
+            onToggled: page.prefs.fetchScreenshots = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; opacity: 0.7; font: Kirigami.Theme.smallFont
+            text: i18n("App pages and install windows show the screenshots listed in the app's AppStream data. The images are downloaded from the addresses given there when a page that shows them is open: Flathub's media server (dl.flathub.org) for Flatpak apps, and usually the makers' own websites for the rest. They are kept in Wrangler's cache folder. Those servers can see which apps you look at. Descriptions and links come with the catalogue and need no download. Switch this off and no screenshots are downloaded.")
+        }
+        QQC2.Switch {
             text: i18n("Suggest apps on the Overview")
             checked: page.prefs.showSuggestions
             onToggled: page.prefs.showSuggestions = checked

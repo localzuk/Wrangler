@@ -3,9 +3,14 @@
 
 #include "backends/fake/FakeBackend.h"
 
-#include <QHash>
-
+#include <QColor>
+#include <QDir>
+#include <QFileInfo>
 #include <QFuture>
+#include <QHash>
+#include <QImage>
+#include <QPainter>
+#include <QUrl>
 
 namespace Wrangler
 {
@@ -120,7 +125,18 @@ Inventory FakeBackend::fixture()
                 it.kind == K::Runtime ? QStringLiteral("preferences-system") : QStringLiteral("applications-games");
         }
     }
+    // AppStream ids, as the categoriser and the Flatpak backend find them, so app pages have details to show.
+    static const QHash<QString, QString> appstream = {
+        {QStringLiteral("krita"), QStringLiteral("org.kde.krita")},
+        {QStringLiteral("org.kde.krita"), QStringLiteral("org.kde.krita")},
+        {QStringLiteral("kate"), QStringLiteral("org.kde.kate")},
+        {QStringLiteral("firefox"), QStringLiteral("org.mozilla.firefox")},
+        {QStringLiteral("org.videolan.VLC"), QStringLiteral("org.videolan.VLC")},
+    };
     for (Item &i : inv.items) {
+        if (i.kind == K::Application && i.ref.source != S::Game) {
+            i.appstreamId = appstream.value(i.ref.id);
+        }
         i.category = i.ref.source == S::Game
                          ? (i.kind == K::Runtime ? QStringLiteral("Game runtimes") : QStringLiteral("Games"))
                      : i.kind == K::Application ? QStringLiteral("Apps")
@@ -142,6 +158,129 @@ Inventory FakeBackend::fixture()
     dep(inv, S::Snap, "firefox", S::Snap, "gnome-42-2204", EdgeType::SnapContent);
     dep(inv, S::Snap, "spotify", S::Snap, "core22", EdgeType::SnapBase);
     return inv;
+}
+
+namespace
+{
+// A made-up screenshot: a window-like picture in the app's colour with its name, saved once to a temporary folder.
+QString drawScreenshot(const QString &name, int n, const QColor &colour)
+{
+    const QString dir = QDir::tempPath() + QStringLiteral("/wrangler-fake-screenshots");
+    const QString file =
+        dir + QLatin1Char('/') + QString(name).remove(QLatin1Char(' ')) + QString::number(n) + QStringLiteral(".png");
+    if (QFileInfo::exists(file)) {
+        return QUrl::fromLocalFile(file).toString();
+    }
+    QDir().mkpath(dir);
+    QImage img(1280, 800, QImage::Format_RGB32);
+    img.fill(colour.darker(160 + n * 20));
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(0, 0, 1280, 56, colour.darker(120));
+    p.fillRect(0, 56, 260, 744, colour.darker(200));
+    p.setPen(Qt::white);
+    QFont f = p.font();
+    f.setPixelSize(28);
+    p.setFont(f);
+    p.drawText(QRect(24, 0, 1000, 56), Qt::AlignVCenter, name);
+    for (int i = 0; i < 6; ++i) {
+        p.fillRect(QRect(24, 90 + i * 60, 210, 36), colour.darker(140 + i * 10));
+    }
+    p.setBrush(colour.lighter(130));
+    p.setPen(Qt::NoPen);
+    p.drawRoundedRect(QRect(320 + n * 40, 120, 860 - n * 80, 600), 24, 24);
+    p.setPen(Qt::white);
+    f.setPixelSize(64);
+    p.setFont(f);
+    p.drawText(QRect(320, 120, 860, 600), Qt::AlignCenter, QStringLiteral("%1 · %2").arg(name).arg(n));
+    p.end();
+    img.save(file);
+    return QUrl::fromLocalFile(file).toString();
+}
+} // namespace
+
+AppDetails FakeBackend::appDetails(const QString &appstreamId, bool preferFlatpak)
+{
+    struct Fixture {
+        const char *id, *name, *colour, *description, *developer;
+        int shots;
+        QList<AppLink> links;
+    };
+    static const QList<Fixture> fixtures = {
+        {"org.kde.krita",
+         "Krita",
+         "#3daee9",
+         "<p>Krita is the full-featured digital art studio.</p><p>It is perfect for sketching and painting, and "
+         "presents an end-to-end solution for creating digital painting files from scratch by masters.</p>"
+         "<ul><li>Intuitive user interface that stays out of your way</li><li>Over 100 professionally made brushes"
+         "</li><li>Brush stabilizers for shaky hands</li><li>Wrap-around mode for seamless textures</li></ul>",
+         "KDE",
+         3,
+         {{QStringLiteral("homepage"), QStringLiteral("https://krita.org/")},
+          {QStringLiteral("bugtracker"), QStringLiteral("https://bugs.kde.org/enter_bug.cgi?product=krita")},
+          {QStringLiteral("help"), QStringLiteral("https://docs.krita.org/")},
+          {QStringLiteral("donation"), QStringLiteral("https://fund.krita.org/")},
+          {QStringLiteral("translate"), QStringLiteral("https://l10n.kde.org/")},
+          {QStringLiteral("vcs-browser"), QStringLiteral("https://invent.kde.org/graphics/krita")},
+          {QStringLiteral("contribute"), QStringLiteral("https://krita.org/en/get-involved/")}}},
+        {"org.kde.kate",
+         "Kate",
+         "#1d99f3",
+         "<p>Kate is a multi-document editor with syntax highlighting for over 300 languages.</p>"
+         "<p>It has <em>split views</em>, a built-in terminal, sessions and plugins.</p>",
+         "KDE",
+         2,
+         {{QStringLiteral("homepage"), QStringLiteral("https://kate-editor.org/")},
+          {QStringLiteral("bugtracker"), QStringLiteral("https://bugs.kde.org/enter_bug.cgi?product=kate")}}},
+        {"org.mozilla.firefox",
+         "Firefox",
+         "#e66000",
+         "<p>Firefox is a fast, private web browser from Mozilla.</p>",
+         "Mozilla",
+         1,
+         {{QStringLiteral("homepage"), QStringLiteral("https://www.mozilla.org/firefox/")},
+          {QStringLiteral("faq"), QStringLiteral("https://support.mozilla.org/")}}},
+        {"org.videolan.VLC",
+         "VLC",
+         "#ff8800",
+         "<p>VLC plays most multimedia files, discs, devices and network streams.</p>",
+         "VideoLAN",
+         2,
+         {{QStringLiteral("homepage"), QStringLiteral("https://www.videolan.org/vlc/")},
+          {QStringLiteral("donation"), QStringLiteral("https://www.videolan.org/contribute.html#money")}}},
+    };
+    for (const Fixture &f : fixtures) {
+        if (appstreamId != QLatin1String(f.id)) {
+            continue;
+        }
+        AppDetails d;
+        d.appstreamId = appstreamId;
+        d.flatpak = preferFlatpak;
+        d.description = QString::fromUtf8(f.description);
+        d.developer = QString::fromUtf8(f.developer);
+        d.links = f.links;
+        for (int n = 1; n <= f.shots; ++n) {
+            const QString url = drawScreenshot(QString::fromUtf8(f.name), n, QColor(QString::fromLatin1(f.colour)));
+            d.screenshots.append({url, url, n == 1 ? QStringLiteral("The main window") : QString()});
+        }
+        return d;
+    }
+    return {};
+}
+
+QString FakeBackend::flatpakPermissions(const QString &itemId)
+{
+    if (itemId.contains(QLatin1String("org.kde.krita"))) {
+        return QStringLiteral("[Context]\nshared=network;ipc;\nsockets=x11;wayland;pulseaudio;fallback-x11;\n"
+                              "devices=dri;\nfilesystems=home;xdg-pictures;/media:ro;\n\n[Session Bus Policy]\n"
+                              "org.freedesktop.Notifications=talk\norg.kde.StatusNotifierWatcher=talk\n");
+    }
+    if (itemId.contains(QLatin1String("org.videolan.VLC"))) {
+        return QStringLiteral("[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;pulseaudio;\n"
+                              "devices=all;\nfilesystems=xdg-music;xdg-videos;xdg-run/gvfs;\n\n[Session Bus Policy]\n"
+                              "org.mpris.MediaPlayer2.vlc=own\norg.freedesktop.ScreenSaver=talk\n");
+    }
+    return {};
 }
 
 QFuture<Inventory> FakeBackend::loadInstalled()

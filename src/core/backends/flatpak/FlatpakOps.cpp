@@ -254,7 +254,8 @@ gboolean onReady(FlatpakTransaction *t, gpointer data)
             if (GKeyFile *kf = flatpak_transaction_operation_get_metadata(op)) {
                 gsize len = 0;
                 char *data = g_key_file_to_data(kf, &len, nullptr);
-                st->plan->permissions = FlatpakOps::describePermissions(QString::fromUtf8(data, int(len)));
+                st->plan->metadata = QString::fromUtf8(data, int(len));
+                st->plan->permissions = FlatpakOps::describePermissions(st->plan->metadata);
                 g_free(data);
             }
         }

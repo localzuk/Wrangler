@@ -17,6 +17,7 @@
 #include "graph/SystemGraph.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
+#include "model/AppDetailsService.h"
 #include "model/ContainerController.h"
 #include "model/GamesController.h"
 #include "model/HistoryModel.h"
@@ -42,10 +43,14 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QIcon>
 #include <QMap>
+#include <QNetworkAccessManager>
+#include <QNetworkDiskCache>
 #include <QQmlApplicationEngine>
+#include <QQmlNetworkAccessManagerFactory>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
@@ -54,6 +59,28 @@
 #include <memory>
 
 using namespace Qt::StringLiterals;
+
+namespace
+{
+// Images QML loads from the web (app screenshots) are kept on disk, so a page seen before opens without the network.
+class CachingNetworkFactory : public QQmlNetworkAccessManagerFactory
+{
+  public:
+    explicit CachingNetworkFactory(const QString &dir) : m_dir(dir) {}
+    QNetworkAccessManager *create(QObject *parent) override
+    {
+        auto *nam = new QNetworkAccessManager(parent);
+        auto *cache = new QNetworkDiskCache(nam);
+        cache->setCacheDirectory(m_dir);
+        cache->setMaximumCacheSize(200 * 1024 * 1024);
+        nam->setCache(cache);
+        return nam;
+    }
+
+  private:
+    QString m_dir;
+};
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -333,6 +360,16 @@ int main(int argc, char *argv[])
     QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &installer,
                      [&installer] { installer.search(installer.query()); });
 
+    // App pages: long descriptions, screenshots and links from the catalogue, and what installed Flatpaks may do.
+    Wrangler::AppDetailsService appDetails(&catalogService, &prefs);
+    if (parser.isSet(fakeOpt)) {
+        appDetails.setDetailsSource(&Wrangler::FakeBackend::appDetails);
+        appDetails.setPermissionsSource(&Wrangler::FakeBackend::flatpakPermissions);
+    }
+    // Kept for the life of the process: the engine may ask it for a network manager until it is destroyed itself.
+    engine.setNetworkAccessManagerFactory(
+        new CachingNetworkFactory(QFileInfo(catalogPath).absolutePath() + u"/screenshots"_s));
+
     // Games: what Steam, Lutris and Heroic have installed, and a way to open the launcher that manages each.
     Wrangler::GamesController gamesModel(currentGamePaths());
     // Removing one image, container or volume, after saying exactly what that would do.
@@ -444,6 +481,7 @@ int main(int argc, char *argv[])
                                  {u"gamesModel"_s, QVariant::fromValue(&gamesModel)},
                                  {u"containerModel"_s, QVariant::fromValue(&containerModel)},
                                  {u"unmanagedModel"_s, QVariant::fromValue(&unmanagedModel)},
+                                 {u"appDetails"_s, QVariant::fromValue(&appDetails)},
                                  {u"openAppImage"_s, parser.value(appImageOpt)}});
     engine.loadFromModule(u"net.tonyayre.wrangler"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty()) {

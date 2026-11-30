@@ -4,6 +4,7 @@
 #pragma once
 
 #include "backends/Backend.h"
+#include "catalog/AppDetails.h"
 
 namespace Wrangler
 {
@@ -24,6 +25,11 @@ class FakeBackend : public Backend
     Job *execute(const InstallPlan &plan) override;
 
     static Inventory fixture();
+
+    // What app pages show for the fixture's apps, so `--fake` can show descriptions, screenshots (drawn on this
+    // machine, nothing is downloaded), links and Flatpak permissions.
+    static AppDetails appDetails(const QString &appstreamId, bool preferFlatpak);
+    static QString flatpakPermissions(const QString &itemId); // a `flatpak info --show-permissions` answer
 
   private:
     Inventory m_inventory;

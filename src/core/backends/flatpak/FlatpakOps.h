@@ -52,6 +52,7 @@ struct FlatpakPlan {
     qint64 downloadBytes = 0;
     qint64 installDeltaBytes = 0;
     QStringList permissions; // what the sandbox lets the app do, in plain words
+    QString metadata;        // the app's metadata keyfile, for FlatpakPermissions::describe
     QStringList warnings;
 };
 // The operation list FlatpakTransaction computes in its `ready` step (apps, runtimes, extensions, updates),

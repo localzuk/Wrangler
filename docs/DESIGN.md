@@ -248,6 +248,12 @@ A Kirigami `ApplicationWindow` with a sidebar (GlobalDrawer, collapsible to icon
 - System and user installations both, with per-installation badges.
 - Runtimes and extensions are graph nodes. "Unused runtimes" come from the dominator analysis, not just `flatpak uninstall --unused`.
 - The permissions tab can open an override editor later (deferred; KDE's Flatpak KCM already exists, so link to it).
+- App pages show what an installed app may do in plain words, grouped like Discover's list (network, files, devices, display, sound, other programs), from `flatpak info --show-permissions`, so overrides count. Broad access (all files read-write, every device, the whole session bus, running commands outside the sandbox) is marked. The install window shows the same for an app not yet installed, from the metadata the install transaction already fetched.
+
+### App pages (native and Flatpak)
+- Like Discover: screenshots (a gallery; click one to enlarge it), the long description, the developer and the links AppStream gives (homepage, documentation, FAQ, bug tracker, contact, source code, get involved, translate, donate).
+- All of it is stored in the catalogue index when it is built (table `app_details`, one row per app for the distribution's data and one for Flathub's), so a page reads it on a worker thread without loading AppStream again. The description markup is reduced to paragraphs, lists, emphasis and code, with everything else escaped.
+- Screenshot images are the only thing fetched, from the addresses in the data, when a page that shows them is open; they are kept in `~/.cache/wrangler/screenshots`. Settings can switch them off.
 
 ### 6.3 Snap
 - `GET /v2/snaps` lists installed snaps. `type` (app/base/core/snapd/gadget/kernel) gives the kind, and `base` plus content plugs (`/v2/connections`) give the edges.
@@ -287,7 +293,7 @@ AppImages get a proper lifecycle.
 - Source preference order, with per-category overrides.
 - Enabled sources (hide Snap entirely if the user wants).
 - AppImage library path and scan folders.
-- Refresh policy for the catalogue (on launch / daily / manual) and whether the Snap store or AppImageHub may be queried at all (privacy).
+- Refresh policy for the catalogue (on launch / daily / manual) and whether the Snap store or AppImageHub may be queried at all (privacy). Whether app screenshots are downloaded.
 - Pacman cache keep count. Confirm before every privileged action, on or off (default on).
 
 ## 9. Risks and mitigations

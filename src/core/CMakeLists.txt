@@ -11,6 +11,7 @@ add_library(wrangler-core STATIC
     categorise/DesktopFile.h categorise/DesktopFile.cpp
     catalog/CatalogTypes.h
     catalog/CatalogIndex.h catalog/CatalogIndex.cpp
+    catalog/AppDetails.h catalog/AppDetails.cpp
     catalog/Matcher.h catalog/Matcher.cpp
     catalog/BrowseFilter.h catalog/BrowseFilter.cpp
     catalog/Ratings.h catalog/Ratings.cpp
@@ -44,6 +45,7 @@ add_library(wrangler-core STATIC
     model/HistoryModel.h model/HistoryModel.cpp
     model/UpdateController.h model/UpdateController.cpp
     model/InstallController.h model/InstallController.cpp
+    model/AppDetailsService.h model/AppDetailsService.cpp
     model/SourceSetup.h model/SourceSetup.cpp
     model/GamesController.h model/GamesController.cpp
     games/GameScanner.h games/GameScanner.cpp
