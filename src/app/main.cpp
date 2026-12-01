@@ -435,9 +435,10 @@ int main(int argc, char *argv[])
     // "Restart needed": remembered across Wrangler restarts until the computer restarts, and shown as a notification
     // that stays on screen until then or until the user closes it.
     Wrangler::RestartMonitor restartMonitor(
-        {.stateFile = (parser.isSet(sandboxOpt) ? parser.value(sandboxOpt) + u"/share"_s
-                                                : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)) +
-                      u"/wrangler/restart.json"_s});
+        {.stateFile =
+             (parser.isSet(sandboxOpt) ? parser.value(sandboxOpt) + u"/share"_s
+                                       : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)) +
+             u"/wrangler/restart.json"_s});
     QObject::connect(&updates, &Wrangler::UpdateController::restartAdvised, &restartMonitor,
                      &Wrangler::RestartMonitor::markNeeded);
     QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &restartMonitor, &Wrangler::RestartMonitor::recheck);

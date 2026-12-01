@@ -66,12 +66,12 @@ void RestartNotifier::show()
 
 void RestartNotifier::requestRestart()
 {
-    // Plasma's own restart prompt, with its countdown and "Cancel". Elsewhere, logind with interactive=true asks polkit,
-    // which shows its own confirmation if one is needed.
+    // Plasma's own restart prompt, with its countdown and "Cancel". Elsewhere, logind with interactive=true asks
+    // polkit, which shows its own confirmation if one is needed.
     auto bus = QDBusConnection::sessionBus();
-    const QDBusMessage prompt = QDBusMessage::createMethodCall(
-        QStringLiteral("org.kde.LogoutPrompt"), QStringLiteral("/LogoutPrompt"), QStringLiteral("org.kde.LogoutPrompt"),
-        QStringLiteral("promptReboot"));
+    const QDBusMessage prompt =
+        QDBusMessage::createMethodCall(QStringLiteral("org.kde.LogoutPrompt"), QStringLiteral("/LogoutPrompt"),
+                                       QStringLiteral("org.kde.LogoutPrompt"), QStringLiteral("promptReboot"));
     auto *w = new QDBusPendingCallWatcher(bus.asyncCall(prompt));
     QObject::connect(w, &QDBusPendingCallWatcher::finished, w, [](QDBusPendingCallWatcher *w) {
         w->deleteLater();

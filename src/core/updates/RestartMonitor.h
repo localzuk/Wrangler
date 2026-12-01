@@ -21,7 +21,7 @@ class RestartMonitor : public QObject
     Q_PROPERTY(bool needed READ needed NOTIFY changed)
   public:
     struct Paths {
-        QString stateFile;  // where markNeeded/dismiss remember things
+        QString stateFile; // where markNeeded/dismiss remember things
         QString bootIdFile = QStringLiteral("/proc/sys/kernel/random/boot_id");
         QString modulesDir = QStringLiteral("/usr/lib/modules");
         QString kernelRelease; // empty: the running kernel's (uname -r)
