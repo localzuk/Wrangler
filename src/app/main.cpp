@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "KonsoleLauncher.h"
+#include "RestartNotifier.h"
 #include "UpdateTray.h"
 #include "appimage/AppImageController.h"
 #include "backends/CompositeBackend.h"
@@ -30,6 +31,7 @@
 #include "model/SourceSetup.h"
 #include "model/UnmanagedController.h"
 #include "model/UpdateController.h"
+#include "updates/RestartMonitor.h"
 
 #include <KAboutData>
 #include <KCrash>
@@ -429,6 +431,21 @@ int main(int argc, char *argv[])
     }
     if (!parser.isSet(fakeOpt)) {
         history.reload();
+    }
+    // "Restart needed": remembered across Wrangler restarts until the computer restarts, and shown as a notification
+    // that stays on screen until then or until the user closes it.
+    Wrangler::RestartMonitor restartMonitor(
+        {.stateFile = (parser.isSet(sandboxOpt) ? parser.value(sandboxOpt) + u"/share"_s
+                                                : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)) +
+                      u"/wrangler/restart.json"_s});
+    QObject::connect(&updates, &Wrangler::UpdateController::restartAdvised, &restartMonitor,
+                     &Wrangler::RestartMonitor::markNeeded);
+    QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &restartMonitor, &Wrangler::RestartMonitor::recheck);
+    QObject::connect(&updates, &Wrangler::UpdateController::checked, &restartMonitor,
+                     &Wrangler::RestartMonitor::recheck);
+    std::unique_ptr<RestartNotifier> restartNotifier;
+    if (!parser.isSet(fakeOpt)) {
+        restartNotifier = std::make_unique<RestartNotifier>(&restartMonitor);
     }
 
     Wrangler::AppImageController appImages(appPaths);

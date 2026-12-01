@@ -330,13 +330,12 @@ class UpdatesTest : public QObject
         QCOMPARE(nat.value(QStringLiteral("heldBack")).toStringList(), QStringList{QStringLiteral("pinned")});
         QVERIFY(nat.value(QStringLiteral("rebootAdvised")).toBool());
 
-        QSignalSpy notice(e.updates, &UpdateController::notice);
+        QSignalSpy restart(e.updates, &UpdateController::restartAdvised);
         QCOMPARE(e.updates->updateAll(true, {}, {}), 1);
         waitIdle(e.queue);
         QCOMPARE(e.root.version(QStringLiteral("linux")), QStringLiteral("6.2-1"));
         QCOMPARE(e.root.version(QStringLiteral("pinned")), QStringLiteral("1.0-1")); // IgnorePkg is honoured
-        QTRY_VERIFY_WITH_TIMEOUT(!notice.isEmpty(), 5000);
-        QVERIFY(notice.first().first().toString().contains(QStringLiteral("Restart")));
+        QTRY_COMPARE_WITH_TIMEOUT(restart.count(), 1, 5000);
     }
 
     void dryRunNeverChangesAnything()

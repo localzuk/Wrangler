@@ -21,3 +21,8 @@ Urgency=Normal
 Name=Updates available
 Comment=New updates are waiting to be installed
 Action=Popup
+
+[Event/restartNeeded]
+Name=Restart needed
+Comment=An update only takes effect after the computer restarts
+Action=Popup

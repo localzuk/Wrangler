@@ -70,6 +70,8 @@ class UpdateController : public QObject
     void checkingChanged();
     void newsChanged();
     void notice(const QString &message);
+    // A system update that changed the kernel, systemd, glibc, a driver or the like finished.
+    void restartAdvised();
     void checked(int updateCount);
 
   private:

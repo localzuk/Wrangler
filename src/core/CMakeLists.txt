@@ -31,6 +31,7 @@ add_library(wrangler-core STATIC
     aur/PkgbuildReview.h aur/PkgbuildReview.cpp
     aur/AurInstall.h aur/AurInstall.cpp
     updates/NewsFeed.h updates/NewsFeed.cpp
+    updates/RestartMonitor.h updates/RestartMonitor.cpp
     history/HistoryEntry.h history/HistoryEntry.cpp
     jobs/Job.cpp
     jobs/JobQueue.h jobs/JobQueue.cpp

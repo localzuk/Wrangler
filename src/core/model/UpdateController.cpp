@@ -375,8 +375,7 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
                                 if (done == id) {
                                     disconnect(*conn);
                                     if (ok) {
-                                        Q_EMIT notice(tr("The update included the kernel or core system libraries. "
-                                                         "Restart when convenient so they take effect."));
+                                        Q_EMIT restartAdvised();
                                     }
                                 }
                             });

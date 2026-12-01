@@ -38,6 +38,7 @@ qt_add_qml_module(wrangler
         qmltypes.h
         GraphEdgesItem.h GraphEdgesItem.cpp
         UpdateTray.h UpdateTray.cpp
+        RestartNotifier.h RestartNotifier.cpp
         KonsoleLauncher.h KonsoleLauncher.cpp
         CoreTranslator.h
         MapView.h MapView.cpp
@@ -46,7 +47,7 @@ qt_add_qml_module(wrangler
 target_compile_definitions(wrangler PRIVATE WRANGLER_VERSION="${PROJECT_VERSION}")
 target_link_libraries(wrangler PRIVATE
     wrangler-core
-    Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2
+    Qt6::DBus Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2
     KF6::CoreAddons KF6::I18n KF6::I18nQml KF6::Crash KF6::Notifications KF6::StatusNotifierItem KF6::Parts KF6::DBusAddons
 )
 

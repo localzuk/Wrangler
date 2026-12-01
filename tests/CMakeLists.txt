@@ -57,6 +57,7 @@ target_link_libraries(tst_install PRIVATE wrangler-core PkgConfig::ALPM Qt6::Tes
 add_test(NAME tst_install COMMAND tst_install)
 wrangler_add_test(tst_history)
 wrangler_add_test(tst_news)
+wrangler_add_test(tst_restart)
 wrangler_add_test(tst_sourcesetup)
 wrangler_add_test(tst_autostart)
 wrangler_add_test(tst_games)

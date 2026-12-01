@@ -289,6 +289,7 @@ AppImages get a proper lifecycle.
 
 ## 7. Integration with Plasma
 - KNotifications for finished jobs and available updates. An optional KStatusNotifierItem shows the update count, a lightweight `wrangler --tray` mode.
+- "Restart needed" is a persistent KNotification (no timeout) with a **Restart now** action (`org.kde.LogoutPrompt.promptReboot`, falling back to logind's `Reboot(interactive)`). `RestartMonitor` decides: an update that changed the kernel, systemd, glibc, mesa, a driver or microcode is written to `~/.local/share/wrangler/restart.json` with the boot id, which counts only while `/proc/sys/kernel/random/boot_id` still matches; and whoever installed it, a running kernel whose `/usr/lib/modules/<release>` is gone means a new one replaced it. Closing the notification sets it aside for that boot; a later update that needs a restart shows it again.
 - Dolphin service menu for `.AppImage`. A MIME handler makes double-clicking an un-imported AppImage offer "Run once / Import & add to menu".
 - A KRunner plugin, later: `wr:krita` jumps to the app page.
 - Breeze icons for kinds. App icons come from AppStream, the icon theme, or AppImage-extracted icons.

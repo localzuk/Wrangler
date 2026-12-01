@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.24)
-project(Wrangler VERSION 0.16.0 LANGUAGES CXX)
+project(Wrangler VERSION 0.17.0 LANGUAGES CXX)
 
 set(QT_MIN_VERSION 6.6)
 set(KF_MIN_VERSION 6.0)
@@ -20,7 +20,7 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMSetupVersion)
 include(FeatureSummary)
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Concurrent Network Sql Gui Widgets Qml Quick QuickControls2 Test)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Concurrent DBus Network Sql Gui Widgets Qml Quick QuickControls2 Test)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS CoreAddons I18n Crash Kirigami Auth Notifications StatusNotifierItem Parts DBusAddons)
 
 qt_standard_project_setup(REQUIRES ${QT_MIN_VERSION})
