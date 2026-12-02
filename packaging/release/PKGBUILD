@@ -20,7 +20,7 @@ makedepends=(cmake extra-cmake-modules qt6-tools pkgconf gettext)
 conflicts=(wrangler-git)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # Fill in after tagging: updpkgsums
-sha256sums=(SKIP)
+sha256sums=('c75f51e8ca2467937c50d8b037547d17164c8958c2eead115843fdb3a5f74d6d')
 
 build() {
   cmake -S "$pkgname-$pkgver" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
