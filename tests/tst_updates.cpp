@@ -31,6 +31,15 @@ class UpdatesTest : public QObject
         std::unique_ptr<QObject> owner = std::make_unique<QObject>();
         QString sock;
 
+        // A finished job starts a fresh check by itself, which asks the fake snapd. Let it end while this thread can
+        // still answer: otherwise ~UpdateController waits for it, the fake cannot reply, and snapd's deadline runs out.
+        ~Env()
+        {
+            if (updates) {
+                QTRY_VERIFY_WITH_TIMEOUT(!updates->checking(), 30000);
+            }
+        }
+
         void init(Executors::Mode mode, const QList<ScratchRoot::Pkg> &installed, const QList<ScratchRoot::Pkg> &repo,
                   const QStringList &ignore = {})
         {
