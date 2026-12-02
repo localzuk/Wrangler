@@ -3,6 +3,8 @@
 
 #include "appimage/AppImagePaths.h"
 
+#include "model/SettingsFile.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -81,7 +83,7 @@ AppImagePaths AppImagePaths::forHome()
     p.desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
     p.relatedRoots = {home + QStringLiteral("/.config"), home + QStringLiteral("/.local/share"),
                       home + QStringLiteral("/.cache")};
-    p.configFile = home + QStringLiteral("/.config/wranglerrc");
+    p.configFile = SettingsFile::defaultPath();
     p.cacheFile = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) +
                   QStringLiteral("/wrangler/appimage.json");
     return p;
@@ -98,7 +100,7 @@ AppImagePaths AppImagePaths::sandbox(const QString &root)
     p.desktop = root + QStringLiteral("/Desktop");
     p.relatedRoots = {root + QStringLiteral("/config"), root + QStringLiteral("/share"),
                       root + QStringLiteral("/cache")};
-    p.configFile = root + QStringLiteral("/wranglerrc");
+    p.configFile = root + QStringLiteral("/settings.ini");
     p.cacheFile = root + QStringLiteral("/cache/appimage.json");
     p.useTrash = false;
     p.refreshCommand.clear();

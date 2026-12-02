@@ -19,6 +19,7 @@
 #include "graph/SystemGraph.h"
 #include "jobs/Executors.h"
 #include "jobs/JobQueue.h"
+#include "model/AboutInfo.h"
 #include "model/AppDetailsService.h"
 #include "model/ContainerController.h"
 #include "model/GamesController.h"
@@ -28,6 +29,7 @@
 #include "model/ItemListModel.h"
 #include "model/Preferences.h"
 #include "model/RemovalController.h"
+#include "model/SettingsFile.h"
 #include "model/SourceSetup.h"
 #include "model/UnmanagedController.h"
 #include "model/UpdateController.h"
@@ -104,6 +106,12 @@ int main(int argc, char *argv[])
     about.addAuthor(u"Tony Ayre"_s, QString(), u"me@tonyayre.net"_s);
     about.setHomepage(u"https://github.com/localzuk/Wrangler"_s);
     about.setDesktopFileName(u"net.tonyayre.wrangler"_s);
+    about.setBugAddress("https://github.com/localzuk/Wrangler/issues");
+    about.setOtherText(i18n("Wrangler brings pacman, Flatpak, Snap, AppImage, the AUR and your Steam, Lutris and "
+                            "Heroic games into one window, and shows how it all fits together.\n\n"
+                            "Wrangler is an independent project. Steam, Snap, Flathub and the other names shown are "
+                            "trademarks of their owners, who do not endorse it."));
+    Wrangler::addAboutComponents(about);
     KAboutData::setApplicationData(about);
     QGuiApplication::setWindowIcon(
         QIcon::fromTheme(u"net.tonyayre.wrangler"_s, QIcon::fromTheme(u"system-software-install"_s)));
@@ -149,7 +157,8 @@ int main(int argc, char *argv[])
     QCommandLineOption appImageOpt(u"appimage"_s, i18n("Offer to run or import this AppImage."), u"file"_s);
     parser.addOption(appImageOpt);
     QCommandLineOption ovOpt(u"overrides-file"_s,
-                             i18n("Where manual categories are stored (default: ~/.config/wranglerrc)."), u"file"_s);
+                             i18n("Where manual categories are stored (default: ~/.config/wrangler/settings.ini)."),
+                             u"file"_s);
     parser.addOption(ovOpt);
     parser.process(app);
 
@@ -175,11 +184,29 @@ int main(int argc, char *argv[])
                          });
     }
 
+    // Wrangler 0.17 and older kept their settings in ~/.config/wranglerrc, the file KDE Frameworks read as the app's
+    // own; move them out before anything reads them. Every run that uses the real home moves them, dry runs too,
+    // or that run would see none of them.
+    const bool keepLegacySettings =
+        !parser.isSet(sandboxOpt) &&
+        Wrangler::SettingsFile::migrate(Wrangler::SettingsFile::legacyPath(), Wrangler::SettingsFile::defaultPath()) ==
+            Wrangler::SettingsFile::Migration::Failed;
+    if (keepLegacySettings) {
+        qWarning("Could not move the settings to %s; still using %s", qPrintable(Wrangler::SettingsFile::defaultPath()),
+                 qPrintable(Wrangler::SettingsFile::legacyPath()));
+    }
+
     Wrangler::AppImagePaths appPaths = parser.isSet(sandboxOpt)
                                            ? Wrangler::AppImagePaths::sandbox(parser.value(sandboxOpt))
                                            : Wrangler::AppImagePaths::forHome();
+    if (keepLegacySettings) {
+        appPaths.configFile = Wrangler::SettingsFile::legacyPath();
+    }
     appPaths.applyConfig(); // the library folder the user chose, if any
     QString overridesFile = parser.value(ovOpt);
+    if (overridesFile.isEmpty() && keepLegacySettings) {
+        overridesFile = Wrangler::SettingsFile::legacyPath();
+    }
     if (overridesFile.isEmpty() && parser.isSet(sandboxOpt)) {
         overridesFile = parser.value(sandboxOpt) + u"/categories-overrides"_s;
     }

@@ -4,6 +4,7 @@
 #include "categorise/Categoriser.h"
 
 #include "categorise/Yaml.h"
+#include "model/SettingsFile.h"
 
 #include <AppStreamQt/component.h>
 #include <AppStreamQt/pool.h>
@@ -74,7 +75,7 @@ Categoriser::Categoriser(const Options &options) : m_opt(options)
 
 QString Categoriser::defaultOverridesFile()
 {
-    return QDir::homePath() + QStringLiteral("/.config/wranglerrc");
+    return SettingsFile::defaultPath();
 }
 
 QString Categoriser::kindKey(Kind kind)

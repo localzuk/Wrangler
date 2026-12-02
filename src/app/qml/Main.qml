@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.kde.kirigamiaddons.formcard as FormCard
 
 Kirigami.ApplicationWindow {
     id: root
@@ -132,6 +133,7 @@ Kirigami.ApplicationWindow {
             }
         }
         else if (kind === "settings") showPage("settings", settingsPage);
+        else if (kind === "about") showPage("about", aboutPage);
         else if (kind === "sources") showPage("sources", sourcesPage);
         else if (kind === "job") showJob(parseInt(name));
         else if (kind === "games") { filtered.sourceMask = 1 << 5; filtered.sortMode = 1; showPage("installed", installedPage); }
@@ -150,7 +152,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         if (startup !== "" && inventory.count > 0) Qt.callLater(applyStartup);
         if (openAppImage !== "") importPrompt.open();
-        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "sources", "games", "runtimes", "map-nogames", "job", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
+        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "about", "sources", "games", "runtimes", "map-nogames", "job", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
     }
 
     // The service menu / MIME handler starts us with `--appimage <file>`.
@@ -288,6 +290,12 @@ Kirigami.ApplicationWindow {
         }
     }
     Component {
+        id: aboutPage
+        // Version, licence, authors, the libraries and programs Wrangler uses and the services it reads from, all from
+        // the application's KAboutData.
+        FormCard.AboutPage {}
+    }
+    Component {
         id: settingsPage
         SettingsPage {
             installer: root.installer
@@ -415,6 +423,12 @@ Kirigami.ApplicationWindow {
                 icon.name: "view-history"
                 checked: root.currentPage === "activity"
                 onTriggered: root.showPage("activity", activityPage)
+            },
+            Kirigami.Action {
+                text: i18n("About Wrangler")
+                icon.name: "help-about"
+                checked: root.currentPage === "about"
+                onTriggered: root.showPage("about", aboutPage)
             }
         ]
     }

@@ -47,6 +47,8 @@ add_library(wrangler-core STATIC
     model/UpdateController.h model/UpdateController.cpp
     model/InstallController.h model/InstallController.cpp
     model/AppDetailsService.h model/AppDetailsService.cpp
+    model/AboutInfo.h model/AboutInfo.cpp
+    model/SettingsFile.h model/SettingsFile.cpp
     model/SourceSetup.h model/SourceSetup.cpp
     model/GamesController.h model/GamesController.cpp
     games/GameScanner.h games/GameScanner.cpp
@@ -89,6 +91,6 @@ find_package(AppStreamQt REQUIRED)
 target_compile_definitions(wrangler-core PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(wrangler-core PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Network Qt6::Sql KF6::I18n
     PUBLIC wrangler-alpm-ops
-    PRIVATE PkgConfig::ALPM KF6::AuthCore PkgConfig::FLATPAK PkgConfig::YAML PkgConfig::GVC AppStreamQt)
+    PRIVATE PkgConfig::ALPM KF6::AuthCore KF6::CoreAddons PkgConfig::FLATPAK PkgConfig::YAML PkgConfig::GVC AppStreamQt)
 
 qt_add_resources(wrangler-core wrangler_rules PREFIX /wrangler BASE ${CMAKE_SOURCE_DIR}/data FILES ${CMAKE_SOURCE_DIR}/data/categories.yaml ${CMAKE_SOURCE_DIR}/data/snap-appstream-map.yaml)

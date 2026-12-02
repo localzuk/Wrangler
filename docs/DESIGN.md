@@ -121,7 +121,7 @@ Recompute incrementally after each transaction. The full graph is about 2.1k nod
 
 Rules run in order, and the first confident match wins. Every result shows how it was decided ("from AppStream", "rule: lib32-*").
 
-1. **User override.** Stored in `~/.config/wranglerrc`. Always wins.
+1. **User override.** Stored in `~/.config/wrangler/settings.ini`. Always wins.
 2. **AppStream component** (archlinux-appstream-data, Flathub appstream, snap store `categories`): component type gives the kind, freedesktop `Categories` give the category.
 3. **Installed `.desktop` files** owned by the package (alpm file list): `Categories=`, plus `Terminal=true` means a CLI app.
 4. **Packaging signals**: pacman groups (`plasma`, `kf6`, `xorg`, `cachyos`…), name patterns (`lib*`, `lib32-*`, `python-*`, `ttf-*`/`otf-*`, `*-firmware`, `linux-cachyos*`, `*-dkms`, `*-headers`), file paths (`/usr/lib/*.so` only means Library; `/usr/share/fonts` means Font; `/usr/lib/modules` means Kernel; only `/usr/bin` means CLI tool).
@@ -290,6 +290,8 @@ AppImages get a proper lifecycle.
 ## 7. Integration with Plasma
 - KNotifications for finished jobs and available updates. An optional KStatusNotifierItem shows the update count, a lightweight `wrangler --tray` mode.
 - "Restart needed" is a persistent KNotification (no timeout) with a **Restart now** action (`org.kde.LogoutPrompt.promptReboot`, falling back to logind's `Reboot(interactive)`). `RestartMonitor` decides: an update that changed the kernel, systemd, glibc, mesa, a driver or microcode is written to `~/.local/share/wrangler/restart.json` with the boot id, which counts only while `/proc/sys/kernel/random/boot_id` still matches; and whoever installed it, a running kernel whose `/usr/lib/modules/<release>` is gone means a new one replaced it. Closing the notification sets it aside for that boot; a later update that needs a restart shows it again.
+- Wrangler's own settings (preferences, manual categories, catalogue matches, the AppImage library and records) are a QSettings INI file, `~/.config/wrangler/settings.ini`. Up to 0.17 they were in `~/.config/wranglerrc`, which is the name KDE Frameworks give the app's KConfig file: KConfig read QSettings' `group\key` lines as escape sequences, and would rewrite them if a framework ever saved there. `SettingsFile::migrate` copies the old file across at start-up when the new one does not exist yet, then takes Wrangler's groups out of the old one (and removes it when nothing else is left).
+- The About page is Kirigami Addons' `FormCard.AboutPage`, fed by `KAboutData`; `addAboutComponents` adds the libraries Wrangler links (with the versions they report), the programs it runs and, as credits, the online services it reads.
 - Dolphin service menu for `.AppImage`. A MIME handler makes double-clicking an un-imported AppImage offer "Run once / Import & add to menu".
 - A KRunner plugin, later: `wr:krita` jumps to the app page.
 - Breeze icons for kinds. App icons come from AppStream, the icon theme, or AppImage-extracted icons.

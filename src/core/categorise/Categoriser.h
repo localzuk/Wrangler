@@ -17,7 +17,7 @@ class Categoriser
 {
   public:
     struct Options {
-        QString overridesFile; // INI file, default ~/.config/wranglerrc ([Overrides])
+        QString overridesFile; // INI file, default ~/.config/wrangler/settings.ini ([Overrides])
         bool useAppStream = true;
         QString rulesResource = QStringLiteral(":/wrangler/categories.yaml");
     };
