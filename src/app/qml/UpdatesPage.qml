@@ -54,9 +54,26 @@ Kirigami.Page {
         }
     ]
 
+    // Every visit checks again, and so does coming back to the window after a while: the list must match what the
+    // mirrors have now, or the update is refused part way. The update button stays off until the check is done.
+    property double lastCheckMs: 0
+    readonly property int staleAfterMs: 5 * 60 * 1000
     Component.onCompleted: {
-        if (updates.summary.total === undefined) updates.check();
+        if (!updates.checking) updates.check();
         updates.checkNews();
+    }
+    Connections {
+        target: page.updates
+        function onChecked() { page.lastCheckMs = Date.now(); }
+        // A list that is being replaced cannot be confirmed.
+        function onCheckingChanged() { if (page.updates.checking) confirm.close(); }
+    }
+    Connections {
+        target: applicationWindow()
+        function onActiveChanged() {
+            if (applicationWindow().active && !page.updates.checking && Date.now() - page.lastCheckMs > page.staleAfterMs)
+                page.updates.check();
+        }
     }
 
     QQC2.ScrollView {
@@ -119,7 +136,7 @@ Kirigami.Page {
                         text: page.updates.dryRun ? i18n("Dry run: update everything selected") : i18n("Update everything selected")
                         icon.name: "wrangler-updates"
                         highlighted: true
-                        enabled: page.anything && !page.updates.checking && !(page.nativeCount && !page.updates.helperInstalled && !page.updates.dryRun) 
+                        enabled: page.anything && !page.updates.checking && !(page.nativeCount && !page.updates.helperInstalled && !page.updates.dryRun)
                         onClicked: confirm.open()
                     }
                 }

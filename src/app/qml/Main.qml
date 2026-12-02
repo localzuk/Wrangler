@@ -87,9 +87,17 @@ Kirigami.ApplicationWindow {
         installer.resultsChanged.connect(once);
     }
 
+    // The updates list is checked again every time it is opened: a plan made a while ago can name package versions
+    // the mirrors no longer have, and the update then fails. A new page checks on its own; one already open is told to.
+    function openUpdates(): void {
+        const already = currentPage === "updates" && pageStack.depth > 0;
+        showPage("updates", updatesPage);
+        if (already && !updates.checking) updates.check();
+    }
+
     // Called by the tray icon.
     function showUpdates(): void {
-        showPage("updates", updatesPage);
+        openUpdates();
         root.show();
         root.raise();
         root.requestActivate();
@@ -106,7 +114,7 @@ Kirigami.ApplicationWindow {
         }
         else if (kind === "appimages") showPage("appimages", appImagesPage);
         else if (kind === "cleanup") showPage("cleanup", cleanupPage);
-        else if (kind === "updates") showPage("updates", updatesPage);
+        else if (kind === "updates") openUpdates();
         else if (kind === "history") showPage("activity", activityPage);
         else if (kind === "browse" || kind === "choose") {
             showPage("browse", browsePage);
@@ -380,7 +388,7 @@ Kirigami.ApplicationWindow {
                 text: root.updates.updateCount > 0 ? i18n("Updates (%1)", root.updates.updateCount) : i18n("Updates")
                 icon.name: "wrangler-updates"
                 checked: root.currentPage === "updates"
-                onTriggered: root.showPage("updates", updatesPage)
+                onTriggered: root.openUpdates()
             },
             Kirigami.Action {
                 text: i18n("Installed")
