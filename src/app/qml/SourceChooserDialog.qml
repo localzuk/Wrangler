@@ -74,6 +74,26 @@ Kirigami.Dialog {
         Rectangle { anchors.fill: parent; z: -1; color: Kirigami.Theme.backgroundColor }
 
         QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: dialog.app.summary ?? ""; opacity: 0.8 }
+
+        // First what the app is, as in an app store: screenshots, the long description and links. Then, below, where
+        // to get it from and what each source would really do.
+        AppDetailsView {
+            Layout.fillWidth: true
+            readonly property var snapMember: (dialog.app.members ?? []).find(m => m.source === 3)
+            visible: (dialog.app.appstreamId ?? "") !== "" || snapName !== ""
+            service: applicationWindow().appDetails
+            requestKey: "browse:" + (dialog.app.key ?? "")
+            appstreamId: dialog.visible ? (dialog.app.appstreamId ?? "") : ""
+            snapName: dialog.visible && snapMember !== undefined ? snapMember.ref : ""
+            // Flathub's text for an app only Flathub offers; otherwise the distribution's.
+            preferFlatpak: (dialog.app.members ?? []).every(m => m.source !== 0)
+        }
+        Kirigami.Heading {
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            level: 2
+            text: (dialog.app.members ?? []).length > 1 ? i18n("Where to get it") : i18n("Install")
+        }
         QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: text !== ""; text: dialog.app.note ?? ""; opacity: 0.6; font: Kirigami.Theme.smallFont }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -265,17 +285,6 @@ Kirigami.Dialog {
                     }
                 }
             }
-        }
-
-        // Screenshots, the long description and links, as on an installed app's page.
-        AppDetailsView {
-            Layout.fillWidth: true
-            visible: (dialog.app.appstreamId ?? "") !== ""
-            service: applicationWindow().appDetails
-            requestKey: "browse:" + (dialog.app.key ?? "")
-            appstreamId: dialog.visible ? (dialog.app.appstreamId ?? "") : ""
-            // Flathub's text for an app only Flathub offers; otherwise the distribution's.
-            preferFlatpak: (dialog.app.members ?? []).every(m => m.source !== 0)
         }
 
 

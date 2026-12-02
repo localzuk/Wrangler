@@ -31,16 +31,20 @@ class AppDetailsService : public QObject
     // backend and tests answer for themselves.
     using DetailsSource = std::function<AppDetails(const QString &appstreamId, bool preferFlatpak)>;
     using PermissionsSource = std::function<QString(const QString &flatpakItemId)>;
+    // A snap's page from the Snap store (through snapd), used when the catalogue has nothing for the app.
+    using SnapSource = std::function<AppDetails(const QString &snapName)>;
     void setDetailsSource(DetailsSource s) { m_details = std::move(s); }
+    void setSnapSource(SnapSource s) { m_snap = std::move(s); }
     void setPermissionsSource(PermissionsSource s) { m_permissions = std::move(s); }
 
     bool screenshotsAllowed() const;
 
     // Asks for one app's page. `key` is the caller's own name for it (an inventory key, a Browse app key), returned
     // with the answer. `flatpakItemId` ("app/org.kde.krita/x86_64/stable@system") also asks for its permissions.
-    // The answer: AppDetails::toVariant() plus {permissions: [...], permissionsKnown: bool}.
+    // `snapName` is a snap the app comes as: when the catalogue knows nothing about the app, the Snap store's page
+    // for it is used instead. The answer: AppDetails::toVariant() plus {permissions: [...], permissionsKnown: bool}.
     Q_INVOKABLE void request(const QString &key, const QString &appstreamId, bool preferFlatpak = false,
-                             const QString &flatpakItemId = {});
+                             const QString &flatpakItemId = {}, const QString &snapName = {});
 
   Q_SIGNALS:
     void detailsReady(const QString &key, const QVariantMap &details);
@@ -51,6 +55,7 @@ class AppDetailsService : public QObject
     Preferences *m_prefs;
     DetailsSource m_details;
     PermissionsSource m_permissions;
+    SnapSource m_snap;
     QHash<QString, QVariantMap> m_cache; // by appstream id + flavour + flatpak item
     bool m_screenshotsWereAllowed = true;
 

@@ -53,6 +53,115 @@ QList<CatalogEntry> parseSnapFind(const QByteArray &json)
     return out;
 }
 
+namespace
+{
+bool webAddress(const QString &url)
+{
+    return url.startsWith(QLatin1String("https://")) || url.startsWith(QLatin1String("http://"));
+}
+
+// A snap's description is plain text: blank lines between paragraphs, "* " or "- " for list items. As AppStream
+// markup (escaped), so the same converter turns it into rich text.
+QString plainTextToMarkup(const QString &text)
+{
+    QString out;
+    QStringList para;
+    QStringList items;
+    const auto flushPara = [&] {
+        if (!para.isEmpty()) {
+            out += QStringLiteral("<p>") + para.join(QLatin1Char(' ')).toHtmlEscaped() + QStringLiteral("</p>");
+            para.clear();
+        }
+    };
+    const auto flushItems = [&] {
+        if (!items.isEmpty()) {
+            out += QStringLiteral("<ul>");
+            for (const QString &i : std::as_const(items)) {
+                out += QStringLiteral("<li>") + i.toHtmlEscaped() + QStringLiteral("</li>");
+            }
+            out += QStringLiteral("</ul>");
+            items.clear();
+        }
+    };
+    for (const QString &raw : text.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.isEmpty()) {
+            flushPara();
+            flushItems();
+        } else if (line.startsWith(QLatin1String("* ")) || line.startsWith(QLatin1String("- ")) ||
+                   line.startsWith(QStringLiteral("\u2022 "))) {
+            flushPara();
+            items << line.mid(2).trimmed();
+        } else if (!items.isEmpty() && raw.startsWith(QLatin1Char(' '))) {
+            items.last() += QLatin1Char(' ') + line; // a list item wrapped onto the next line
+        } else {
+            flushItems();
+            para << line;
+        }
+    }
+    flushPara();
+    flushItems();
+    return out;
+}
+} // namespace
+
+AppDetails parseSnapDetails(const QByteArray &json)
+{
+    AppDetails out;
+    const QJsonArray result = QJsonDocument::fromJson(json).object().value(QLatin1String("result")).toArray();
+    if (result.isEmpty()) {
+        return out;
+    }
+    const QJsonObject o = result.first().toObject();
+    out.description = plainTextToMarkup(o.value(QLatin1String("description")).toString());
+    out.developer = o.value(QLatin1String("publisher")).toObject().value(QLatin1String("display-name")).toString();
+    for (const QJsonValue &m : o.value(QLatin1String("media")).toArray()) {
+        const QJsonObject mo = m.toObject();
+        const QString url = mo.value(QLatin1String("url")).toString();
+        if (mo.value(QLatin1String("type")).toString() == QLatin1String("screenshot") && webAddress(url)) {
+            out.screenshots.append({url, url, QString()});
+        }
+    }
+    // Newer snapd lists links by kind; older ones give only a website and a contact.
+    const auto addLink = [&out](const QString &kind, const QString &url) {
+        if (!webAddress(url)) {
+            return;
+        }
+        for (const AppLink &l : std::as_const(out.links)) {
+            if (l.kind == kind) {
+                return;
+            }
+        }
+        out.links.append({kind, url});
+    };
+    static const QList<std::pair<QLatin1String, QString>> kinds{
+        {QLatin1String("website"), QStringLiteral("homepage")},
+        {QLatin1String("issues"), QStringLiteral("bugtracker")},
+        {QLatin1String("source"), QStringLiteral("vcs-browser")},
+        {QLatin1String("donations"), QStringLiteral("donation")},
+        {QLatin1String("contact"), QStringLiteral("contact")}};
+    const QJsonObject links = o.value(QLatin1String("links")).toObject();
+    for (const auto &[snapKind, kind] : kinds) {
+        for (const QJsonValue &u : links.value(snapKind).toArray()) {
+            addLink(kind, u.toString());
+        }
+    }
+    addLink(QStringLiteral("homepage"), o.value(QLatin1String("website")).toString());
+    addLink(QStringLiteral("contact"), o.value(QLatin1String("contact")).toString());
+    return out;
+}
+
+AppDetails snapDetails(const QString &socketPath, const QString &snapName)
+{
+    if (snapName.isEmpty()) {
+        return {};
+    }
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("name"), snapName);
+    return parseSnapDetails(
+        SnapBackend::httpGet(socketPath, QStringLiteral("/v2/find?") + q.toString(QUrl::FullyEncoded)));
+}
+
 QList<CatalogEntry> snapFind(const QString &socketPath, const QString &query)
 {
     QUrlQuery q;

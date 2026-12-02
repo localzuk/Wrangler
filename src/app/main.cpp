@@ -368,6 +368,7 @@ int main(int argc, char *argv[])
     if (parser.isSet(fakeOpt)) {
         appDetails.setDetailsSource(&Wrangler::FakeBackend::appDetails);
         appDetails.setPermissionsSource(&Wrangler::FakeBackend::flatpakPermissions);
+        appDetails.setSnapSource([](const QString &) { return Wrangler::AppDetails(); }); // no real snapd in a demo
     }
     // Kept for the life of the process: the engine may ask it for a network manager until it is destroyed itself.
     engine.setNetworkAccessManagerFactory(

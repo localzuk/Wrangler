@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "catalog/AppDetails.h"
 #include "catalog/CatalogTypes.h"
 
 namespace Wrangler
@@ -11,4 +12,10 @@ namespace Wrangler
 QList<CatalogEntry> parseSnapFind(const QByteArray &json);
 // Asks snapd (which talks to the Snap store) for `query`. Online only; blocking, call from a worker thread.
 QList<CatalogEntry> snapFind(const QString &socketPath, const QString &query);
+
+// One snap's page from the Snap store, for a snap with no AppStream data to borrow: its long description (plain text
+// turned into paragraphs and lists), screenshots, links and publisher. Empty when the store does not know it.
+AppDetails parseSnapDetails(const QByteArray &json);
+// Asks snapd for `/v2/find?name=<snap>`. Online only; blocking, call from a worker thread.
+AppDetails snapDetails(const QString &socketPath, const QString &snapName);
 } // namespace Wrangler

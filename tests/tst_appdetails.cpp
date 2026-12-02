@@ -5,10 +5,14 @@
 #include "catalog/AppDetails.h"
 #include "catalog/CatalogIndex.h"
 #include "catalog/CatalogService.h"
+#include "catalog/SnapCatalog.h"
 #include "model/AppDetailsService.h"
 #include "model/Preferences.h"
 
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -174,6 +178,63 @@ class AppDetailsTest : public QObject
                     QStringLiteral("app/org.example.Paint/x86_64/stable@system"));
         QCOMPARE(ready.count(), 2);
         QCOMPARE(asked, 1);
+    }
+
+    void snapStorePageGivesDescriptionScreenshotsAndLinks()
+    {
+        const auto arr = [](std::initializer_list<QJsonValue> v) { return QJsonArray(v); };
+        const QJsonObject snap{
+            {QStringLiteral("name"), QStringLiteral("paint")},
+            {QStringLiteral("description"),
+             QStringLiteral("Paint pictures <fast>.\nStill the first paragraph.\n\nFeatures:\n* Brushes\n"
+                            "* Layers & masks\n  that wrap\n")},
+            {QStringLiteral("publisher"),
+             QJsonObject{{QStringLiteral("display-name"), QStringLiteral("Example Team")}}},
+            {QStringLiteral("media"),
+             arr({QJsonObject{{QStringLiteral("type"), QStringLiteral("icon")},
+                              {QStringLiteral("url"), QStringLiteral("https://example.org/icon.png")}},
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("screenshot")},
+                              {QStringLiteral("url"), QStringLiteral("https://example.org/s1.png")}},
+                  QJsonObject{{QStringLiteral("type"), QStringLiteral("screenshot")},
+                              {QStringLiteral("url"), QStringLiteral("file:///etc/passwd")}}})},
+            {QStringLiteral("website"), QStringLiteral("https://example.org/old")},
+            {QStringLiteral("contact"), QStringLiteral("mailto:paint@example.org")},
+            {QStringLiteral("links"),
+             QJsonObject{{QStringLiteral("website"), arr({QStringLiteral("https://example.org/paint")})},
+                         {QStringLiteral("issues"), arr({QStringLiteral("https://example.org/bugs")})},
+                         {QStringLiteral("source"), arr({QStringLiteral("https://git.example.org/paint")})}}}};
+        const QByteArray json =
+            QJsonDocument(QJsonObject{{QStringLiteral("result"), arr({snap})}}).toJson(QJsonDocument::Compact);
+        const AppDetails d = parseSnapDetails(json);
+        QCOMPARE(d.developer, QStringLiteral("Example Team"));
+        QCOMPARE(d.screenshots.size(), 1);
+        QCOMPARE(d.screenshots.first().image, QStringLiteral("https://example.org/s1.png"));
+        QCOMPARE(appStreamDescriptionToRichText(d.description),
+                 QStringLiteral("<p>Paint pictures &lt;fast&gt;. Still the first paragraph.</p><p>Features:</p>"
+                                "<ul><li>Brushes</li><li>Layers &amp; masks that wrap</li></ul>"));
+        QCOMPARE(d.links.size(), 3); // the mailto contact is not a web address
+        QCOMPARE(d.links.first().kind, QStringLiteral("homepage"));
+        QCOMPARE(d.links.first().url, QStringLiteral("https://example.org/paint")); // the newer links win
+        QVERIFY(parseSnapDetails(QByteArray()).isEmpty());
+    }
+
+    void serviceFallsBackToTheSnapStore()
+    {
+        Preferences prefs(dir.filePath(QStringLiteral("rc2")));
+        AppDetailsService svc(nullptr, &prefs);
+        svc.setDetailsSource([](const QString &, bool) { return AppDetails(); });
+        QString asked;
+        svc.setSnapSource([&asked](const QString &name) {
+            asked = name;
+            AppDetails d;
+            d.description = QStringLiteral("<p>From the store</p>");
+            return d;
+        });
+        QSignalSpy ready(&svc, &AppDetailsService::detailsReady);
+        svc.request(QStringLiteral("k"), QString(), false, QString(), QStringLiteral("paint"));
+        QVERIFY(ready.wait(5000));
+        QCOMPARE(asked, QStringLiteral("paint"));
+        QVERIFY(ready.first().at(1).toMap().value(QStringLiteral("found")).toBool());
     }
 
     void screenshotsFollowTheSetting()

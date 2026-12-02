@@ -89,12 +89,13 @@ QQC2.ScrollView {
         // Screenshots, the long description and links from AppStream; for a Flatpak app, its permissions too.
         AppDetailsView {
             Layout.fillWidth: true
-            visible: (page.d.appstreamId ?? "") !== "" || flatpakItemId !== ""
+            visible: (page.d.appstreamId ?? "") !== "" || flatpakItemId !== "" || snapName !== ""
             service: applicationWindow().appDetails
             requestKey: page.refKey
             appstreamId: page.d.appstreamId ?? ""
             preferFlatpak: page.d.source === 2
             flatpakItemId: page.d.source === 2 && (page.d.kind ?? 99) === 0 ? (page.d.id ?? "") : ""
+            snapName: page.d.source === 3 && (page.d.kind ?? 99) === 0 ? (page.d.id ?? "") : ""
         }
 
         // A game: native, or how well it runs through Proton according to ProtonDB's players.

@@ -17,6 +17,7 @@ ColumnLayout {
     property string appstreamId: ""
     property bool preferFlatpak: false
     property string flatpakItemId: "" // an installed Flatpak app: also show its permissions
+    property string snapName: ""      // the app as a snap: the Snap store's page when the catalogue has nothing
     property bool showPermissions: flatpakItemId !== ""
 
     property var details: ({})
@@ -26,15 +27,16 @@ ColumnLayout {
     readonly property var permissions: details.permissions ?? []
 
     function load() {
-        if (appstreamId === "" && flatpakItemId === "") {
+        if (appstreamId === "" && flatpakItemId === "" && snapName === "") {
             details = ({});
             return;
         }
         loading = true;
-        service.request(requestKey, appstreamId, preferFlatpak, flatpakItemId);
+        service.request(requestKey, appstreamId, preferFlatpak, flatpakItemId, snapName);
     }
     onAppstreamIdChanged: Qt.callLater(load)
     onFlatpakItemIdChanged: Qt.callLater(load)
+    onSnapNameChanged: Qt.callLater(load)
     Component.onCompleted: load()
     Connections {
         target: view.service
