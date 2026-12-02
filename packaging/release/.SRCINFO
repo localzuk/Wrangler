@@ -40,6 +40,6 @@ pkgbase = wrangler
 	optdepends = snapd: manage Snap packages
 	conflicts = wrangler-git
 	source = wrangler-0.18.0.tar.gz::https://github.com/localzuk/Wrangler/archive/refs/tags/v0.18.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = 7a4b758534f2404b81ce95d192b3100cf2f1920ad4172463effc5a2afd86ebfc
 
 pkgname = wrangler
