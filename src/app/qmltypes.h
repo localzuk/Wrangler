@@ -43,3 +43,23 @@ class SourceColorsQml : public QObject
     QColor upgraded() const { return Wrangler::statusUpgradedColor(); }
     QColor removed() const { return Wrangler::statusRemovedColor(); }
 };
+
+#include <QSortFilterProxyModel>
+
+// Shows a list model the other way up, so the newest row (the last one added) comes first. Lists that grow at the
+// end, like the task queue, can then be laid out top-down and open at the top, with the newest row in view.
+class NewestFirstModel : public QSortFilterProxyModel
+{
+    Q_OBJECT
+    QML_ELEMENT
+  public:
+    explicit NewestFirstModel(QObject *parent = nullptr)
+        : QSortFilterProxyModel(parent)
+    {
+        setDynamicSortFilter(true);
+        sort(0, Qt::AscendingOrder);
+    }
+
+  protected:
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override { return left.row() > right.row(); }
+};

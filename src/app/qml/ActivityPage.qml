@@ -44,10 +44,12 @@ Kirigami.Page {
         // ---- what Wrangler itself ran
         ListView {
             id: list
-            model: page.jobs
+            model: NewestFirstModel { sourceModel: page.jobs }
             clip: true
             spacing: Kirigami.Units.smallSpacing
-            verticalLayoutDirection: ListView.BottomToTop // newest first without re-sorting the model
+            // A task started while this page is open lands at the top: follow it there unless the reader has scrolled
+            // down to look at something older.
+            onCountChanged: if (atYBeginning || contentY - originY < Kirigami.Units.gridUnit * 4) positionViewAtBeginning()
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
             delegate: Kirigami.AbstractCard {
