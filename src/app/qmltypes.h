@@ -53,8 +53,7 @@ class NewestFirstModel : public QSortFilterProxyModel
     Q_OBJECT
     QML_ELEMENT
   public:
-    explicit NewestFirstModel(QObject *parent = nullptr)
-        : QSortFilterProxyModel(parent)
+    explicit NewestFirstModel(QObject *parent = nullptr) : QSortFilterProxyModel(parent)
     {
         setDynamicSortFilter(true);
         sort(0, Qt::AscendingOrder);
