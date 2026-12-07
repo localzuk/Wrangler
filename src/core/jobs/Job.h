@@ -18,6 +18,7 @@ namespace Wrangler
 struct JobOutcome {
     bool ok = false;
     QString summary;
+    QVariantMap data = {}; // anything a bigger task needs to know about how it ended (see the job that sets it)
 };
 
 // One unit of work with progress, a log, cancellation and a result. The JobQueue owns it and calls start().
@@ -40,6 +41,7 @@ class Job : public QObject
     void setCancelHandler(std::function<void()> handler);
 
     QString summary() const { return m_summary; }
+    QVariantMap resultData() const { return m_data; }
     bool success() const { return m_success; }
     bool isFinished() const { return m_finished; }
 
@@ -59,6 +61,7 @@ class Job : public QObject
 
   private:
     QString m_summary;
+    QVariantMap m_data;
     bool m_success = false;
     bool m_finished = false;
     std::atomic_bool m_cancelRequested{false};
@@ -103,7 +106,9 @@ class FunctionJob : public Job
 };
 
 // Runs several jobs one after another as a single task: each step's output goes to this job's log under a heading,
-// progress is shown per step, and the first failure stops the rest. Steps are made when their turn comes.
+// progress is shown per step, and the first failure of a required step stops the rest. A step that is not required
+// may fail without stopping the others; the task then ends as failed, saying how many did not finish. Steps are made
+// when their turn comes.
 class SequenceJob : public Job
 {
     Q_OBJECT
@@ -111,6 +116,7 @@ class SequenceJob : public Job
     struct Step {
         QString title;
         std::function<Job *()> make;
+        bool required = true;
     };
     explicit SequenceJob(const QList<Step> &steps, QObject *parent = nullptr);
     void start() override;
@@ -121,6 +127,7 @@ class SequenceJob : public Job
 
     QList<Step> m_steps;
     int m_index = -1;
+    int m_failed = 0; // steps that were not required and did not finish
     Job *m_current = nullptr;
 };
 

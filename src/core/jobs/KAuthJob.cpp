@@ -112,7 +112,7 @@ void KAuthJob::execute()
     connect(m_exec, &KJob::result, this, [this](KJob *) {
         const QVariantMap data = m_exec->data();
         if (m_exec->error() == 0) {
-            finish({true, tr("Done")});
+            finish({true, tr("Done"), data});
             return;
         }
         QString why = m_exec->errorString();
@@ -123,7 +123,7 @@ void KAuthJob::execute()
             why = tr("The helper reported an error");
         }
         log(why);
-        finish({false, why});
+        finish({false, why, data});
     });
     m_exec->start();
 }

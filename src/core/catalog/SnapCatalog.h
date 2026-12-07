@@ -18,4 +18,6 @@ QList<CatalogEntry> snapFind(const QString &socketPath, const QString &query);
 AppDetails parseSnapDetails(const QByteArray &json);
 // Asks snapd for `/v2/find?name=<snap>`. Online only; blocking, call from a worker thread.
 AppDetails snapDetails(const QString &socketPath, const QString &snapName);
+// The same facts for a snap installed here, from snapd's own record (`/v2/snaps/<snap>`): no network.
+AppDetails installedSnapDetails(const QString &socketPath, const QString &snapName);
 } // namespace Wrangler

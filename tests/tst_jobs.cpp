@@ -91,6 +91,36 @@ class JobsTest : public QObject
         QTRY_COMPARE(q.stateOf(id), JobQueue::Succeeded);
     }
 
+    void aStepThatIsNotRequiredMayFailWithoutStoppingTheRest()
+    {
+        JobQueue q;
+        QStringList ran;
+        auto step = [&ran](const QString &name, bool ok, bool required) -> SequenceJob::Step {
+            return {name,
+                    [&ran, name, ok] {
+                        ran << name;
+                        auto *j = new ManualJob;
+                        QTimer::singleShot(0, j, [j, ok] { j->done(ok); });
+                        return j;
+                    },
+                    required};
+        };
+        // An optional step fails: the rest still run, and the task says it did not all finish.
+        const QList<SequenceJob::Step> steps{step(QStringLiteral("a"), false, false),
+                                             step(QStringLiteral("b"), true, true)};
+        const int id = q.enqueue(QStringLiteral("seq"), Source::Native, [steps] { return new SequenceJob(steps); });
+        QTRY_COMPARE(q.stateOf(id), JobQueue::Failed);
+        QCOMPARE(ran, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+
+        // A required step fails: what follows never runs.
+        ran.clear();
+        const QList<SequenceJob::Step> strict{step(QStringLiteral("c"), false, true),
+                                              step(QStringLiteral("d"), true, true)};
+        const int id2 = q.enqueue(QStringLiteral("seq2"), Source::Native, [strict] { return new SequenceJob(strict); });
+        QTRY_COMPARE(q.stateOf(id2), JobQueue::Failed);
+        QCOMPARE(ran, QStringList{QStringLiteral("c")});
+    }
+
     void speedIsSmoothedAndTimeLeftFollowsFromIt()
     {
         RateTracker r;

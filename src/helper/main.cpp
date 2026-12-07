@@ -72,10 +72,15 @@ class AlpmHelper : public QObject
     }
 
     // Both read the real pacman.conf through pacman-conf; the caller only says WHAT to install.
+    // `setaside`: files the user agreed may be moved out of the way. They are re-checked here, as root: only files
+    // pacman itself reports as in the way of this very install, and that no package owns, are ever moved.
     ActionReply install(const QVariantMap &args)
     {
+        Wrangler::Alpm::InstallOptions options;
+        options.setAside = args.value(QStringLiteral("setaside")).toStringList();
+        options.oneByOne = args.value(QStringLiteral("onebyone")).toBool();
         return reply(Wrangler::Alpm::installPackages(context(), args.value(QStringLiteral("packages")).toStringList(),
-                                                     args.value(QStringLiteral("expected")).toStringList()));
+                                                     args.value(QStringLiteral("expected")).toStringList(), options));
     }
 
     ActionReply upgrade(const QVariantMap &args)
@@ -201,6 +206,8 @@ class AlpmHelper : public QObject
         }
         out.addData(QStringLiteral("busy"), r.busy);
         out.addData(QStringLiteral("affected"), r.affected);
+        out.addData(QStringLiteral("installed"), r.installedTargets);
+        out.addData(QStringLiteral("setAside"), r.setAside);
         return out;
     }
 };

@@ -33,21 +33,34 @@ QStringList Executors::commandsForPackages(const QStringList &names, bool nosave
                 .arg(nosave ? QStringLiteral("n") : QString(), names.join(QLatin1Char(' ')))};
 }
 
-Job *Executors::installPackages(const QStringList &targets, const QStringList &expected) const
+Job *Executors::installPackages(const QStringList &targets, const QStringList &expected,
+                                const Alpm::InstallOptions &options) const
 {
     switch (m_mode) {
-    case DryRun:
-        return new DryRunJob({QStringLiteral("pacman -Syu --needed -- %1").arg(targets.join(QLatin1Char(' ')))});
+    case DryRun: {
+        QStringList cmds;
+        for (const QString &p : options.setAside) {
+            cmds << QStringLiteral("mv -- %1 %2/<time>%1   # only if pacman finds it in the way")
+                        .arg(p, QStringLiteral("/var/lib/wrangler/set-aside"));
+        }
+        cmds << QStringLiteral("pacman -Syu --needed -- %1").arg(targets.join(QLatin1Char(' ')));
+        return new DryRunJob(cmds);
+    }
     case Direct:
-        return new FunctionJob([ctx = m_alpm, targets, expected](Job &job) {
-            return toOutcome(Alpm::installPackages(withCallbacks(ctx, job), targets, expected),
-                             QObject::tr("Installed %1").arg(targets.join(QStringLiteral(", "))));
+        return new FunctionJob([ctx = m_alpm, targets, expected, options](Job &job) {
+            const Alpm::Result r = Alpm::installPackages(withCallbacks(ctx, job), targets, expected, options);
+            JobOutcome out = toOutcome(r, QObject::tr("Installed %1").arg(targets.join(QStringLiteral(", "))));
+            out.data = {{QStringLiteral("installed"), r.installedTargets}, {QStringLiteral("setAside"), r.setAside}};
+            return out;
         });
     case Real:
         break;
     }
     return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.install"),
-                        {{QStringLiteral("packages"), targets}, {QStringLiteral("expected"), expected}});
+                        {{QStringLiteral("packages"), targets},
+                         {QStringLiteral("expected"), expected},
+                         {QStringLiteral("setaside"), options.setAside},
+                         {QStringLiteral("onebyone"), options.oneByOne}});
 }
 
 Job *Executors::upgradeSystem(const QStringList &expected) const

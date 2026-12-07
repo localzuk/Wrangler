@@ -92,7 +92,7 @@ CatalogEntry fromRow(QSqlQuery &q)
 
 // 2: licence, rating; 3: Steam games; 4: their descriptions; 5: Flatpak sizes; 6: release dates; 7: app details
 // (long description, screenshots, links)
-constexpr int SchemaVersion = 7;
+constexpr int SchemaVersion = 9; // 8: Flatpak entries carry their version; 9: pacman packages their URL
 
 constexpr auto Columns = "id, source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
                          "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, "
@@ -153,6 +153,7 @@ struct AppMeta {
     QString name, summary, id, launchable, icon, publisher, keywords, license;
     QStringList categories;
     qint64 released = 0;
+    QString version; // of the newest release AppStream lists
     bool desktop = false;
 };
 
@@ -199,8 +200,11 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
         m.desktop = desktop;
         const auto releases = c.releasesPlain(); // what the catalogue carries; nothing is fetched
         for (const AppStream::Release &release : releases.entries()) {
-            if (release.timestamp().isValid()) {
-                m.released = std::max(m.released, release.timestamp().toSecsSinceEpoch());
+            if (release.timestamp().isValid() && release.timestamp().toSecsSinceEpoch() >= m.released) {
+                m.released = release.timestamp().toSecsSinceEpoch();
+                if (!release.version().isEmpty()) {
+                    m.version = release.version();
+                }
             }
         }
         // An image on disk (Flathub ships cached ones, named after the app id, which no icon theme has) beats a
@@ -261,23 +265,28 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
             e.publisher = m.publisher;
             e.license = m.license;
             e.released = m.released;
+            e.version = m.version; // replaced by what the remote's own list says, when it says (addFlatpakRemoteInfo)
             e.hasAppData = true;
             flatpaks.append(e);
         }
     }
 }
 
-// AppStream gives no sizes, but Flatpak keeps its remotes' lists on this machine: read those (--cached: no network).
-void addFlatpakSizes(QList<CatalogEntry> &flatpaks)
+// AppStream gives no sizes, and only sometimes a version, but Flatpak keeps its remotes' lists on this machine: read
+// those (--cached: no network).
+void addFlatpakRemoteInfo(QList<CatalogEntry> &flatpaks)
 {
     QHash<QString, QPair<qint64, qint64>> sizes;
+    QHash<QString, QString> versions;
     for (const QString &installation : {QStringLiteral("--user"), QStringLiteral("--system")}) {
         QProcess p;
         p.start(QStringLiteral("flatpak"),
                 {QStringLiteral("remote-ls"), QStringLiteral("--cached"), installation, QStringLiteral("--all"),
-                 QStringLiteral("--columns=ref,installed-size,download-size")});
+                 QStringLiteral("--columns=ref,installed-size,download-size,version")});
         if (p.waitForFinished(30000) && p.exitCode() == 0) {
-            sizes.insert(CatalogIndex::parseFlatpakSizes(p.readAllStandardOutput()));
+            const QByteArray out = p.readAllStandardOutput();
+            sizes.insert(CatalogIndex::parseFlatpakSizes(out));
+            versions.insert(CatalogIndex::parseFlatpakVersions(out));
         } else {
             p.kill();
         }
@@ -287,6 +296,10 @@ void addFlatpakSizes(QList<CatalogEntry> &flatpaks)
         if (it != sizes.constEnd()) {
             e.installedSize = it->first;
             e.downloadSize = it->second;
+        }
+        const QString version = versions.value(e.ref.id);
+        if (!version.isEmpty()) {
+            e.version = version;
         }
     }
 }
@@ -321,6 +334,7 @@ QList<CatalogEntry> collectPacman(const CatalogIndex::BuildOptions &o)
             e.installedSize = alpm_pkg_get_isize(pkg);
             e.downloadSize = alpm_pkg_get_size(pkg);
             e.origin = repo;
+            e.url = str(alpm_pkg_get_url(pkg)); // the project's homepage, as the packager gave it
             QStringList licenses;
             for (alpm_list_t *l = alpm_pkg_get_licenses(pkg); l; l = l->next) {
                 licenses << str(static_cast<const char *>(l->data));
@@ -364,6 +378,22 @@ QHash<QString, QPair<qint64, qint64>> CatalogIndex::parseFlatpakSizes(const QByt
                 ref.prepend(QStringLiteral("app/")); // some versions leave the kind off
             }
             out.insert(ref, {bytes(cols.at(1)), bytes(cols.at(2))});
+        }
+    }
+    return out;
+}
+
+QHash<QString, QString> CatalogIndex::parseFlatpakVersions(const QByteArray &output)
+{
+    QHash<QString, QString> out;
+    for (const QString &line : QString::fromUtf8(output).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QStringList cols = line.split(QLatin1Char('\t'));
+        if (cols.size() >= 4 && !cols.at(3).trimmed().isEmpty()) {
+            QString ref = cols.at(0).trimmed();
+            if (ref.count(QLatin1Char('/')) == 2) {
+                ref.prepend(QStringLiteral("app/"));
+            }
+            out.insert(ref, cols.at(3).trimmed());
         }
     }
     return out;
@@ -764,7 +794,7 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
     QList<AppDetails> details;
     if (opt.readAppStream) {
         collectAppStream(meta, flatpaks, details);
-        addFlatpakSizes(flatpaks);
+        addFlatpakRemoteInfo(flatpaks);
     }
     if (opt.readPacman) {
         entries = collectPacman(opt);

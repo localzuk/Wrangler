@@ -6,6 +6,7 @@
 #include "backends/games/GamesBackend.h"
 #include "games/SteamLibrary.h"
 #include "model/IconSource.h"
+#include "model/SourceReview.h"
 #include <QCoreApplication>
 #include <memory>
 
@@ -602,15 +603,6 @@ void InstallController::search(const QString &text)
     m_catalog->search(m_query, m_filter);
 }
 
-namespace
-{
-// What an installed item can be found by from a catalogue entry (see installedKeyFor).
-QString installedLookupKey(Source source, const QString &id)
-{
-    return QString::number(int(source)) + QLatin1Char(':') + id;
-}
-} // namespace
-
 QString InstallController::installedKeyFor(const CatalogEntry &e) const
 {
     const auto graph = m_inventory->graph();
@@ -620,53 +612,9 @@ QString InstallController::installedKeyFor(const CatalogEntry &e) const
     // One pass over the installed items per inventory, not one per lookup: a page of results asks thousands of times.
     if (graph != m_installedGraph) {
         m_installedGraph = graph;
-        m_installedIndex.clear();
-        for (int i = graph->nodeCount() - 1; i >= 0; --i) { // the first match wins, as a forward search would find
-            const Item &it = graph->item(i);
-            const QString key = ItemListModel::refKey(it.ref);
-            switch (it.ref.source) {
-            case Source::Native:
-            case Source::Aur:
-                m_installedIndex.insert(installedLookupKey(Source::Native, it.ref.id), key);
-                break;
-            case Source::Flatpak:
-                m_installedIndex.insert(installedLookupKey(Source::Flatpak, it.ref.id.section(QLatin1Char('@'), 0, -2)),
-                                        key);
-                break;
-            case Source::Snap:
-                m_installedIndex.insert(installedLookupKey(Source::Snap, it.ref.id), key);
-                break;
-            case Source::AppImage:
-                m_installedIndex.insert(installedLookupKey(Source::AppImage, CatalogIndex::normalise(it.name)), key);
-                break;
-            case Source::Game: {
-                const GamesBackend::Parsed p = GamesBackend::parseItemId(it.ref.id);
-                if (p.launcher == QLatin1String("steam")) {
-                    m_installedIndex.insert(installedLookupKey(Source::Game, p.id), key);
-                }
-                break;
-            }
-            case Source::Container:
-            case Source::Unmanaged:
-                break; // neither is installed from a catalogue
-            }
-        }
+        m_installedIndex = InstalledLookup::build(*graph);
     }
-    switch (e.ref.source) {
-    case Source::Native:
-    case Source::Aur:
-        return m_installedIndex.value(installedLookupKey(Source::Native, e.ref.id));
-    case Source::AppImage:
-        return m_installedIndex.value(installedLookupKey(Source::AppImage, CatalogIndex::normalise(e.name)));
-    case Source::Flatpak:
-    case Source::Snap:
-    case Source::Game:
-        return m_installedIndex.value(installedLookupKey(e.ref.source, e.ref.id));
-    case Source::Container:
-    case Source::Unmanaged:
-        break;
-    }
-    return {};
+    return InstalledLookup::find(m_installedIndex, e);
 }
 
 QVariantMap InstallController::appMap(const CatalogApp &app) const
@@ -1517,7 +1465,7 @@ int InstallController::refreshNativeDatabases()
 
 QVariantMap InstallController::previewSwitch(const QString &installedKey) const
 {
-    return m_removal->preview({installedKey}, true, false);
+    return m_removal->switchPreview(installedKey);
 }
 
 int InstallController::switchSource(const QString &toMemberKey, const QString &installedKey, bool acceptClassic)
@@ -1576,6 +1524,383 @@ int InstallController::switchSource(const QString &toMemberKey, const QString &i
                         disconnect(*conn);
                         if (!ok) {
                             Q_EMIT notice(tr("Switching did not finish: %1").arg(summary));
+                        }
+                    });
+    return id;
+}
+
+// ---------------------------------------------------------------- switching many at once
+
+void InstallController::planSwitches(const QList<SwitchRequest> &requests,
+                                     std::function<void(const QVariantMap &)> done)
+{
+    const int generation = ++m_bulkGeneration;
+    struct Result {
+        Alpm::Plan native;
+        QStringList nativeNames;                         // what is planned in the end
+        bool filesChecked = false;                       // pacman's file lists were there
+        QHash<QString, QList<Alpm::FileInTheWay>> files; // target -> files in the way of it (or of what it pulls in)
+        QStringList blocked;      // targets left out: files in the way the user has not agreed to move
+        QList<PlanBundle> others; // in the order of the non-native requests
+    };
+    // Each old copy must be removable before anything is installed for it, or the switch would leave two copies.
+    QHash<QString, QString> cannotRemove;
+    for (const SwitchRequest &r : requests) {
+        QString problem;
+        if (m_removal->removalSpecs({r.installedKey}, true, false, &problem).isEmpty()) {
+            cannotRemove.insert(r.installedKey, problem);
+        }
+    }
+    QStringList nativeNames;
+    QSet<QString> mayMove;
+    QList<CatalogEntry> others;
+    for (const SwitchRequest &r : requests) {
+        if (r.leftover || cannotRemove.contains(r.installedKey)) {
+            continue; // nothing to install
+        }
+        if (r.to.ref.source == Source::Native) {
+            nativeNames << r.to.ref.id;
+            if (r.setAside) {
+                mayMove.insert(r.to.ref.id);
+            }
+        } else {
+            others << r.to;
+        }
+    }
+    const Alpm::Context ctx = nativeContext();
+    auto *w = new QFutureWatcher<Result>(this);
+    connect(w, &QFutureWatcherBase::finished, this, [this, w, requests, generation, done, cannotRemove] {
+        const Result res = w->result();
+        w->deleteLater();
+        if (generation != m_bulkGeneration) {
+            return; // a newer review was asked for
+        }
+        m_bulk = {};
+        QVariantList rows;
+        qint64 download = 0;
+        int okCount = 0, classicCount = 0;
+        QStringList commands;
+        const bool nativeOk = res.nativeNames.isEmpty() || res.native.ok;
+        if (!res.nativeNames.isEmpty()) {
+            m_bulk.nativeExpected = res.native.names();
+            m_bulk.nativeNames = res.nativeNames;
+            m_bulk.nativeOk = res.native.ok;
+            download += res.native.downloadBytes;
+            commands << QStringLiteral("pacman -Syu --needed -- %1").arg(res.nativeNames.join(QLatin1Char(' ')));
+        }
+        auto filesList = [](const QList<Alpm::FileInTheWay> &files) {
+            QVariantList out;
+            for (const Alpm::FileInTheWay &f : files) {
+                out.append(QVariantMap{{QStringLiteral("path"), f.path},
+                                       {QStringLiteral("package"), f.package},
+                                       {QStringLiteral("size"), f.size},
+                                       {QStringLiteral("modified"), f.modified}});
+            }
+            return out;
+        };
+        int other = 0;
+        for (const SwitchRequest &r : requests) {
+            QVariantMap row{{QStringLiteral("key"), r.installedKey},
+                            {QStringLiteral("name"), r.name},
+                            {QStringLiteral("fromName"), sourceName(r.from)},
+                            {QStringLiteral("toName"), sourceName(r.to.ref.source)},
+                            {QStringLiteral("version"), r.to.version},
+                            {QStringLiteral("fromVersion"), r.fromVersion},
+                            {QStringLiteral("leftover"), r.leftover}};
+            bool ok = false;
+            if (cannotRemove.contains(r.installedKey)) {
+                row[QStringLiteral("error")] =
+                    tr("The old copy cannot be removed from here: %1").arg(cannotRemove.value(r.installedKey));
+            } else if (r.leftover) {
+                ok = true; // both are installed already: only the old copy goes
+            } else if (r.to.ref.source == Source::Native) {
+                const QString t = r.to.ref.id;
+                const QList<Alpm::FileInTheWay> files = res.files.value(t);
+                row[QStringLiteral("files")] = filesList(files);
+                row[QStringLiteral("batched")] = true;
+                if (res.blocked.contains(t)) {
+                    row[QStringLiteral("error")] = tr("%n file(s) that no package owns are in the way of the new copy.",
+                                                      nullptr, int(files.size()));
+                    row[QStringLiteral("canSetAside")] = true;
+                } else {
+                    ok = res.native.ok;
+                    row[QStringLiteral("error")] = res.native.error;
+                    row[QStringLiteral("setAside")] = !files.isEmpty();
+                    row[QStringLiteral("canSetAside")] = !files.isEmpty();
+                    if (ok) {
+                        for (const Alpm::FileInTheWay &f : files) {
+                            if (!m_bulk.setAside.contains(f.path)) {
+                                m_bulk.setAside << f.path;
+                            }
+                        }
+                    }
+                }
+            } else {
+                const PlanBundle &b = res.others.at(other++);
+                m_plans.insert(r.to.key(), b);
+                ok = b.map.value(QStringLiteral("ok")).toBool();
+                row[QStringLiteral("error")] = b.map.value(QStringLiteral("error"));
+                row[QStringLiteral("warnings")] = b.map.value(QStringLiteral("warnings"));
+                row[QStringLiteral("downloadBytes")] = b.map.value(QStringLiteral("downloadBytes"));
+                row[QStringLiteral("classic")] = b.classic;
+                if (ok) {
+                    download += b.map.value(QStringLiteral("downloadBytes")).toLongLong();
+                    commands << b.map.value(QStringLiteral("commands")).toStringList();
+                    classicCount += b.classic;
+                }
+            }
+            if (ok) {
+                QString ignored;
+                for (const JobSpec &s : m_removal->removalSpecs({r.installedKey}, true, false, &ignored)) {
+                    commands << s.commands;
+                }
+                m_bulk.requests << r;
+                ++okCount;
+            }
+            row[QStringLiteral("ok")] = ok;
+            rows << row;
+        }
+        QStringList warnings = res.native.warnings;
+        if (res.native.systemUpgrade && !res.nativeNames.isEmpty()) {
+            warnings.prepend(tr("Your system is behind the package lists, so Arch requires updating it together with "
+                                "these installs (%1 packages are upgraded).")
+                                 .arg(res.native.upgrade.size()));
+        }
+        const bool anyNative = !res.nativeNames.isEmpty() || !res.blocked.isEmpty();
+        const QVariantMap plan{{QStringLiteral("ok"), okCount > 0},
+                               {QStringLiteral("rows"), rows},
+                               {QStringLiteral("okCount"), okCount},
+                               {QStringLiteral("failedCount"), int(requests.size()) - okCount},
+                               {QStringLiteral("nativeCount"), int(res.nativeNames.size())},
+                               {QStringLiteral("nativeOk"), nativeOk},
+                               {QStringLiteral("nativeError"), res.native.error},
+                               {QStringLiteral("nativeNew"), int(res.native.install.size())},
+                               {QStringLiteral("nativeUpgrades"), int(res.native.upgrade.size())},
+                               {QStringLiteral("downloadBytes"), download},
+                               {QStringLiteral("classicCount"), classicCount},
+                               {QStringLiteral("filesChecked"), !anyNative || res.filesChecked},
+                               {QStringLiteral("setAsideCount"), int(m_bulk.setAside.size())},
+                               {QStringLiteral("warnings"), warnings},
+                               {QStringLiteral("needsHelper"), !res.nativeNames.isEmpty() && !helperInstalled()},
+                               {QStringLiteral("commands"), commands}};
+        m_bulk.planned = true;
+        done(plan);
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this, ctx, nativeNames, mayMove, others] {
+        Result r;
+        QStringList names = nativeNames;
+        // One transaction for all of them: planned and installed together, like the system upgrade it includes. An
+        // app with files in the way that the user has not agreed to move is left out, and the rest planned again.
+        for (int round = 0; round < 4 && !names.isEmpty(); ++round) {
+            r.native = Alpm::planInstall(ctx, names, Alpm::SystemUpgrade::Yes);
+            if (!r.native.ok) {
+                break;
+            }
+            const Alpm::FilesCheck check = Alpm::filesInTheWay(ctx, r.native.names());
+            r.filesChecked = check.checked;
+            // Which app each file is in the way of: its own package, or one it pulls in. A file of a package only
+            // the system upgrade brings is in the way of all of them.
+            QHash<QString, QStringList> needs;
+            for (const Alpm::PackageChange &c : r.native.install + r.native.upgrade) {
+                needs.insert(c.name, c.needs);
+            }
+            QHash<QString, QList<Alpm::FileInTheWay>> files;
+            for (const Alpm::FileInTheWay &f : check.files) {
+                QStringList whose;
+                for (const QString &t : std::as_const(names)) {
+                    QSet<QString> seen;
+                    QStringList todo{t};
+                    while (!todo.isEmpty()) {
+                        const QString p = todo.takeLast();
+                        if (!seen.contains(p)) {
+                            seen.insert(p);
+                            todo << needs.value(p);
+                        }
+                    }
+                    if (seen.contains(f.package)) {
+                        whose << t;
+                    }
+                }
+                for (const QString &t : whose.isEmpty() ? names : whose) {
+                    files[t].append(f);
+                }
+            }
+            QStringList blocked;
+            for (const QString &t : std::as_const(names)) {
+                if (!files.value(t).isEmpty() && !mayMove.contains(t)) {
+                    blocked << t;
+                    r.files.insert(t, files.value(t));
+                }
+            }
+            for (const QString &t : std::as_const(names)) {
+                if (!blocked.contains(t)) {
+                    r.files.insert(t, files.value(t));
+                }
+            }
+            if (blocked.isEmpty()) {
+                break;
+            }
+            r.blocked << blocked;
+            for (const QString &t : std::as_const(blocked)) {
+                names.removeAll(t);
+            }
+            r.native = {};
+        }
+        r.nativeNames = names;
+        if (names.isEmpty()) {
+            r.native = {};
+        }
+        for (const CatalogEntry &e : others) {
+            r.others << computePlan(e);
+        }
+        return r;
+    })));
+}
+
+void InstallController::planEntry(const CatalogEntry &entry, std::function<void(const QVariantMap &)> done)
+{
+    auto *w = new QFutureWatcher<PlanBundle>(this);
+    const QString key = entry.key();
+    connect(w, &QFutureWatcherBase::finished, this, [this, w, key, done] {
+        const PlanBundle b = w->result();
+        w->deleteLater();
+        m_plans.insert(key, b);
+        done(b.map);
+    });
+    w->setFuture(m_work.track(QtConcurrent::run([this, entry] { return computePlan(entry); })));
+}
+
+int InstallController::queueSwitches(bool acceptClassic)
+{
+    if (!m_bulk.planned || m_bulk.requests.isEmpty()) {
+        Q_EMIT notice(tr("Review the switches first; there is nothing valid to do yet."));
+        return 0;
+    }
+    const BulkPlan bulk = m_bulk;
+    m_bulk = {}; // a plan is used once: the system changes as soon as it runs
+    RemovalController *removal = m_removal;
+    const Executors ex = m_exec;
+    QList<SequenceJob::Step> steps;
+    QStringList commands;
+    // Each old copy goes only once its replacement is in, so a failed install never leaves an app with neither.
+    auto removeStep = [removal](const QString &installedKey, const QString &shown,
+                                std::function<bool()> installed) -> SequenceJob::Step {
+        return {tr("Remove the old %1").arg(shown),
+                [removal, installedKey, shown, installed]() -> Job * {
+                    if (!installed()) {
+                        return new FunctionJob([shown](Job &) {
+                            return JobOutcome{
+                                true, QObject::tr("Kept the old %1: the new one was not installed.").arg(shown)};
+                        });
+                    }
+                    QString problem;
+                    const QList<JobSpec> specs = removal->removalSpecs({installedKey}, true, false, &problem);
+                    if (specs.isEmpty()) {
+                        return new FunctionJob([problem, shown](Job &job) {
+                            job.log(QObject::tr("The new version is installed, but the old %1 could not be removed: %2")
+                                        .arg(shown, problem));
+                            return JobOutcome{false, problem};
+                        });
+                    }
+                    if (specs.size() == 1) {
+                        return specs.first().factory();
+                    }
+                    QList<SequenceJob::Step> parts;
+                    for (const JobSpec &s : specs) {
+                        parts.append({s.title, s.factory});
+                    }
+                    return new SequenceJob(parts);
+                },
+                false};
+    };
+    // Marks `flag` once the install a step makes has finished well.
+    auto tracked = [](std::function<Job *()> make, std::shared_ptr<bool> flag) {
+        return [make, flag]() -> Job * {
+            Job *job = make();
+            QObject::connect(job, &Job::finished, job, [flag](bool ok) { *flag = ok; });
+            return job;
+        };
+    };
+    QList<SwitchRequest> nativeOnes;
+    auto nativeIn = std::make_shared<QSet<QString>>(); // the package-repository targets that went in
+    if (bulk.nativeOk && !bulk.nativeNames.isEmpty()) {
+        const QStringList targets = bulk.nativeNames, expected = bulk.nativeExpected;
+        Alpm::InstallOptions options;
+        options.setAside = bulk.setAside;
+        options.oneByOne = true; // one that cannot go in does not hold back the others
+        steps.append({tr("Install %n app(s) from the package repositories", nullptr, int(targets.size())),
+                      [ex, targets, expected, options, nativeIn]() -> Job * {
+                          Job *job = ex.installPackages(targets, expected, options);
+                          QObject::connect(job, &Job::finished, job, [job, targets, nativeIn](bool ok) {
+                              const QStringList in =
+                                  ok ? targets : job->resultData().value(QStringLiteral("installed")).toStringList();
+                              *nativeIn = QSet<QString>(in.begin(), in.end());
+                          });
+                          return job;
+                      },
+                      false});
+        commands << QStringLiteral("pacman -Syu --needed -- %1").arg(targets.join(QLatin1Char(' ')));
+        for (const SwitchRequest &r : bulk.requests) {
+            if (r.to.ref.source == Source::Native && !r.leftover) {
+                nativeOnes << r;
+            }
+        }
+    }
+    QStringList oldKeys;
+    for (const SwitchRequest &r : std::as_const(nativeOnes)) {
+        const QString target = r.to.ref.id;
+        steps.append(removeStep(r.installedKey, r.name, [nativeIn, target] { return nativeIn->contains(target); }));
+        oldKeys << r.installedKey;
+    }
+    int switched = int(nativeOnes.size());
+    for (const SwitchRequest &r : bulk.requests) {
+        if (r.leftover) {
+            // The preferred copy is installed already: only the old one goes.
+            steps.append(removeStep(r.installedKey, r.name, [] { return true; }));
+            oldKeys << r.installedKey;
+            ++switched;
+            continue;
+        }
+        if (r.to.ref.source == Source::Native) {
+            continue;
+        }
+        if (m_plans.value(r.to.key()).classic && !acceptClassic) {
+            continue; // the user did not allow an unsandboxed snap: that app stays as it is
+        }
+        const std::optional<JobSpec> install = installSpec(r.to, acceptClassic, true);
+        if (!install) {
+            continue; // a classic snap not accepted, or a plan that went away: that app is left as it is
+        }
+        auto flag = std::make_shared<bool>(false);
+        steps.append({install->title, tracked(install->factory, flag), false});
+        commands << install->commands;
+        steps.append(removeStep(r.installedKey, r.name, [flag] { return *flag; }));
+        oldKeys << r.installedKey;
+        ++switched;
+    }
+    if (switched == 0) {
+        return 0;
+    }
+    for (const QString &key : std::as_const(oldKeys)) {
+        QString ignored;
+        for (const JobSpec &s : removal->removalSpecs({key}, true, false, &ignored)) {
+            commands << s.commands;
+        }
+    }
+    // One task, run in order: two package managers never work on the system at the same time, and the page that
+    // follows it shows every step and how each ended. It waits in pacman's line because it uses pacman.
+    const int id = m_queue->enqueue(
+        tr("Switch %n app(s) to your preferred source", nullptr, switched), Source::Native,
+        [steps] { return new SequenceJob(steps); }, commands);
+    auto conn = std::make_shared<QMetaObject::Connection>();
+    *conn = connect(m_queue, &JobQueue::jobFinished, this,
+                    [this, conn, id](int done, bool ok, const QString &, const QString &summary) {
+                        if (done != id) {
+                            return;
+                        }
+                        disconnect(*conn);
+                        if (!ok) {
+                            Q_EMIT notice(tr("Not every switch finished: %1").arg(summary));
                         }
                     });
     return id;

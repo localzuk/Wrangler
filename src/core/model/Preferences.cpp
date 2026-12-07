@@ -121,6 +121,8 @@ Preferences::Preferences(const QString &file, QObject *parent)
     s.beginGroup(QStringLiteral("CatalogMatch"));
     m_split = s.value(QStringLiteral("split")).toStringList();
     m_merge = s.value(QStringLiteral("merge")).toStringList();
+    s.endGroup();
+    m_keptSources = s.value(QStringLiteral("SourceReview/kept")).toStringList();
 }
 
 void Preferences::save() const
@@ -155,6 +157,8 @@ void Preferences::save() const
     s.beginGroup(QStringLiteral("CatalogMatch"));
     s.setValue(QStringLiteral("split"), m_split);
     s.setValue(QStringLiteral("merge"), m_merge);
+    s.endGroup();
+    s.setValue(QStringLiteral("SourceReview/kept"), m_keptSources);
 }
 
 void Preferences::setSourceOrder(const QStringList &order)
@@ -452,6 +456,30 @@ void Preferences::mergeEntries(const QString &a, const QString &b)
     }
     save();
     Q_EMIT changed();
+}
+
+void Preferences::setKept(const QString &key, bool kept)
+{
+    if (key.isEmpty() || kept == m_keptSources.contains(key)) {
+        return;
+    }
+    if (kept) {
+        m_keptSources << key;
+    } else {
+        m_keptSources.removeAll(key);
+    }
+    save();
+    Q_EMIT changed();
+}
+
+bool Preferences::hasCategoryOrder(const QStringList &categories) const
+{
+    for (const QString &c : categories) {
+        if (m_categoryOrder.contains(c)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Preferences::resetMatching()

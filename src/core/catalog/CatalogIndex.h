@@ -69,6 +69,8 @@ class CatalogIndex
     static bool rebuild(const QString &path, const BuildOptions &options, QString *error = nullptr);
     // `flatpak remote-ls --columns=ref,installed-size,download-size` output: ref -> {installed, download} bytes.
     static QHash<QString, QPair<qint64, qint64>> parseFlatpakSizes(const QByteArray &output);
+    // The same output with a fourth column, `version`: ref -> version, for the refs that state one.
+    static QHash<QString, QString> parseFlatpakVersions(const QByteArray &output);
     // Every desktop application AppStream describes (it has an id and categories), from the sources in the mask.
     QList<CatalogEntry> desktopApps(quint32 sourceMask) const;
     static QString normalise(const QString &s); // lowercase letters and digits only, for name matching

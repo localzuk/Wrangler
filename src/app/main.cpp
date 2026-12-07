@@ -30,6 +30,7 @@
 #include "model/Preferences.h"
 #include "model/RemovalController.h"
 #include "model/SettingsFile.h"
+#include "model/SourceReview.h"
 #include "model/SourceSetup.h"
 #include "model/UnmanagedController.h"
 #include "model/UpdateController.h"
@@ -390,6 +391,9 @@ int main(int argc, char *argv[])
     QObject::connect(&jobs, &Wrangler::JobQueue::jobFinished, &installer,
                      [&installer] { installer.search(installer.query()); });
 
+    // Cleanup → Preferred sources: apps installed from a source the user ranks lower than one that has them too.
+    Wrangler::SourceReview sourceReview(&catalogService, &inventory, &prefs, &installer);
+
     // App pages: long descriptions, screenshots and links from the catalogue, and what installed Flatpaks may do.
     Wrangler::AppDetailsService appDetails(&catalogService, &prefs);
     if (parser.isSet(fakeOpt)) {
@@ -527,6 +531,7 @@ int main(int argc, char *argv[])
                                  {u"appImages"_s, QVariant::fromValue(&appImages)},
                                  {u"removal"_s, QVariant::fromValue(&removal)},
                                  {u"installer"_s, QVariant::fromValue(&installer)},
+                                 {u"sourceReview"_s, QVariant::fromValue(&sourceReview)},
                                  {u"updates"_s, QVariant::fromValue(&updates)},
                                  {u"history"_s, QVariant::fromValue(&history)},
                                  {u"jobs"_s, QVariant::fromValue(&jobs)},

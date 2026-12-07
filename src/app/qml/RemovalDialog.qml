@@ -45,9 +45,13 @@ Kirigami.Dialog {
     onWithDepsChanged: if (opened) review()
     onAlsoConfigChanged: if (opened) review()
 
+    // Sized and centred against the whole window, not the page it is declared in: on a page below the toolbar a long
+    // list ran past the bottom of the screen and hid the buttons. Taller content scrolls inside the dialog instead.
+    parent: QQC2.Overlay.overlay
     title: heading
     padding: Kirigami.Units.largeSpacing
     preferredWidth: Kirigami.Units.gridUnit * 40
+    maximumWidth: Kirigami.Units.gridUnit * 44 // wrapping text would otherwise stretch it to the window's width
     standardButtons: Kirigami.Dialog.NoButton
 
     customFooterActions: [

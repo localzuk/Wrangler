@@ -55,6 +55,7 @@ void Job::finish(const JobOutcome &outcome)
             m_finished = true;
             m_success = outcome.ok;
             m_summary = outcome.summary;
+            m_data = outcome.data;
             Q_EMIT finished(outcome.ok);
         },
         Qt::QueuedConnection);
@@ -117,7 +118,11 @@ void SequenceJob::next()
 {
     ++m_index;
     if (m_index >= m_steps.size()) {
-        finish({true, tr("All %n step(s) finished", nullptr, int(m_steps.size()))});
+        if (m_failed > 0) {
+            finish({false, tr("%1 of %n step(s) did not finish", nullptr, int(m_steps.size())).arg(m_failed)});
+        } else {
+            finish({true, tr("All %n step(s) finished", nullptr, int(m_steps.size()))});
+        }
         return;
     }
     if (cancelRequested()) {
@@ -139,6 +144,11 @@ void SequenceJob::next()
         m_current = nullptr;
         if (!ok) {
             log(tr("Step %1 did not finish: %2").arg(index + 1).arg(summary));
+            if (!m_steps.at(index).required && !cancelRequested()) {
+                ++m_failed;
+                next();
+                return;
+            }
             finish({false, tr("Step %1 of %2 failed: %3").arg(index + 1).arg(m_steps.size()).arg(summary)});
             return;
         }

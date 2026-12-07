@@ -39,11 +39,15 @@ class RemovalController : public QObject
 
     // refKeys of items; the plan is the same one pacman -Rs would make when `withDeps`.
     Q_INVOKABLE QVariantMap preview(const QStringList &refKeys, bool withDeps, bool alsoConfig) const;
+    // What removing the old copy in a source switch would take away: preview() for packages, Flatpaks and snaps, and
+    // the files for an AppImage.
+    QVariantMap switchPreview(const QString &refKey) const;
     // Queues the removal. Returns how many jobs were queued (0: blocked, empty or unsupported).
     Q_INVOKABLE int remove(const QStringList &refKeys, bool withDeps, bool alsoConfig);
 
     // The jobs a removal would run, in order, without queueing them (so a bigger task can include it). When nothing
-    // can be removed the list is empty and `problem` says why.
+    // can be removed the list is empty and `problem` says why. Unlike remove(), it covers AppImages: the files and
+    // what Wrangler made for them (a source switch removes the old copy whatever it is).
     QList<JobSpec> removalSpecs(const QStringList &refKeys, bool withDeps, bool alsoConfig, QString *problem) const;
 
     Q_INVOKABLE void scan();
@@ -61,8 +65,9 @@ class RemovalController : public QObject
     };
     QVariantMap previewFor(const QList<int> &targets, bool withDeps, bool alsoConfig) const;
     int queueRemoval(const QList<int> &targets, bool withDeps, bool alsoConfig, const QString &title);
+    // `appImages`: AppImages are removed too (switching sources); otherwise they are left to the AppImages page.
     QList<JobSpec> specsFor(const QList<int> &targets, bool withDeps, bool alsoConfig, const QString &title,
-                            QString *problem) const;
+                            QString *problem, bool appImages = false) const;
 
     ItemListModel *m_inventory;
     JobQueue *m_queue;

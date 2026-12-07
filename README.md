@@ -31,6 +31,7 @@ Wrangler is a software manager for KDE Plasma on CachyOS and Arch. It puts every
 - **One-click updates.** Updates from every source in one list, applied together. A tray icon can tell you when there are updates waiting, and Wrangler lets you know when a restart is needed.
 - **Keep things tidy.** Find duplicates and leftovers, clear out unused runtimes, old versions and cached downloads, and fix broken shortcuts.
 - **Switch an app to another source.** Move an app from, say, a Snap to a Flatpak: the new copy is installed first and the old one is only removed once that works.
+- **Keep every app on the source you prefer.** Cleanup's *Preferred sources* tab checks everything installed against the source order you set in Settings and lists the apps that a source you rank higher also has, plus any app left installed twice. Mark each one Replace or Keep, compare the two copies side by side (versions, developer, homepage, sandbox, what would be installed and removed), then switch them all in one go. If a file put there by hand is in the way, Wrangler tells you which one and moves it aside only if you agree.
 - **See where your space goes.** A disk map of what is taking up room, by source and category, and sizes throughout.
 - **Understand what is installed.** See why something is on your system, what it depends on and what depends on it, as a dependency graph. Before you remove anything, a preview shows exactly what else would go.
 - **AppImages made easy.** Add them to your app menu, keep them updated (with rollback), and remove them cleanly.

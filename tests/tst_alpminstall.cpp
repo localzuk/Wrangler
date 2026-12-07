@@ -22,6 +22,132 @@ class AlpmInstallTest : public QObject
     static QSet<QString> set(const QStringList &l) { return QSet<QString>(l.begin(), l.end()); }
 
   private Q_SLOTS:
+    // A file put there by hand, which no package owns.
+    static void strayFile(ScratchRoot &s, const QString &rel, const QByteArray &content = "mine\n")
+    {
+        QDir().mkpath(QFileInfo(s.file(rel)).absolutePath());
+        QFile f(s.file(rel));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(content);
+    }
+
+    void aFileInTheWayIsNamed()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        strayFile(s, QStringLiteral("usr/bin/app"));
+        const Plan p = planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::Yes);
+        QVERIFY2(p.ok, qPrintable(p.error)); // pacman only looks at files once the packages are downloaded
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, p.names());
+        QVERIFY(!r.ok);
+        QVERIFY2(r.error.contains(QStringLiteral("app: /")) &&
+                     r.error.contains(QStringLiteral("usr/bin/app exists in filesystem")),
+                 qPrintable(r.error));
+        QVERIFY(r.installedTargets.isEmpty());
+    }
+
+    void filesInTheWayAreFoundBeforehandFromTheFileLists()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}, {QStringLiteral("other")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        QVERIFY(s.install({{QStringLiteral("owner")}}));
+        strayFile(s, QStringLiteral("usr/bin/app"));
+        QVERIFY(!filesInTheWay(s.ctx, {QStringLiteral("app")}).checked); // no file lists yet (pacman -Fy)
+        QVERIFY(QFile::copy(s.dir.path() + QStringLiteral("/repo-testrepo/testrepo.files.tar.gz"),
+                            s.ctx.dbPath + QStringLiteral("/sync/testrepo.files")));
+        const FilesCheck c = filesInTheWay(s.ctx, {QStringLiteral("app"), QStringLiteral("other")});
+        QVERIFY(c.checked);
+        QCOMPARE(c.files.size(), 1);
+        QCOMPARE(c.files.first().package, QStringLiteral("app"));
+        QCOMPARE(c.files.first().path, QStringLiteral("/usr/bin/app"));
+        QCOMPARE(c.files.first().size, 5);
+    }
+
+    void aFileTheUserAgreedToMoveIsSetAsideAndTheInstallGoesIn()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        strayFile(s, QStringLiteral("usr/bin/app"), "mine\n");
+        const Plan p = planInstall(s.ctx, {QStringLiteral("app")}, SystemUpgrade::Yes);
+        InstallOptions o;
+        o.setAside = {QStringLiteral("/usr/bin/app")};
+        const Result r = installPackages(s.ctx, {QStringLiteral("app")}, p.names(), o);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(s.installed(QStringLiteral("app")));
+        QCOMPARE(r.setAside.size(), 1);
+        const QString moved = r.setAside.first().section(QStringLiteral(" -> "), 1);
+        QVERIFY2(moved.startsWith(setAsideFolder(s.ctx) + QLatin1Char('/')), qPrintable(moved));
+        QVERIFY(moved.endsWith(QStringLiteral("/usr/bin/app")));
+        QFile kept(moved);
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), QByteArray("mine\n")); // the user's file is kept, not lost
+        QFile now(s.file(QStringLiteral("usr/bin/app")));
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll(), QByteArray("#!/bin/sh\n")); // and the package's is in its place
+    }
+
+    void onlyFilesTheUserAgreedToAndNoPackageOwnsAreEverMoved()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}, {QStringLiteral("other")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        strayFile(s, QStringLiteral("usr/bin/app"));
+        strayFile(s, QStringLiteral("usr/bin/other"));
+        const QStringList targets{QStringLiteral("app"), QStringLiteral("other")};
+        const Plan p = planInstall(s.ctx, targets, SystemUpgrade::Yes);
+        InstallOptions o;
+        o.setAside = {QStringLiteral("/usr/bin/app")}; // but not /usr/bin/other
+        const Result r = installPackages(s.ctx, targets, p.names(), o);
+        QVERIFY(!r.ok);
+        QVERIFY2(r.error.contains(QStringLiteral("did not agree to move /usr/bin/other")), qPrintable(r.error));
+        QVERIFY(QFile::exists(s.file(QStringLiteral("usr/bin/app")))); // all or nothing: neither was moved
+        QVERIFY(!QFileInfo::exists(setAsideFolder(s.ctx)));
+        QVERIFY(!s.installed(QStringLiteral("app")));
+
+        // A file another package owns is never moved, even when asked: that is a clash between packages.
+        ScratchRoot t;
+        QVERIFY(t.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}}));
+        QVERIFY(refreshDatabases(t.ctx).ok);
+        ScratchRoot::Pkg owner;
+        owner.name = QStringLiteral("owner");
+        owner.extraFiles = {QStringLiteral("usr/bin/app")};
+        QVERIFY(t.install({owner}));
+        const Plan q = planInstall(t.ctx, {QStringLiteral("app")}, SystemUpgrade::Yes);
+        o.setAside = {QStringLiteral("/usr/bin/app")};
+        const Result owned = installPackages(t.ctx, {QStringLiteral("app")}, q.names(), o);
+        QVERIFY(!owned.ok);
+        QVERIFY2(owned.error.contains(QStringLiteral("owner")), qPrintable(owned.error));
+        QVERIFY(QFile::exists(t.file(QStringLiteral("usr/bin/app"))));
+        QVERIFY(!QFileInfo::exists(setAsideFolder(t.ctx)));
+
+        // A path that is not a plain absolute path is refused before anything starts.
+        o.setAside = {QStringLiteral("/etc/../etc/passwd")};
+        QVERIFY(!installPackages(s.ctx, targets, p.names(), o).ok);
+    }
+
+    void oneThatCannotGoInDoesNotHoldBackTheOthers()
+    {
+        ScratchRoot s;
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {{QStringLiteral("app")}, {QStringLiteral("other")}}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+        strayFile(s, QStringLiteral("usr/bin/app"));
+        const QStringList targets{QStringLiteral("app"), QStringLiteral("other")};
+        const Plan p = planInstall(s.ctx, targets, SystemUpgrade::Yes);
+        QVERIFY(!installPackages(s.ctx, targets, p.names()).ok); // together, the stray file stops both
+        QVERIFY(!s.installed(QStringLiteral("other")));
+        InstallOptions o;
+        o.oneByOne = true;
+        const Result r = installPackages(s.ctx, targets, p.names(), o);
+        QVERIFY(!r.ok);
+        QCOMPARE(r.installedTargets, QStringList{QStringLiteral("other")});
+        QVERIFY(s.installed(QStringLiteral("other")));
+        QVERIFY(!s.installed(QStringLiteral("app")));
+        QVERIFY2(r.error.startsWith(QStringLiteral("1 of 2 could not be installed")), qPrintable(r.error));
+    }
+
     void refreshDownloadsTheSyncDatabases()
     {
         ScratchRoot s;

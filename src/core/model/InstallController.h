@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 
 #include "appimage/AppImagePaths.h"
@@ -159,6 +160,30 @@ class InstallController : public QObject
     Q_INVOKABLE int switchSource(const QString &toMemberKey, const QString &installedKey, bool acceptClassic);
     Q_INVOKABLE int refreshNativeDatabases();
 
+    // Switching many installed apps at once to the copy from a source the user prefers (Cleanup → Preferred sources).
+    struct SwitchRequest {
+        CatalogEntry to;
+        QString installedKey; // refKey of the copy to remove once `to` is installed
+        QString name;
+        Source from = Source::Native;
+        QString fromVersion;   // of the copy being replaced, to show next to the new one
+        bool setAside = false; // the user agreed to move files no package owns out of the new copy's way
+        bool leftover = false; // `to` is installed already: only the old copy is removed
+    };
+    // Plans them all off the UI thread; `done` gets the plan to show: {ok, rows:[{key, name, fromName, toName, ok,
+    // error, warnings, downloadBytes, classic, leftover, files:[{path, package, size, modified}], canSetAside,
+    // setAside}], okCount, failedCount, nativeCount, nativeNew, nativeUpgrades, downloadBytes, classicCount,
+    // filesChecked, setAsideCount, warnings, needsHelper, commands}. An app whose new copy has files in the way that
+    // no package owns is left out unless its request says setAside. The native ones are one pacman transaction, so
+    // no install's plan goes stale because an earlier one upgraded the system.
+    void planSwitches(const QList<SwitchRequest> &requests, std::function<void(const QVariantMap &)> done);
+    // Plans installing one entry off the UI thread (Cleanup's comparison page); `done` gets the same map planReady
+    // carries. The plan is kept, as planApp's are.
+    void planEntry(const CatalogEntry &entry, std::function<void(const QVariantMap &)> done);
+    // Queues what the last planSwitches planned as one task, and returns its id (0: nothing valid to do).
+    // `acceptClassic` must be true for the classic snaps it listed to be included.
+    int queueSwitches(bool acceptClassic);
+
     // Fix a wrong match. `entryKey`s come from the member lists in `results`.
     Q_INVOKABLE void splitMember(const QString &memberKey);
     Q_INVOKABLE void mergeApps(const QString &appKeyA, const QString &appKeyB);
@@ -231,6 +256,15 @@ class InstallController : public QObject
     QHash<QString, CatalogEntry> m_members;
     QHash<QString, CatalogApp> m_apps;
     QHash<QString, PlanBundle> m_plans;
+    struct BulkPlan {
+        bool planned = false;
+        QList<SwitchRequest> requests; // only the ones whose plan worked
+        QStringList nativeNames, nativeExpected;
+        QStringList setAside; // files the user agreed may be moved out of the way
+        bool nativeOk = false;
+    };
+    BulkPlan m_bulk;
+    int m_bulkGeneration = 0;
     QHash<QString, QString> m_memberApp;
     BrowseFilter m_filter;
     QNetworkAccessManager *m_net = nullptr;

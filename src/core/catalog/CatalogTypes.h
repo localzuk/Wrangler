@@ -27,7 +27,7 @@ struct CatalogEntry {
     QString publisher;
     QString confinement; // snap: strict / classic / devmode
     QString base;        // snap base; AUR: the package base the git interface is keyed by
-    QString url;         // AppImage hub: where to find it
+    QString url;         // AppImage hub: where to find it; native: the project's homepage (pacman's URL)
     bool hasAppData = false;
     QString license;     // SPDX expression or whatever the packager wrote; empty when not stated
     double rating = 0;   // average stars, 0 to 5, from ODRS; 0 with ratingCount 0: nobody rated

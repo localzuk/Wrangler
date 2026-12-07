@@ -5,10 +5,13 @@
 #include "AppImageFixtures.h"
 #include "FakeServers.h"
 #include "appimage/HubInstallJob.h"
+#include "backends/CompositeBackend.h"
 #include "backends/alpm/AlpmBackend.h"
+#include "backends/appimage/AppImageBackend.h"
 #include "backends/fake/FakeBackend.h"
 #include "model/InstallController.h"
 
+#include <QDirIterator>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -51,6 +54,7 @@ class InstallTest : public QObject
         RemovalController *removal = nullptr;
         InstallController *install = nullptr;
         QList<CatalogEntry> entries;
+        QString appImageDir; // set before init: AppImages in this folder are installed too
         std::unique_ptr<QObject> owner = std::make_unique<QObject>();
 
         // `exec` decides what a job really does; Direct runs libalpm in the scratch root.
@@ -60,7 +64,14 @@ class InstallTest : public QObject
             QVERIFY(root.makeRepo(QStringLiteral("testrepo"), repo));
             QVERIFY(Alpm::refreshDatabases(root.ctx).ok);
             backend = new AlpmBackend(root.ctx.root, root.ctx.dbPath, QString(), owner.get());
-            inventory.setBackend(backend);
+            if (appImageDir.isEmpty()) {
+                inventory.setBackend(backend);
+            } else {
+                auto *all = new CompositeBackend(owner.get());
+                all->addBackend(backend);
+                all->addBackend(new AppImageBackend({appImageDir}, state.filePath(QStringLiteral("ai.json"))));
+                inventory.setBackend(all);
+            }
             QSignalSpy loaded(&inventory, &ItemListModel::graphChanged);
             inventory.reload();
             QVERIFY(loaded.count() > 0 || loaded.wait(10000));
@@ -106,6 +117,47 @@ class InstallTest : public QObject
     static void waitJob(JobQueue &q, int id, JobQueue::State want)
     {
         QTRY_COMPARE_WITH_TIMEOUT(q.stateOf(id), want, 30000);
+    }
+
+    static InstallController::SwitchRequest nativeSwitch(const char *to, const char *from, bool setAside = false)
+    {
+        CatalogEntry t;
+        t.ref = {Source::Native, QString::fromLatin1(to)};
+        t.name = QString::fromLatin1(to);
+        InstallController::SwitchRequest r{t, ItemListModel::refKey({Source::Native, QString::fromLatin1(from)}),
+                                           QString::fromLatin1(from), Source::Flatpak};
+        r.setAside = setAside;
+        return r;
+    }
+
+    static QVariantMap planOf(Env &e, const QList<InstallController::SwitchRequest> &requests)
+    {
+        QVariantMap plan;
+        bool done = false;
+        e.install->planSwitches(requests, [&](const QVariantMap &p) {
+            plan = p;
+            done = true;
+        });
+        [&] { QTRY_VERIFY_WITH_TIMEOUT(done, 20000); }();
+        return plan;
+    }
+
+    static QVariantMap rowOf(const QVariantMap &plan, const QString &name)
+    {
+        for (const QVariant &r : plan.value(QStringLiteral("rows")).toList()) {
+            if (r.toMap().value(QStringLiteral("name")).toString() == name) {
+                return r.toMap();
+            }
+        }
+        return {};
+    }
+
+    static void stray(ScratchRoot &root, const QString &rel)
+    {
+        QDir().mkpath(QFileInfo(root.file(rel)).absolutePath());
+        QFile f(root.file(rel));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("by hand\n");
     }
 
   private Q_SLOTS:
@@ -470,6 +522,173 @@ class InstallTest : public QObject
         QTest::qWait(300);
         QVERIFY(e.root.installed(QStringLiteral("oldtool"))); // never left with neither
         QVERIFY(!e.root.installed(QStringLiteral("newtool")));
+    }
+
+    // Cleanup's Preferred sources: many apps at once, the native ones in one pacman transaction, each old copy
+    // removed after its replacement is in, and one that cannot be removed does not stop the others.
+    void aBulkSwitchLeavesOutAnAppWhoseOldCopyCannotBeRemoved()
+    {
+        Env e;
+        ScratchRoot::Pkg needsOld;
+        needsOld.name = QStringLiteral("needsold");
+        needsOld.depends = {QStringLiteral("olda")};
+        e.init(Executors::Direct, {{QStringLiteral("olda")}, {QStringLiteral("oldb")}, needsOld},
+               {{QStringLiteral("newa")}, {QStringLiteral("newb")}});
+        const QVariantMap plan = planOf(e, {nativeSwitch("newa", "olda"), nativeSwitch("newb", "oldb")});
+        QVERIFY2(plan.value(QStringLiteral("ok")).toBool(),
+                 qPrintable(plan.value(QStringLiteral("nativeError")).toString()));
+        QCOMPARE(plan.value(QStringLiteral("okCount")).toInt(), 1);
+        QCOMPARE(plan.value(QStringLiteral("nativeCount")).toInt(), 1);
+        const QVariantMap a = rowOf(plan, QStringLiteral("olda"));
+        QVERIFY(!a.value(QStringLiteral("ok")).toBool()); // needsold still needs it: said before anything starts
+        QVERIFY2(a.value(QStringLiteral("error")).toString().contains(QStringLiteral("cannot be removed")),
+                 qPrintable(a.value(QStringLiteral("error")).toString()));
+        QVERIFY(plan.value(QStringLiteral("commands")).toStringList().first().endsWith(QStringLiteral("-- newb")));
+
+        const int id = e.install->queueSwitches(false);
+        QVERIFY(id > 0);
+        QCOMPARE(e.install->queueSwitches(false), 0); // a plan is used once
+        waitJob(e.queue, id, JobQueue::Succeeded);
+        QVERIFY(e.root.installed(QStringLiteral("newb")));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.root.installed(QStringLiteral("oldb")), 20000);
+        QVERIFY(!e.root.installed(QStringLiteral("newa"))); // not installed beside a copy that would have stayed
+        QVERIFY(e.root.installed(QStringLiteral("olda")));
+    }
+
+    void aBulkSwitchWhoseInstallFailsKeepsEveryOldCopy()
+    {
+        Env e;
+        e.init(Executors::Direct, {{QStringLiteral("olda")}}, {{QStringLiteral("newa")}});
+        CatalogEntry t;
+        t.ref = {Source::Native, QStringLiteral("newa")};
+        t.name = QStringLiteral("newa");
+        bool done = false;
+        e.install->planSwitches({{t, ItemListModel::refKey({Source::Native, QStringLiteral("olda")}),
+                                  QStringLiteral("olda"), Source::Snap}},
+                                [&](const QVariantMap &) { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 20000);
+        QFile lock(Alpm::lockFilePath(e.root.ctx)); // another package manager is busy: the install fails
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        lock.close();
+        const int id = e.install->queueSwitches(false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Failed);
+        QTest::qWait(300);
+        QVERIFY(e.root.installed(QStringLiteral("olda"))); // never left with neither
+        QVERIFY(!e.root.installed(QStringLiteral("newa")));
+        QVERIFY(e.queue.logOf(id).join(QLatin1Char('\n')).contains(QStringLiteral("Kept the old olda")));
+    }
+
+    // No file lists: the clash shows up only when pacman tries, and then only that app is left as it was.
+    void aFileInTheWayOfOneAppDoesNotStopTheOthers()
+    {
+        Env e;
+        e.init(Executors::Direct, {{QStringLiteral("olda")}, {QStringLiteral("oldb")}},
+               {{QStringLiteral("newa")}, {QStringLiteral("newb")}});
+        stray(e.root, QStringLiteral("usr/bin/newa"));
+        const QVariantMap plan = planOf(e, {nativeSwitch("newa", "olda"), nativeSwitch("newb", "oldb")});
+        QVERIFY(plan.value(QStringLiteral("ok")).toBool());
+        QVERIFY(!plan.value(QStringLiteral("filesChecked")).toBool()); // said plainly in the review
+        const int id = e.install->queueSwitches(false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Failed);
+        QVERIFY(e.root.installed(QStringLiteral("newb")));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.root.installed(QStringLiteral("oldb")), 20000);
+        QVERIFY(!e.root.installed(QStringLiteral("newa")));
+        QVERIFY(e.root.installed(QStringLiteral("olda"))); // never left with neither
+        const QString log = e.queue.logOf(id).join(QLatin1Char('\n'));
+        QVERIFY2(log.contains(QStringLiteral("usr/bin/newa exists in filesystem")), qPrintable(log));
+        QVERIFY(log.contains(QStringLiteral("Kept the old olda")));
+    }
+
+    // With the file lists, the review finds the file first: the app is left out until the user agrees to move it.
+    void filesInTheWayAreShownAndMovedOnlyWhenTheUserAgrees()
+    {
+        Env e;
+        e.init(Executors::Direct, {{QStringLiteral("olda")}, {QStringLiteral("oldb")}},
+               {{QStringLiteral("newa")}, {QStringLiteral("newb")}});
+        QVERIFY(QFile::copy(e.root.dir.path() + QStringLiteral("/repo-testrepo/testrepo.files.tar.gz"),
+                            e.root.ctx.dbPath + QStringLiteral("/sync/testrepo.files")));
+        stray(e.root, QStringLiteral("usr/bin/newa"));
+
+        QVariantMap plan = planOf(e, {nativeSwitch("newa", "olda"), nativeSwitch("newb", "oldb")});
+        QVERIFY(plan.value(QStringLiteral("filesChecked")).toBool());
+        QVariantMap a = rowOf(plan, QStringLiteral("olda"));
+        QVERIFY(!a.value(QStringLiteral("ok")).toBool());
+        QVERIFY(a.value(QStringLiteral("canSetAside")).toBool());
+        QCOMPARE(a.value(QStringLiteral("files")).toList().first().toMap().value(QStringLiteral("path")).toString(),
+                 QStringLiteral("/usr/bin/newa"));
+        QVERIFY(rowOf(plan, QStringLiteral("oldb")).value(QStringLiteral("ok")).toBool()); // planned without it
+        QCOMPARE(plan.value(QStringLiteral("nativeCount")).toInt(), 1);
+
+        plan = planOf(e, {nativeSwitch("newa", "olda", true), nativeSwitch("newb", "oldb")});
+        a = rowOf(plan, QStringLiteral("olda"));
+        QVERIFY2(a.value(QStringLiteral("ok")).toBool(), qPrintable(a.value(QStringLiteral("error")).toString()));
+        QVERIFY(a.value(QStringLiteral("setAside")).toBool());
+        QCOMPARE(plan.value(QStringLiteral("setAsideCount")).toInt(), 1);
+        const int id = e.install->queueSwitches(false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Succeeded);
+        QVERIFY(e.root.installed(QStringLiteral("newa")));
+        QVERIFY(e.root.installed(QStringLiteral("newb")));
+        QTRY_VERIFY_WITH_TIMEOUT(!e.root.installed(QStringLiteral("olda")), 20000);
+        QStringList kept;
+        QDirIterator it(Alpm::setAsideFolder(e.root.ctx), QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            kept << it.next();
+        }
+        QCOMPARE(kept.size(), 1);
+        QVERIFY(kept.first().endsWith(QStringLiteral("/usr/bin/newa")));
+    }
+
+    // Both copies installed already: only the old one goes.
+    void aLeftoverCopyIsOnlyRemoved()
+    {
+        Env e;
+        e.init(Executors::Direct, {{QStringLiteral("olda")}, {QStringLiteral("newa")}}, {{QStringLiteral("unused")}});
+        InstallController::SwitchRequest r = nativeSwitch("newa", "olda");
+        r.leftover = true;
+        const QVariantMap plan = planOf(e, {r});
+        QVERIFY(plan.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(plan.value(QStringLiteral("nativeCount")).toInt(), 0); // nothing to install
+        const int id = e.install->queueSwitches(false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Succeeded);
+        QTRY_VERIFY_WITH_TIMEOUT(!e.root.installed(QStringLiteral("olda")), 20000);
+        QVERIFY(e.root.installed(QStringLiteral("newa")));
+    }
+
+    // Switching away from an AppImage removes the AppImage, as the AppImages page would.
+    void switchingAwayFromAnAppImageRemovesIt()
+    {
+        QTemporaryDir apps;
+        const QString image = fixtures::buildAppImage(m_dir.path(), apps.path(), QStringLiteral("Tool-1.0.AppImage"),
+                                                      QStringLiteral("Tool"));
+        QVERIFY(QFile::exists(image));
+        Env e;
+        e.appImageDir = apps.path();
+        e.init(Executors::Direct, {{QStringLiteral("unused")}}, {{QStringLiteral("tool")}});
+        QString key;
+        const auto graph = e.inventory.graph();
+        for (int n = 0; n < graph->nodeCount(); ++n) {
+            if (graph->item(n).ref.source == Source::AppImage) {
+                key = ItemListModel::refKey(graph->item(n).ref);
+            }
+        }
+        QVERIFY(!key.isEmpty());
+        QVERIFY(e.removal->switchPreview(key).value(QStringLiteral("ok")).toBool());
+        CatalogEntry t;
+        t.ref = {Source::Native, QStringLiteral("tool")};
+        t.name = QStringLiteral("tool");
+        InstallController::SwitchRequest r{t, key, QStringLiteral("Tool"), Source::AppImage};
+        const QVariantMap plan = planOf(e, {r});
+        QVERIFY2(plan.value(QStringLiteral("ok")).toBool(),
+                 qPrintable(rowOf(plan, QStringLiteral("Tool")).value(QStringLiteral("error")).toString()));
+        const int id = e.install->queueSwitches(false);
+        QVERIFY(id > 0);
+        waitJob(e.queue, id, JobQueue::Succeeded);
+        QVERIFY(e.root.installed(QStringLiteral("tool")));
+        QVERIFY(!QFile::exists(image));
     }
 
     void classicSnapsNeedExplicitConsent()

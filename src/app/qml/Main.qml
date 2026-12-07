@@ -16,6 +16,7 @@ Kirigami.ApplicationWindow {
     required property QtObject appImages
     required property QtObject removal
     required property QtObject installer
+    required property QtObject sourceReview
     required property QtObject updates
     required property QtObject history
     required property QtObject jobs
@@ -113,7 +114,8 @@ Kirigami.ApplicationWindow {
             if (name) { const parts = name.split("/"); for (let i = 1; i <= parts.length; ++i) pushMap(parts.slice(0, i)); }
         }
         else if (kind === "appimages") showPage("appimages", appImagesPage);
-        else if (kind === "cleanup") showPage("cleanup", cleanupPage);
+        else if (kind === "compare") { showPage("cleanup", cleanupPage); pageStack.currentItem.compareByName(name ?? ""); }
+        else if (kind === "cleanup") { showPage("cleanup", cleanupPage); if (name === "sources") pageStack.currentItem.currentTab = 1; }
         else if (kind === "updates") openUpdates();
         else if (kind === "history") showPage("activity", activityPage);
         else if (kind === "browse" || kind === "choose") {
@@ -160,7 +162,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         if (startup !== "" && inventory.count > 0) Qt.callLater(applyStartup);
         if (openAppImage !== "") importPrompt.open();
-        else if (["appimages", "cleanup", "activity", "browse", "category", "settings", "about", "sources", "games", "runtimes", "map-nogames", "job", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
+        else if (["appimages", "cleanup", "compare", "activity", "browse", "category", "settings", "about", "sources", "games", "runtimes", "map-nogames", "job", "choose", "updates", "history"].indexOf(startup.split(":")[0]) >= 0) Qt.callLater(applyStartup);
     }
 
     // The service menu / MIME handler starts us with `--appimage <file>`.
@@ -323,6 +325,8 @@ Kirigami.ApplicationWindow {
         CleanupPage {
             inventory: root.inventory
             removal: root.removal
+            sourceReview: root.sourceReview
+            onOpenSettings: root.showPage("settings", settingsPage)
         }
     }
     Component {

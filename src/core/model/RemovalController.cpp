@@ -183,6 +183,32 @@ QVariantMap RemovalController::previewFor(const QList<int> &targets, bool withDe
     return out;
 }
 
+QVariantMap RemovalController::switchPreview(const QString &refKey) const
+{
+    const auto graph = m_inventory->graph();
+    const int n = graph ? graph->indexOf(m_inventory->itemRef(refKey)) : -1;
+    if (n < 0 || graph->item(n).ref.source != Source::AppImage) {
+        return preview({refKey}, true, false);
+    }
+    // An AppImage: the file and what Wrangler made for it.
+    const Item &it = graph->item(n);
+    const AppImageManager mgr(m_appImagePaths);
+    const RemovalPlan plan = mgr.planRemoval(it.path.isEmpty() ? it.ref.id : it.path);
+    QVariantList items;
+    qint64 size = 0;
+    for (const QString &f : plan.files) {
+        const QFileInfo fi(f);
+        size += fi.size();
+        items.append(QVariantMap{{QStringLiteral("name"), f}, {QStringLiteral("size"), fi.size()}});
+    }
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("dryRun"), dryRun()},
+            {QStringLiteral("items"), items},
+            {QStringLiteral("count"), int(items.size())},
+            {QStringLiteral("freedSize"), size},
+            {QStringLiteral("commands"), QStringList{QStringLiteral("rm -- %1").arg(plan.path)}}};
+}
+
 QVariantMap RemovalController::preview(const QStringList &refKeys, bool withDeps, bool alsoConfig) const
 {
     const auto graph = m_inventory->graph();
@@ -224,11 +250,11 @@ QList<JobSpec> RemovalController::removalSpecs(const QStringList &refKeys, bool 
             title = graph->item(targets.first()).name;
         }
     }
-    return specsFor(targets, withDeps, alsoConfig, title, problem);
+    return specsFor(targets, withDeps, alsoConfig, title, problem, true);
 }
 
 QList<JobSpec> RemovalController::specsFor(const QList<int> &targets, bool withDeps, bool alsoConfig,
-                                           const QString &title, QString *problem) const
+                                           const QString &title, QString *problem, bool appImages) const
 {
     auto fail = [problem](const QString &why) {
         if (problem) {
@@ -241,11 +267,54 @@ QList<JobSpec> RemovalController::specsFor(const QList<int> &targets, bool withD
         return fail(tr("The list of installed software is not loaded yet."));
     }
     QList<int> supported;
+    QStringList appImagePaths;
     for (int t : targets) {
-        const Source src = graph->item(t).ref.source;
-        if (src != Source::AppImage && src != Source::Game && src != Source::Container && src != Source::Unmanaged) {
+        const Item &it = graph->item(t);
+        const Source src = it.ref.source;
+        if (src == Source::AppImage && appImages) {
+            appImagePaths << (it.path.isEmpty() ? it.ref.id : it.path);
+        } else if (src != Source::AppImage && src != Source::Game && src != Source::Container &&
+                   src != Source::Unmanaged) {
             supported << t;
         }
+    }
+    QList<JobSpec> out;
+    // An AppImage is a file of the user's: it goes the way the AppImages page removes one (the image, its launchers
+    // and icons, to the trash when that is the setting), never the folders that only look related.
+    const AppImagePaths ap = m_appImagePaths;
+    const bool dry = dryRun();
+    for (const QString &path : std::as_const(appImagePaths)) {
+        if (!QFileInfo::exists(path)) {
+            return fail(tr("The AppImage %1 is no longer there.").arg(path));
+        }
+        out.append({tr("%1: remove the AppImage").arg(title),
+                    Source::AppImage,
+                    [ap, path, dry]() -> Job * {
+                        const AppImageManager mgr(ap);
+                        const RemovalPlan plan = mgr.planRemoval(path);
+                        if (dry) {
+                            QStringList cmds;
+                            for (const QString &f : plan.files) {
+                                cmds << QStringLiteral("rm -- %1").arg(f);
+                            }
+                            return new DryRunJob(cmds);
+                        }
+                        return new FunctionJob([ap, plan](Job &job) {
+                            const AppImageManager mgr(ap);
+                            const OpResult r = mgr.remove(plan, {});
+                            for (const QString &f : plan.files) {
+                                job.log(QObject::tr("removed %1").arg(f));
+                            }
+                            return JobOutcome{r.ok, r.ok ? QObject::tr("Removed") : r.message};
+                        });
+                    },
+                    {QStringLiteral("rm -- %1").arg(path)}});
+    }
+    if (supported.isEmpty()) {
+        if (!out.isEmpty()) {
+            return out;
+        }
+        return fail(tr("It is no longer installed, or Wrangler cannot remove this kind of item."));
     }
     // Recomputed here, from the current graph: what the user confirmed is a request, not a plan.
     const RemovalPreview plan = planRemoval(*graph, supported, withDeps, alsoConfig);
@@ -268,7 +337,6 @@ QList<JobSpec> RemovalController::specsFor(const QList<int> &targets, bool withD
             (it.kind == Kind::Application ? apps : bases).append({it.ref.id, {}});
         }
     }
-    QList<JobSpec> out;
     const Executors ex = m_exec;
     if (!pacmanNames.isEmpty()) {
         out.append({tr("%1: remove %2").arg(title, tr("%n package(s)", nullptr, int(pacmanNames.size()))),

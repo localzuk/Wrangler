@@ -162,6 +162,26 @@ AppDetails snapDetails(const QString &socketPath, const QString &snapName)
         SnapBackend::httpGet(socketPath, QStringLiteral("/v2/find?") + q.toString(QUrl::FullyEncoded)));
 }
 
+AppDetails installedSnapDetails(const QString &socketPath, const QString &snapName)
+{
+    if (snapName.isEmpty()) {
+        return {};
+    }
+    // One snap object rather than a list of them: wrapped so the store answer's parser reads it.
+    const QJsonObject result =
+        QJsonDocument::fromJson(
+            SnapBackend::httpGet(socketPath,
+                                 QStringLiteral("/v2/snaps/") + QString::fromUtf8(QUrl::toPercentEncoding(snapName))))
+            .object()
+            .value(QLatin1String("result"))
+            .toObject();
+    if (result.isEmpty()) {
+        return {};
+    }
+    return parseSnapDetails(
+        QJsonDocument(QJsonObject{{QStringLiteral("result"), QJsonArray{result}}}).toJson(QJsonDocument::Compact));
+}
+
 QList<CatalogEntry> snapFind(const QString &socketPath, const QString &query)
 {
     QUrlQuery q;

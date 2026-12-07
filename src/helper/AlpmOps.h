@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -48,6 +49,8 @@ struct Result {
     bool busy = false; // another package manager holds the database lock
     QString error;
     QStringList affected;
+    QStringList installedTargets; // installPackages: the targets that are installed now (all of them when ok)
+    QStringList setAside;         // installPackages: "old path -> where it was moved", for every file set aside
 };
 
 // A real package name: letters, digits and @ . _ + -, not starting with - or .
@@ -130,10 +133,39 @@ Plan planUpgrade(const Context &ctx);
 // Upgrades the whole system (never part of it). `expected` is the list of package names the user saw.
 Result upgradeSystem(const Context &ctx, const QStringList &expected);
 
+// A file a package would install that is already there and that no installed package owns: put there by hand, or by
+// the instructions of some other copy of the app. pacman refuses to write over it ("exists in filesystem").
+struct FileInTheWay {
+    QString package; // the package that would install it
+    QString path;    // absolute, as on the live system ("/usr/lib/udev/rules.d/60-openrgb.rules")
+    qint64 size = 0;
+    QDateTime modified;
+};
+struct FilesCheck {
+    bool checked = false; // false: pacman's file lists (pacman -Fy) are not there, so nothing could be looked at
+    QList<FileInTheWay> files;
+};
+// Read-only: which files of `packages` (names in the sync repositories) are in the way on this system. Needs the sync
+// file lists; without them `checked` is false and the clash can only show up when pacman tries.
+FilesCheck filesInTheWay(const Context &ctx, const QStringList &packages);
+
+struct InstallOptions {
+    // Files the user agreed to have moved out of the way. Only paths pacman itself reports as "exists in filesystem"
+    // for this transaction, and that no package owns, are ever moved; they go under
+    // <root>/var/lib/wrangler/set-aside/<time>/ with their full path, and come back if the install then fails.
+    QStringList setAside;
+    // When the targets cannot go in together, try each one on its own (each with the same system upgrade), so one
+    // that cannot be installed does not hold back the others. Each must still fit inside `expected`.
+    bool oneByOne = false;
+};
+
 // Installs `targets` (always together with the system upgrade, never as a partial upgrade). `expected` is the list
 // of package names the user saw in the preview: if the recomputed plan differs, or there is no list, nothing is
 // changed.
-Result installPackages(const Context &ctx, const QStringList &targets, const QStringList &expected);
+Result installPackages(const Context &ctx, const QStringList &targets, const QStringList &expected,
+                       const InstallOptions &options = {});
+// Where installPackages puts files it sets aside, below `root`.
+QString setAsideFolder(const Context &ctx);
 
 // Brings a private copy of the package lists up to date without root, like `checkupdates`: `dir` holds its own sync
 // folder and a link to the real installed-package database. Unverified, so only for deciding what to list.

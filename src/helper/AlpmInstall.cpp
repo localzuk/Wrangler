@@ -5,14 +5,21 @@
 
 #include "helper/AlpmInternal.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QHash>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
 
 #include <alpm.h>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace Wrangler::Alpm
 {
@@ -354,7 +361,9 @@ QStringList confValues(const QString &confFile, const QStringList &args)
 struct Handle {
     alpm_handle_t *h = nullptr;
     QString error;
-    Handle(const Context &ctx, bool servers, bool verify = true)
+    // `fileLists`: open the repositories' file lists (pacman -F's .files) instead of the package lists, so the sync
+    // packages know which files they contain.
+    Handle(const Context &ctx, bool servers, bool verify = true, bool fileLists = false)
     {
         alpm_errno_t err = ALPM_ERR_OK;
         h = alpm_initialize(ctx.root.toUtf8().constData(), ctx.dbPath.toUtf8().constData(), &err);
@@ -387,6 +396,9 @@ struct Handle {
         }
         if (ctx.remoteFileSigLevel >= 0) {
             alpm_option_set_remote_file_siglevel(h, ctx.remoteFileSigLevel);
+        }
+        if (fileLists) {
+            alpm_option_set_dbext(h, ".files");
         }
         for (const RepoSpec &r : ctx.repos) {
             // A read-only plan runs unprivileged and cannot read the keyring, so it does not verify database
@@ -436,6 +448,20 @@ QString failureText(alpm_handle_t *h, alpm_list_t *data)
         case ALPM_ERR_PKG_INVALID:
             detail << str(static_cast<const char *>(i->data));
             break;
+        case ALPM_ERR_FILE_CONFLICTS: {
+            // Which files, and whose: without this the user only learns that "something" clashed.
+            auto *c = static_cast<alpm_fileconflict_t *>(i->data);
+            if (c->type == ALPM_FILECONFLICT_TARGET) {
+                detail
+                    << QStringLiteral("%1 and %2 both contain %3").arg(str(c->target), str(c->ctarget), str(c->file));
+            } else if (c->ctarget && *c->ctarget) {
+                detail << QStringLiteral("%1: %2 exists in filesystem (owned by %3)")
+                              .arg(str(c->target), str(c->file), str(c->ctarget));
+            } else {
+                detail << QStringLiteral("%1: %2 exists in filesystem").arg(str(c->target), str(c->file));
+            }
+            break;
+        }
         default:
             break;
         }
@@ -769,12 +795,14 @@ Result refreshDatabases(const Context &in)
 
 namespace
 {
-Result runTransaction(const Context &in, const QStringList &targets, const QStringList &expected, bool upgradeOnly);
+Result runTransaction(const Context &in, const QStringList &targets, const QStringList &expected, bool upgradeOnly,
+                      const InstallOptions &options);
 }
 
-Result installPackages(const Context &in, const QStringList &targets, const QStringList &expected)
+Result installPackages(const Context &in, const QStringList &targets, const QStringList &expected,
+                       const InstallOptions &options)
 {
-    return runTransaction(in, targets, expected, false);
+    return runTransaction(in, targets, expected, false, options);
 }
 
 Result upgradeSystem(const Context &in, const QStringList &expected)
@@ -785,12 +813,301 @@ Result upgradeSystem(const Context &in, const QStringList &expected)
         r.error = QStringLiteral("There is no confirmed list of packages to upgrade");
         return r;
     }
-    return runTransaction(in, {}, expected, true);
+    return runTransaction(in, {}, expected, true, {});
+}
+
+QString setAsideFolder(const Context &ctx)
+{
+    return QDir::cleanPath(ctx.root + QStringLiteral("/var/lib/wrangler/set-aside"));
+}
+
+FilesCheck filesInTheWay(const Context &in, const QStringList &packages)
+{
+    FilesCheck out;
+    Context ctx = in;
+    if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
+        return out;
+    }
+    // Every repository's file list must be there, or a package could be looked up in the wrong one.
+    for (const RepoSpec &r : std::as_const(ctx.repos)) {
+        if (!QFileInfo::exists(ctx.dbPath + QStringLiteral("/sync/") + r.name + QStringLiteral(".files"))) {
+            return out;
+        }
+    }
+    Handle handle(ctx, false, true, true);
+    if (!handle.h) {
+        return out;
+    }
+    alpm_db_t *local = alpm_get_localdb(handle.h);
+    alpm_list_t *installed = alpm_db_get_pkgcache(local);
+    const QString root = ctx.root.endsWith(QLatin1Char('/')) ? ctx.root : ctx.root + QLatin1Char('/');
+    for (const QString &name : packages) {
+        if (!validPackageName(name)) {
+            continue;
+        }
+        const QByteArray n = name.toUtf8();
+        alpm_pkg_t *pkg = nullptr;
+        for (alpm_list_t *d = handle.syncDbs(); d && !pkg; d = d->next) {
+            pkg = alpm_db_get_pkg(static_cast<alpm_db_t *>(d->data), n.constData());
+        }
+        if (!pkg) {
+            continue;
+        }
+        alpm_pkg_t *have = alpm_db_get_pkg(local, n.constData());
+        const alpm_filelist_t *files = alpm_pkg_get_files(pkg);
+        for (size_t i = 0; files && i < files->count; ++i) {
+            const char *rel = files->files[i].name;
+            const size_t len = strlen(rel);
+            if (len == 0 || rel[len - 1] == '/') {
+                continue; // folders are shared freely
+            }
+            const QByteArray full = (root + str(rel)).toUtf8();
+            struct stat st;
+            if (lstat(full.constData(), &st) != 0 || S_ISDIR(st.st_mode)) {
+                continue;
+            }
+            if (have && alpm_filelist_contains(alpm_pkg_get_files(have), rel)) {
+                continue; // its own older version: an upgrade replaces it
+            }
+            bool owned = false;
+            for (alpm_list_t *p = installed; p && !owned; p = p->next) {
+                owned = alpm_filelist_contains(alpm_pkg_get_files(static_cast<alpm_pkg_t *>(p->data)), rel);
+            }
+            if (owned) {
+                continue; // another package's file: a real conflict between packages, which pacman reports itself
+            }
+            out.files.append({name, QLatin1Char('/') + str(rel), qint64(st.st_size),
+                              QDateTime::fromSecsSinceEpoch(st.st_mtim.tv_sec)});
+        }
+    }
+    out.checked = true;
+    return out;
 }
 
 namespace
 {
-Result runTransaction(const Context &in, const QStringList &targets, const QStringList &expected, bool upgradeOnly)
+enum class Fit {
+    Exact,  // the plan must be exactly what the user saw
+    Within, // the plan may be smaller (one of several targets on its own), never bigger
+};
+
+struct FileConflict {
+    QString target, file, owner;
+    bool filesystem = false;
+};
+
+struct Attempt {
+    bool ok = false;
+    bool busy = false;
+    bool stale = false; // the plan is not what the user saw: nothing else may be tried
+    QString error;
+    QStringList names;
+    QList<FileConflict> conflicts; // set when the commit stopped on files in the way
+};
+
+// One libalpm transaction: the system upgrade plus `targets`, checked against `expected`, then committed.
+Attempt attempt(const Context &ctx, const QStringList &targets, const QStringList &expected, bool upgradeOnly, Fit fit)
+{
+    Attempt a;
+    g_xfer = Transfer(); // a fresh count for each transaction
+    Handle handle(ctx, true);
+    if (!handle.h) {
+        a.error = handle.error;
+        return a;
+    }
+    if (alpm_trans_init(handle.h, 0) != 0) {
+        a.busy = alpm_errno(handle.h) == ALPM_ERR_HANDLE_LOCK;
+        a.error =
+            a.busy
+                ? QStringLiteral("Another package manager is running (%1)")
+                      .arg(runningPackageManagers().join(QStringLiteral(", ")))
+                : QStringLiteral("Could not start the transaction: %1").arg(str(alpm_strerror(alpm_errno(handle.h))));
+        return a;
+    }
+    // Never a partial upgrade: whatever is out of date is upgraded in the same transaction.
+    alpm_sync_sysupgrade(handle.h, 0);
+    const QString queued = queueTargets(handle.h, handle.syncDbs(), targets);
+    if (!queued.isEmpty()) {
+        alpm_trans_release(handle.h);
+        a.error = queued;
+        return a;
+    }
+    alpm_list_t *data = nullptr;
+    if (alpm_trans_prepare(handle.h, &data) != 0) {
+        a.error = failureText(handle.h, data);
+        freeTransData(alpm_errno(handle.h), data);
+        alpm_trans_release(handle.h);
+        return a;
+    }
+    const Plan now = readPlan(handle.h, Plan());
+    {
+        const QSet<QString> want(expected.begin(), expected.end());
+        const QStringList nowNames = now.names();
+        const QSet<QString> have(nowNames.begin(), nowNames.end());
+        const bool fits = fit == Fit::Exact ? want == have : want.contains(have);
+        if (!fits) {
+            QStringList extra = (have - want).values(), missing = (want - have).values();
+            extra.sort();
+            missing.sort();
+            alpm_trans_release(handle.h);
+            a.stale = true;
+            a.error = fit == Fit::Exact
+                          ? QStringLiteral("The plan changed since the preview (extra: %1; no longer needed: %2). "
+                                           "Nothing was changed; review it again.")
+                                .arg(extra.isEmpty() ? QStringLiteral("none") : extra.join(QStringLiteral(", ")),
+                                     missing.isEmpty() ? QStringLiteral("none") : missing.join(QStringLiteral(", ")))
+                          : QStringLiteral("The plan changed since the preview (extra: %1). Nothing was changed; "
+                                           "review it again.")
+                                .arg(extra.join(QStringLiteral(", ")));
+            return a;
+        }
+    }
+    note(QStringLiteral("installing %1 package(s)").arg(now.install.size() + now.upgrade.size()));
+    g_xfer.expected = now.downloadBytes; // so the download can be shown as a share of what is really coming
+    g_xfer.phase = now.downloadBytes > 0 ? QStringLiteral("download") : QStringLiteral("verify");
+    g_xfer.text = now.downloadBytes > 0 ? QStringLiteral("Starting the download")
+                                        : QStringLiteral("Everything needed is already downloaded");
+    emitStatus(true);
+    if (alpm_trans_commit(handle.h, &data) != 0) {
+        const alpm_errno_t err = alpm_errno(handle.h);
+        if (err == ALPM_ERR_FILE_CONFLICTS) {
+            for (alpm_list_t *i = data; i; i = i->next) {
+                auto *c = static_cast<alpm_fileconflict_t *>(i->data);
+                a.conflicts.append(
+                    {str(c->target), str(c->file), str(c->ctarget), c->type == ALPM_FILECONFLICT_FILESYSTEM});
+            }
+        }
+        a.error = QStringLiteral("The installation failed: %1").arg(failureText(handle.h, data));
+        freeTransData(err, data);
+        alpm_trans_release(handle.h);
+        return a;
+    }
+    alpm_trans_release(handle.h);
+    a.ok = true;
+    a.names = now.names();
+    return a;
+}
+
+// "/usr/lib/x" for a file pacman reported under `ctx.root`, or empty when it is not under it.
+QString livePath(const Context &ctx, const QString &file)
+{
+    const QString root = QDir::cleanPath(ctx.root);
+    const QString f = QDir::cleanPath(file);
+    if (root == QLatin1String("/")) {
+        return f;
+    }
+    return f.startsWith(root + QLatin1Char('/')) ? f.mid(root.size()) : QString();
+}
+
+// Moves one file, or the link itself for a symlink (never what it points to), keeping its permissions.
+bool moveFile(const QString &from, const QString &to)
+{
+    QDir().mkpath(QFileInfo(to).absolutePath());
+    const QByteArray f = from.toUtf8(), t = to.toUtf8();
+    if (::rename(f.constData(), t.constData()) == 0) {
+        return true;
+    }
+    if (errno != EXDEV) {
+        return false;
+    }
+    struct stat st;
+    if (lstat(f.constData(), &st) != 0) {
+        return false;
+    }
+    if (S_ISLNK(st.st_mode)) {
+        char buf[4096];
+        const ssize_t n = readlink(f.constData(), buf, sizeof buf - 1);
+        if (n < 0) {
+            return false;
+        }
+        buf[n] = '\0';
+        return symlink(buf, t.constData()) == 0 && (unlink(f.constData()) == 0 || (unlink(t.constData()), false));
+    }
+    if (!QFile::copy(from, to)) {
+        return false;
+    }
+    if (!QFile::remove(from)) {
+        QFile::remove(to);
+        return false;
+    }
+    return true;
+}
+
+using Moves = QList<QPair<QString, QString>>; // where it was, where it went
+
+void putBack(const Moves &moved)
+{
+    for (auto it = moved.crbegin(); it != moved.crend(); ++it) {
+        if (moveFile(it->second, it->first)) {
+            note(QStringLiteral("Put back %1").arg(it->first));
+        } else {
+            note(QStringLiteral("Could not put back %1; it is at %2").arg(it->first, it->second));
+        }
+    }
+}
+
+// Moves the files in the way, all or none: each must be a file pacman reported as "exists in filesystem" with no
+// package owning it, and one the user agreed to move. Returns why not, or empty.
+QString setFilesAside(const Context &ctx, const QList<FileConflict> &conflicts, const QSet<QString> &allowed,
+                      const QString &folder, Moves *moved)
+{
+    QStringList refused;
+    QStringList files;
+    for (const FileConflict &c : conflicts) {
+        const QString live = livePath(ctx, c.file);
+        const QFileInfo fi(c.file);
+        if (!c.filesystem || !c.owner.isEmpty() || live.isEmpty() || !allowed.contains(live) ||
+            (fi.isDir() && !fi.isSymLink())) {
+            refused << (live.isEmpty() ? c.file : live);
+        } else if (!files.contains(c.file)) {
+            files << c.file;
+        }
+    }
+    if (!refused.isEmpty()) {
+        return QStringLiteral("not moved out of the way, because you did not agree to move %1")
+            .arg(refused.join(QStringLiteral(", ")));
+    }
+    for (const QString &file : std::as_const(files)) {
+        const QString to = folder + livePath(ctx, file);
+        if (QFileInfo::exists(to) || QFileInfo(to).isSymLink() || !moveFile(file, to)) {
+            putBack(*moved);
+            moved->clear();
+            return QStringLiteral("%1 could not be moved to %2").arg(livePath(ctx, file), to);
+        }
+        moved->append({file, to});
+        note(QStringLiteral("Set aside %1 (moved to %2)").arg(livePath(ctx, file), to));
+    }
+    return {};
+}
+
+// An attempt that, when it stops on files in the way the user agreed to move, moves them and tries once more. If
+// that fails too, the files are put back.
+Attempt attemptMovingFiles(const Context &ctx, const QStringList &targets, const QStringList &expected,
+                           bool upgradeOnly, Fit fit, const QSet<QString> &allowed, const QString &folder, Result &r)
+{
+    Attempt a = attempt(ctx, targets, expected, upgradeOnly, fit);
+    if (a.ok || a.conflicts.isEmpty() || allowed.isEmpty()) {
+        return a;
+    }
+    Moves moved;
+    const QString why = setFilesAside(ctx, a.conflicts, allowed, folder, &moved);
+    if (!why.isEmpty()) {
+        a.error += QStringLiteral(" (") + why + QLatin1Char(')');
+        return a;
+    }
+    Attempt b = attempt(ctx, targets, expected, upgradeOnly, fit);
+    if (!b.ok) {
+        putBack(moved);
+        return b;
+    }
+    for (const auto &m : std::as_const(moved)) {
+        r.setAside << QStringLiteral("%1 -> %2").arg(livePath(ctx, m.first), m.second);
+    }
+    return b;
+}
+
+Result runTransaction(const Context &in, const QStringList &targets, const QStringList &expected, bool upgradeOnly,
+                      const InstallOptions &options)
 {
     Result r;
     auto fail = [&](const QString &msg, bool busy = false) {
@@ -810,69 +1127,60 @@ Result runTransaction(const Context &in, const QStringList &targets, const QStri
             return fail(QStringLiteral("\"%1\" is not a valid package name").arg(t));
         }
     }
+    if (options.setAside.size() > 500) {
+        return fail(QStringLiteral("Too many files to set aside"));
+    }
+    QSet<QString> allowed;
+    for (const QString &p : options.setAside) {
+        if (!p.startsWith(QLatin1Char('/')) || p.contains(QLatin1String("/../")) || p.endsWith(QLatin1String("/.."))) {
+            return fail(QStringLiteral("\"%1\" is not a file that can be set aside").arg(p));
+        }
+        allowed.insert(QDir::cleanPath(p));
+    }
     Context ctx = in;
     if (ctx.repos.isEmpty() && !loadFromPacmanConf(ctx)) {
         return fail(QStringLiteral("Could not read the pacman configuration"));
     }
     QStringList warnings;
     ScopedCtx scope(ctx, &warnings);
-    Handle handle(ctx, true);
-    if (!handle.h) {
-        return fail(handle.error);
+    const QString folder = setAsideFolder(ctx) + QLatin1Char('/') +
+                           QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    const Attempt all = attemptMovingFiles(ctx, targets, expected, upgradeOnly, Fit::Exact, allowed, folder, r);
+    if (all.ok) {
+        r.ok = true;
+        r.affected = all.names;
+        r.installedTargets = targets;
+        return r;
     }
-    if (alpm_trans_init(handle.h, 0) != 0) {
-        const bool busy = alpm_errno(handle.h) == ALPM_ERR_HANDLE_LOCK;
-        return fail(
-            busy ? QStringLiteral("Another package manager is running (%1)")
-                       .arg(runningPackageManagers().join(QStringLiteral(", ")))
-                 : QStringLiteral("Could not start the transaction: %1").arg(str(alpm_strerror(alpm_errno(handle.h)))),
-            busy);
+    if (all.busy || all.stale || !options.oneByOne || targets.size() < 2 || upgradeOnly) {
+        return fail(all.error, all.busy);
     }
-    // Never a partial upgrade: whatever is out of date is upgraded in the same transaction.
-    alpm_sync_sysupgrade(handle.h, 0);
-    const QString queued = queueTargets(handle.h, handle.syncDbs(), targets);
-    if (!queued.isEmpty()) {
-        alpm_trans_release(handle.h);
-        return fail(queued);
-    }
-    alpm_list_t *data = nullptr;
-    if (alpm_trans_prepare(handle.h, &data) != 0) {
-        const QString msg = failureText(handle.h, data);
-        freeTransData(alpm_errno(handle.h), data);
-        alpm_trans_release(handle.h);
-        return fail(msg);
-    }
-    const Plan now = readPlan(handle.h, Plan());
-    {
-        const QSet<QString> want(expected.begin(), expected.end());
-        const QStringList nowNames = now.names();
-        const QSet<QString> have(nowNames.begin(), nowNames.end());
-        if (want != have) {
-            QStringList extra = (have - want).values(), missing = (want - have).values();
-            extra.sort();
-            missing.sort();
-            alpm_trans_release(handle.h);
-            return fail(QStringLiteral("The plan changed since the preview (extra: %1; no longer needed: %2). Nothing "
-                                       "was changed; review it again.")
-                            .arg(extra.isEmpty() ? QStringLiteral("none") : extra.join(QStringLiteral(", ")),
-                                 missing.isEmpty() ? QStringLiteral("none") : missing.join(QStringLiteral(", "))));
+    // One that cannot be installed should not hold back the rest: each on its own, still within what the user saw.
+    note(QStringLiteral("They could not be installed together (%1). Trying each one on its own.").arg(all.error));
+    QStringList failed;
+    for (const QString &t : targets) {
+        note(QStringLiteral("── %1 ──").arg(t));
+        const Attempt one = attemptMovingFiles(ctx, {t}, expected, false, Fit::Within, allowed, folder, r);
+        if (one.ok) {
+            r.installedTargets << t;
+            r.affected << one.names;
+            continue;
+        }
+        note(one.error);
+        failed << QStringLiteral("%1: %2").arg(t, one.error);
+        if (one.busy || one.stale) {
+            r.busy = one.busy;
+            break; // the next one would meet the same
         }
     }
-    note(QStringLiteral("installing %1 package(s)").arg(now.install.size() + now.upgrade.size()));
-    g_xfer.expected = now.downloadBytes; // so the download can be shown as a share of what is really coming
-    g_xfer.phase = now.downloadBytes > 0 ? QStringLiteral("download") : QStringLiteral("verify");
-    g_xfer.text = now.downloadBytes > 0 ? QStringLiteral("Starting the download")
-                                        : QStringLiteral("Everything needed is already downloaded");
-    emitStatus(true);
-    if (alpm_trans_commit(handle.h, &data) != 0) {
-        const QString msg = QStringLiteral("The installation failed: %1").arg(failureText(handle.h, data));
-        freeTransData(alpm_errno(handle.h), data);
-        alpm_trans_release(handle.h);
-        return fail(msg);
+    r.affected.removeDuplicates();
+    r.ok = failed.isEmpty();
+    if (!r.ok) {
+        r.error = QStringLiteral("%1 of %2 could not be installed. %3")
+                      .arg(targets.size() - r.installedTargets.size())
+                      .arg(targets.size())
+                      .arg(failed.join(QStringLiteral("; ")));
     }
-    alpm_trans_release(handle.h);
-    r.ok = true;
-    r.affected = now.names();
     return r;
 }
 } // namespace

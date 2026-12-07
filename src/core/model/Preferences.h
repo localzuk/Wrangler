@@ -115,6 +115,13 @@ class Preferences : public QObject
     Q_INVOKABLE void mergeEntries(const QString &keyA, const QString &keyB);
     Q_INVOKABLE void resetMatching();
 
+    // Apps the user chose to keep where they are, though a preferred source has them (Cleanup → Preferred sources).
+    // Each is "<installed refKey>><target source name>", so a different preferred source asks again.
+    QStringList keptSources() const { return m_keptSources; }
+    void setKept(const QString &key, bool kept);
+    // Is there a per-category order for an app in these categories (rather than the default order)?
+    bool hasCategoryOrder(const QStringList &categories) const;
+
   Q_SIGNALS:
     void changed();
 
@@ -143,5 +150,6 @@ class Preferences : public QObject
     int m_pageSize = 50;
     QStringList m_split;
     QStringList m_merge; // "a|b"
+    QStringList m_keptSources;
 };
 } // namespace Wrangler

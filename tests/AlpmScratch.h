@@ -28,6 +28,7 @@ struct ScratchRoot {
         bool explicitReason = true;
         QStringList conflicts;
         QString configContent = QStringLiteral("original\n"); // etc/<name>.conf, listed in backup=
+        QStringList extraFiles; // more files it ships, under usr/ ("usr/lib/udev/rules.d/60-x.rules")
     };
 
     ScratchRoot()
@@ -56,6 +57,12 @@ struct ScratchRoot {
         bin.open(QIODevice::WriteOnly);
         bin.write("#!/bin/sh\n");
         bin.close();
+        for (const QString &extra : p.extraFiles) {
+            QDir().mkpath(QFileInfo(stage + QLatin1Char('/') + extra).absolutePath());
+            QFile x(stage + QLatin1Char('/') + extra);
+            x.open(QIODevice::WriteOnly);
+            x.write("packaged\n");
+        }
         QFile cfg(stage + QStringLiteral("/etc/") + p.name + QStringLiteral(".conf"));
         cfg.open(QIODevice::WriteOnly);
         cfg.write(p.configContent.toUtf8());

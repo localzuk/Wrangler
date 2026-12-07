@@ -30,7 +30,10 @@ class Executors
 
     // Installs `targets` together with a full system upgrade (never a partial upgrade). `expected` is the list of
     // package names shown in the preview; the helper refuses to proceed if the real plan differs.
-    Job *installPackages(const QStringList &targets, const QStringList &expected) const;
+    // The job's resultData() says how it ended: "installed" (the targets that went in) and "setAside" ("path -> where
+    // it was moved"). See Alpm::InstallOptions for `options`.
+    Job *installPackages(const QStringList &targets, const QStringList &expected,
+                         const Alpm::InstallOptions &options = {}) const;
     // Full system upgrade, always whole (pacman has no safe partial upgrade). `expected` is what the preview listed.
     Job *upgradeSystem(const QStringList &expected) const;
     // "Update everything" in one privileged call, so one password covers it: refresh and upgrade the pacman packages

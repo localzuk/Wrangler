@@ -25,6 +25,9 @@ qt_add_qml_module(wrangler
         qml/AppImagesPage.qml
         qml/AppImageCard.qml
         qml/CleanupPage.qml
+        qml/SourcesTab.qml
+        qml/SourceSwitchDialog.qml
+        qml/SourceComparePage.qml
         qml/ActivityPage.qml
         qml/JobPage.qml
         qml/SourcesPage.qml

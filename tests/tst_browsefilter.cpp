@@ -261,6 +261,20 @@ class BrowseFilterTest : public QObject
         QCOMPARE(sizes.value(QStringLiteral("runtime/org.c/x86_64/1")).first, qint64(0));
     }
 
+    void flatpakVersionsAreReadWithTheSizes()
+    {
+        const QByteArray out("app/org.a/x86_64/stable\t1.1\xc2\xa0GB\t685.2\xc2\xa0MB\t2.4.1\n"
+                             "org.b/x86_64/stable\t12,5 kB\t90 bytes\t\n"
+                             "runtime/org.c/x86_64/1\t?\t\n");
+        const auto versions = CatalogIndex::parseFlatpakVersions(out);
+        QCOMPARE(versions.value(QStringLiteral("app/org.a/x86_64/stable")), QStringLiteral("2.4.1"));
+        QVERIFY(!versions.contains(QStringLiteral("app/org.b/x86_64/stable"))); // states none
+        QCOMPARE(versions.size(), 1);
+        // The sizes are still read from the same lines.
+        QCOMPARE(CatalogIndex::parseFlatpakSizes(out).value(QStringLiteral("app/org.a/x86_64/stable")).second,
+                 qint64(685200000));
+    }
+
     void licencesReadWellOnACard()
     {
         QCOMPARE(licenseLabel(QStringLiteral("LicenseRef-proprietary=https://example.com/eula.pdf")),
