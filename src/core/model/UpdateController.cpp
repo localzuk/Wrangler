@@ -146,6 +146,25 @@ UpdateController::Result UpdateController::compute() const
             nat[QStringLiteral("heldBack")] = p.heldBack;
             nat[QStringLiteral("rebootAdvised")] = p.rebootAdvised;
             nat[QStringLiteral("warnings")] = p.warnings;
+            // A new package takes over from installed ones that pacman would leave in place: one row per new package.
+            QVariantList takeovers;
+            QStringList takers;
+            for (const Alpm::Plan::Takeover &t : p.takeovers) {
+                if (!takers.contains(t.by)) {
+                    takers << t.by;
+                }
+                r.takeOver << t.package;
+            }
+            for (const QString &by : std::as_const(takers)) {
+                QStringList old;
+                for (const Alpm::Plan::Takeover &t : p.takeovers) {
+                    if (t.by == by) {
+                        old << t.package;
+                    }
+                }
+                takeovers.append(QVariantMap{{QStringLiteral("by"), by}, {QStringLiteral("packages"), old}});
+            }
+            nat[QStringLiteral("takeovers")] = takeovers;
             r.nativeNames = p.names();
             r.rebootAdvised = p.rebootAdvised;
             download += p.downloadBytes;
@@ -284,6 +303,7 @@ void UpdateController::check()
         w->deleteLater();
         m_summary = r.summary;
         m_nativeNames = r.nativeNames;
+        m_takeOver = r.takeOver;
         m_flatpak = r.flatpak;
         m_snaps = r.snaps;
         m_rebootAdvised = r.rebootAdvised;
@@ -306,7 +326,8 @@ int UpdateController::refreshDatabases()
                             {QStringLiteral("pacman -Sy")});
 }
 
-int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, const QStringList &snapNames)
+int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, const QStringList &snapNames,
+                                bool takeOver)
 {
     const Executors ex = m_exec;
     int queued = 0;
@@ -344,11 +365,17 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
         ++queued;
     }
     const QStringList expected = (native && !m_nativeNames.isEmpty()) ? m_nativeNames : QStringList();
+    const QStringList removals = (takeOver && !expected.isEmpty()) ? m_takeOver : QStringList();
     if (!expected.isEmpty() || !systemFlatpaks.isEmpty()) {
         const bool reboot = !expected.isEmpty() && m_rebootAdvised;
         QStringList commands;
         if (!expected.isEmpty()) {
-            commands << QStringLiteral("pacman -Sy") << QStringLiteral("pacman -Su");
+            commands << QStringLiteral("pacman -Sy");
+            if (!removals.isEmpty()) {
+                commands << QStringLiteral("pacman -Rdd %1   # in the same transaction as the upgrade")
+                                .arg(removals.join(QLatin1Char(' ')));
+            }
+            commands << QStringLiteral("pacman -Su");
         }
         if (!systemFlatpaks.isEmpty()) {
             commands << QStringLiteral("flatpak update --system -y %1").arg(systemFlatpaks.join(QLatin1Char(' ')));
@@ -365,7 +392,8 @@ int UpdateController::updateAll(bool native, const QStringList &flatpakKeys, con
         // shown.
         const int id = m_queue->enqueue(
             title, expected.isEmpty() ? Source::Flatpak : Source::Native,
-            [ex, expected, systemFlatpaks] { return ex.updateSystem(expected, systemFlatpaks); }, commands, snapJob);
+            [ex, expected, systemFlatpaks, removals] { return ex.updateSystem(expected, systemFlatpaks, removals); },
+            commands, snapJob);
         ++queued;
         m_lastJobId = id;
         if (reboot) {

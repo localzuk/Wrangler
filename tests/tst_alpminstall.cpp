@@ -535,6 +535,115 @@ class AlpmInstallTest : public QObject
         QVERIFY(planUpgrade(s.ctx).names().isEmpty()); // in sync again
     }
 
+    // A package merged back into another: the new one replaces and conflicts with the old ones only up to a version
+    // bound, and the distribution's own rebuild of the old ones is newer than that bound. pacman then leaves them
+    // installed and stops on the files they share (seen with geocode-glib, geocode-glib-2 and geocode-glib-common).
+    static void mergedPackage(ScratchRoot &s)
+    {
+        ScratchRoot::Pkg geo2{QStringLiteral("geo2"), QStringLiteral("1.0-5.4")};
+        geo2.explicitReason = false;
+        geo2.depends = {QStringLiteral("geocommon")};
+        geo2.extraFiles = {QStringLiteral("usr/lib/libgeo.so")};
+        ScratchRoot::Pkg common{QStringLiteral("geocommon"), QStringLiteral("1.0-5.4")};
+        common.explicitReason = false;
+        common.extraFiles = {QStringLiteral("usr/share/geo/poi.svg")};
+        ScratchRoot::Pkg maps{QStringLiteral("maps")};
+        maps.depends = {QStringLiteral("geo2")};
+        QVERIFY(s.install({geo2, common, maps, {QStringLiteral("cal"), QStringLiteral("1.0-1")}}));
+
+        ScratchRoot::Pkg geo{QStringLiteral("geo"), QStringLiteral("1.0-6")};
+        geo.provides = {QStringLiteral("geo2=1.0-6")};
+        geo.conflicts = {QStringLiteral("geo2<=1.0-5"), QStringLiteral("geocommon<=1.0-5")};
+        geo.replaces = {QStringLiteral("geo2<=1.0-5")};
+        geo.extraFiles = {QStringLiteral("usr/lib/libgeo.so"), QStringLiteral("usr/share/geo/poi.svg")};
+        ScratchRoot::Pkg cal{QStringLiteral("cal"), QStringLiteral("1.0-2")};
+        cal.depends = {QStringLiteral("geo")};
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {geo, cal, maps}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+    }
+
+    void installedPackagesANewOneTakesOverFromAreOfferedForRemoval()
+    {
+        ScratchRoot s;
+        mergedPackage(s);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        const Plan p = planUpgrade(s.ctx);
+        QVERIFY2(p.ok, qPrintable(p.error));
+        QCOMPARE(set(p.names()), (QSet<QString>{QStringLiteral("cal"), QStringLiteral("geo")}));
+        QVERIFY(p.remove.isEmpty());
+        QCOMPARE(p.takeovers.size(), 2);
+        QCOMPARE(p.takeovers.at(0).package, QStringLiteral("geo2"));
+        QCOMPARE(p.takeovers.at(0).by, QStringLiteral("geo"));
+        QCOMPARE(p.takeovers.at(1).package, QStringLiteral("geocommon")); // only geo2 needed it
+        QCOMPARE(p.takeovers.at(1).by, QStringLiteral("geo"));
+
+        // Without agreeing, pacman stops on the shared files, as it does on the command line.
+        const Result refused = upgradeSystem(s.ctx, p.names());
+        QVERIFY(!refused.ok);
+        QVERIFY2(refused.error.contains(QStringLiteral("exists in filesystem (owned by geo2)")),
+                 qPrintable(refused.error));
+        QVERIFY(s.installed(QStringLiteral("geo2")));
+        QCOMPARE(s.version(QStringLiteral("cal")), QStringLiteral("1.0-1"));
+
+        // Only what a new package takes over from may be removed this way, and never more than was agreed.
+        const Result unrelated = upgradeSystem(s.ctx, p.names(), {QStringLiteral("maps")});
+        QVERIFY(!unrelated.ok);
+        QVERIFY2(unrelated.error.contains(QStringLiteral("takes over from maps")), qPrintable(unrelated.error));
+        QVERIFY(s.installed(QStringLiteral("maps")));
+        const Result partly = upgradeSystem(s.ctx, p.names(), {QStringLiteral("geo2")});
+        QVERIFY(!partly.ok);
+        QVERIFY(s.installed(QStringLiteral("geo2")));
+        QVERIFY(!upgradeSystem(s.ctx, p.names(), {QStringLiteral("-geo2")}).ok);
+
+        const Result r = upgradeSystem(s.ctx, p.names(), {QStringLiteral("geo2"), QStringLiteral("geocommon")});
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QVERIFY(!s.installed(QStringLiteral("geo2")));
+        QVERIFY(!s.installed(QStringLiteral("geocommon")));
+        QCOMPARE(s.version(QStringLiteral("geo")), QStringLiteral("1.0-6"));
+        QCOMPARE(s.version(QStringLiteral("cal")), QStringLiteral("1.0-2"));
+        QVERIFY(s.installed(QStringLiteral("maps"))); // its need for geo2 is met by geo now
+        QVERIFY(QFileInfo::exists(s.file(QStringLiteral("usr/lib/libgeo.so"))));
+        const Plan after = planUpgrade(s.ctx);
+        QVERIFY(after.names().isEmpty());
+        QVERIFY(after.takeovers.isEmpty());
+    }
+
+    void packagesThatOnlyShareANameAreNotOfferedForRemoval()
+    {
+        ScratchRoot s;
+        ScratchRoot::Pkg pulse{QStringLiteral("pulse")};
+        pulse.explicitReason = false;
+        ScratchRoot::Pkg player{QStringLiteral("player")};
+        player.depends = {QStringLiteral("pulse")};
+        ScratchRoot::Pkg pipe{QStringLiteral("pipe"), QStringLiteral("1.0-1")};
+        pipe.provides = {QStringLiteral("pulse")};
+        QVERIFY(s.install({pulse,
+                           player,
+                           pipe,
+                           {QStringLiteral("qtold"), QStringLiteral("3.0-1")},
+                           {QStringLiteral("editor")},
+                           {QStringLiteral("suite"), QStringLiteral("1.0-1")}}));
+
+        ScratchRoot::Pkg pipeNew = pipe;
+        pipeNew.version = QStringLiteral("1.1-1"); // already provided it: the two have lived side by side
+        ScratchRoot::Pkg newer{QStringLiteral("newpkg")};
+        newer.conflicts = {QStringLiteral("qtold<2")}; // a version bound that the installed one is outside of
+        ScratchRoot::Pkg editorNg{QStringLiteral("editor-ng")};
+        editorNg.provides = {QStringLiteral("editor")}; // a package the user chose is not removed for a name
+        ScratchRoot::Pkg suite{QStringLiteral("suite"), QStringLiteral("1.1-1")};
+        suite.depends = {QStringLiteral("newpkg"), QStringLiteral("editor-ng")};
+        QVERIFY(s.makeRepo(QStringLiteral("testrepo"), {pipeNew, newer, editorNg, suite}));
+        QVERIFY(refreshDatabases(s.ctx).ok);
+
+        const Plan p = planUpgrade(s.ctx);
+        QVERIFY2(p.ok, qPrintable(p.error));
+        QCOMPARE(set(p.names()), (QSet<QString>{QStringLiteral("pipe"), QStringLiteral("newpkg"),
+                                                QStringLiteral("editor-ng"), QStringLiteral("suite")}));
+        QVERIFY(p.takeovers.isEmpty());
+    }
+
     void ignoredPackagesAreReportedAsHeldBack()
     {
         ScratchRoot s;

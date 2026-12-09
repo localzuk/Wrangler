@@ -111,7 +111,16 @@ struct Plan {
     QList<PackageChange> install; // new packages: the targets and the dependencies they pull in
     QList<PackageChange> upgrade; // packages upgraded along the way
     QStringList remove;           // packages replaced or removed because of conflicts
-    bool systemUpgrade = false;   // the plan includes a full system upgrade (see SystemUpgrade::Yes)
+    // Installed packages a new one takes over: it provides or replaces them, or conflicts with them (by name, whatever
+    // version its rule names), yet pacman would not remove them by itself, so the transaction stops on their files or
+    // on the conflict. Removing them in the same transaction was tried while planning and resolves; they are only
+    // removed if the user agrees (InstallOptions::takeOver). Not part of `remove` or names().
+    struct Takeover {
+        QString package; // installed now, would be removed
+        QString by;      // the new package that takes over from it
+    };
+    QList<Takeover> takeovers;
+    bool systemUpgrade = false; // the plan includes a full system upgrade (see SystemUpgrade::Yes)
     qint64 downloadBytes = 0;
     qint64 installDeltaBytes = 0; // disk space change: new minus old minus removed
     QStringList warnings;         // e.g. a provider was chosen automatically
@@ -130,8 +139,9 @@ Plan planInstall(const Context &ctx, const QStringList &targets, SystemUpgrade u
 // What a full system upgrade would do right now with the package databases as they are. Same as planInstall with no
 // targets: one resolver, one answer.
 Plan planUpgrade(const Context &ctx);
-// Upgrades the whole system (never part of it). `expected` is the list of package names the user saw.
-Result upgradeSystem(const Context &ctx, const QStringList &expected);
+// Upgrades the whole system (never part of it). `expected` is the list of package names the user saw; `takeOver`
+// the installed packages they agreed may be removed because a new one takes over from them (Plan::takeovers).
+Result upgradeSystem(const Context &ctx, const QStringList &expected, const QStringList &takeOver = {});
 
 // A file a package would install that is already there and that no installed package owns: put there by hand, or by
 // the instructions of some other copy of the app. pacman refuses to write over it ("exists in filesystem").
@@ -157,6 +167,10 @@ struct InstallOptions {
     // When the targets cannot go in together, try each one on its own (each with the same system upgrade), so one
     // that cannot be installed does not hold back the others. Each must still fit inside `expected`.
     bool oneByOne = false;
+    // Installed packages the user agreed may be removed in the same transaction because a new package takes over from
+    // them (Plan::takeovers). Re-checked here: each must still be named by a package going in (provides, replaces or
+    // conflicts), must not be a HoldPkg, and the transaction must remove exactly these and nothing else.
+    QStringList takeOver;
 };
 
 // Installs `targets` (always together with the system upgrade, never as a partial upgrade). `expected` is the list

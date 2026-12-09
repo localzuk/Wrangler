@@ -237,6 +237,46 @@ class UpdatesTest : public QObject
         QCOMPARE(e.updates->updateAll(true, {}, {}), 0);
     }
 
+    // A new package takes over from an installed one that pacman would leave in place: shown, and removed in the same
+    // update only when the user agrees.
+    void packagesTakenOverAreShownAndRemovedOnlyWhenAgreed()
+    {
+        Env e;
+        ScratchRoot::Pkg old{QStringLiteral("oldlib"), QStringLiteral("1.0-5.4")};
+        old.explicitReason = false;
+        old.extraFiles = {QStringLiteral("usr/lib/liblib.so")};
+        ScratchRoot::Pkg user{QStringLiteral("user")};
+        user.depends = {QStringLiteral("oldlib")};
+        ScratchRoot::Pkg merged{QStringLiteral("lib"), QStringLiteral("1.0-6")};
+        merged.provides = {QStringLiteral("oldlib=1.0-6")};
+        merged.conflicts = {QStringLiteral("oldlib<=1.0-5")};
+        merged.extraFiles = {QStringLiteral("usr/lib/liblib.so")};
+        ScratchRoot::Pkg app{QStringLiteral("app"), QStringLiteral("2.0-1")};
+        app.depends = {QStringLiteral("lib")};
+        e.init(Executors::Direct, {old, user, {QStringLiteral("app"), QStringLiteral("1.0-1")}}, {merged, app, user});
+        e.scriptSnap();
+        e.snapd->script[QStringLiteral("GET /v2/find?select=refresh")] = {{200, "{\"result\":[]}"}};
+        e.checkNow();
+        const QVariantList takeovers =
+            e.updates->summary().value(QStringLiteral("native")).toMap().value(QStringLiteral("takeovers")).toList();
+        QCOMPARE(takeovers.size(), 1);
+        QCOMPARE(takeovers.first().toMap().value(QStringLiteral("by")).toString(), QStringLiteral("lib"));
+        QCOMPARE(takeovers.first().toMap().value(QStringLiteral("packages")).toStringList(),
+                 QStringList{QStringLiteral("oldlib")});
+
+        QCOMPARE(e.updates->updateAll(true, {}, {}), 1); // not agreed: pacman stops on the shared file
+        waitIdle(e.queue);
+        QVERIFY(e.root.installed(QStringLiteral("oldlib")));
+        QCOMPARE(e.root.version(QStringLiteral("app")), QStringLiteral("1.0-1"));
+
+        e.checkNow();
+        QCOMPARE(e.updates->updateAll(true, {}, {}, true), 1);
+        waitIdle(e.queue);
+        QVERIFY(!e.root.installed(QStringLiteral("oldlib")));
+        QCOMPARE(e.root.version(QStringLiteral("app")), QStringLiteral("2.0-1"));
+        QVERIFY(e.root.installed(QStringLiteral("user")));
+    }
+
     void aChangedPlanStopsTheWholeUpgradeAndNothingMoves()
     {
         Env e;

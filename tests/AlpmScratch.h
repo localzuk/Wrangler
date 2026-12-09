@@ -27,6 +27,7 @@ struct ScratchRoot {
         QStringList provides;
         bool explicitReason = true;
         QStringList conflicts;
+        QStringList replaces;
         QString configContent = QStringLiteral("original\n"); // etc/<name>.conf, listed in backup=
         QStringList extraFiles; // more files it ships, under usr/ ("usr/lib/udev/rules.d/60-x.rules")
     };
@@ -78,6 +79,9 @@ struct ScratchRoot {
         }
         for (const QString &d : p.conflicts) {
             info += QStringLiteral("conflict = %1\n").arg(d);
+        }
+        for (const QString &d : p.replaces) {
+            info += QStringLiteral("replaces = %1\n").arg(d);
         }
         info += QStringLiteral("backup = etc/%1.conf\n").arg(p.name);
         QFile pi(stage + QStringLiteral("/.PKGINFO"));

@@ -39,7 +39,9 @@ class Executors
     // "Update everything" in one privileged call, so one password covers it: refresh and upgrade the pacman packages
     // (when `expected` is not empty), then update the system-wide Flatpak items `flatpakRefs`
     // ("kind/name/arch/branch").
-    Job *updateSystem(const QStringList &expected, const QStringList &flatpakRefs) const;
+    // `takeOver`: installed packages the user agreed may be removed because a new one takes over from them.
+    Job *updateSystem(const QStringList &expected, const QStringList &flatpakRefs,
+                      const QStringList &takeOver = {}) const;
     Job *updateFlatpaks(const QList<FlatpakRefId> &refs) const;
     Job *refreshSnaps(const QStringList &names) const; // empty: all
     Job *refreshDatabases() const;

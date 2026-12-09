@@ -39,10 +39,12 @@ class AlpmHelper : public QObject
 
     // One authorisation for the whole "update everything": refresh the pacman lists, upgrade exactly the packages the
     // user was shown, then update the system-wide Flatpak items they were shown. Either part may be empty. Stops at the
-    // first part that fails, so a broken pacman update never goes on to change Flatpak.
+    // first part that fails, so a broken pacman update never goes on to change Flatpak. `takeover`: installed packages
+    // the user agreed may be removed because a new package takes over from them; re-checked by upgradeSystem.
     ActionReply updatesystem(const QVariantMap &args)
     {
         const QStringList expected = args.value(QStringLiteral("expected")).toStringList();
+        const QStringList takeOver = args.value(QStringLiteral("takeover")).toStringList();
         const QStringList flatpaks = args.value(QStringLiteral("flatpak")).toStringList();
         if (expected.isEmpty() && flatpaks.isEmpty()) {
             return reply(Wrangler::Alpm::Result{false, false, QStringLiteral("There is nothing to update"), {}});
@@ -59,7 +61,7 @@ class AlpmHelper : public QObject
                 return reply(last);
             }
             say(QStringLiteral("── Step %1 of %2: install the pacman updates ──").arg(++step).arg(steps));
-            last = Wrangler::Alpm::upgradeSystem(context(), expected);
+            last = Wrangler::Alpm::upgradeSystem(context(), expected, takeOver);
             if (!last.ok) {
                 return reply(last);
             }
@@ -85,7 +87,8 @@ class AlpmHelper : public QObject
 
     ActionReply upgrade(const QVariantMap &args)
     {
-        return reply(Wrangler::Alpm::upgradeSystem(context(), args.value(QStringLiteral("expected")).toStringList()));
+        return reply(Wrangler::Alpm::upgradeSystem(context(), args.value(QStringLiteral("expected")).toStringList(),
+                                                   args.value(QStringLiteral("takeover")).toStringList()));
     }
 
     ActionReply refresh(const QVariantMap &) { return reply(Wrangler::Alpm::refreshDatabases(context())); }

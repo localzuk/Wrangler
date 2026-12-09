@@ -62,7 +62,10 @@ class UpdateController : public QObject
     // Queues the updates. `flatpakKeys` / `snapNames` are the selected rows of the last summary. Returns how many jobs.
     // The job id of the most recent task updateAll queued (0 if none), so the window can follow it.
     Q_INVOKABLE int lastJobId() const { return m_lastJobId; }
-    Q_INVOKABLE int updateAll(bool native, const QStringList &flatpakKeys, const QStringList &snapNames);
+    // `takeOver`: the user agreed that installed packages a new one takes over from (the summary's native
+    // "takeovers") are removed in the same update. Without it they stay, and pacman will most likely stop on them.
+    Q_INVOKABLE int updateAll(bool native, const QStringList &flatpakKeys, const QStringList &snapNames,
+                              bool takeOver = false);
     Q_INVOKABLE void checkNews();
 
   Q_SIGNALS:
@@ -80,6 +83,7 @@ class UpdateController : public QObject
     struct Result {
         QVariantMap summary;
         QStringList nativeNames;
+        QStringList takeOver;                 // installed packages a new one takes over from
         QHash<QString, FlatpakRefId> flatpak; // key -> ref
         QStringList snaps;
         bool rebootAdvised = false;
@@ -94,6 +98,7 @@ class UpdateController : public QObject
     HistoryModel *m_history;
     QVariantMap m_summary;
     QStringList m_nativeNames;
+    QStringList m_takeOver;
     QHash<QString, FlatpakRefId> m_flatpak;
     QStringList m_snaps;
     bool m_rebootAdvised = false;

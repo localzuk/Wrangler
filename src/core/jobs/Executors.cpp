@@ -79,13 +79,19 @@ Job *Executors::upgradeSystem(const QStringList &expected) const
     return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.upgrade"), {{QStringLiteral("expected"), expected}});
 }
 
-Job *Executors::updateSystem(const QStringList &expected, const QStringList &flatpakRefs) const
+Job *Executors::updateSystem(const QStringList &expected, const QStringList &flatpakRefs,
+                             const QStringList &takeOver) const
 {
     switch (m_mode) {
     case DryRun: {
         QStringList cmds;
         if (!expected.isEmpty()) {
-            cmds << QStringLiteral("pacman -Sy") << QStringLiteral("pacman -Su");
+            cmds << QStringLiteral("pacman -Sy");
+            if (!takeOver.isEmpty()) {
+                cmds << QStringLiteral("pacman -Rdd %1   # in the same transaction as the upgrade")
+                            .arg(takeOver.join(QLatin1Char(' ')));
+            }
+            cmds << QStringLiteral("pacman -Su");
         }
         if (!flatpakRefs.isEmpty()) {
             cmds << QStringLiteral("flatpak update --system -y %1").arg(flatpakRefs.join(QLatin1Char(' ')));
@@ -93,14 +99,14 @@ Job *Executors::updateSystem(const QStringList &expected, const QStringList &fla
         return new DryRunJob(cmds);
     }
     case Direct:
-        return new FunctionJob([ctx = m_alpm, expected, flatpakRefs](Job &job) {
+        return new FunctionJob([ctx = m_alpm, expected, flatpakRefs, takeOver](Job &job) {
             const Alpm::Context c = withCallbacks(ctx, job);
             if (!expected.isEmpty()) {
                 const Alpm::Result refreshed = Alpm::refreshDatabases(c);
                 if (!refreshed.ok) {
                     return toOutcome(refreshed, QString());
                 }
-                const Alpm::Result upgraded = Alpm::upgradeSystem(c, expected);
+                const Alpm::Result upgraded = Alpm::upgradeSystem(c, expected, takeOver);
                 if (!upgraded.ok || flatpakRefs.isEmpty()) {
                     return toOutcome(upgraded, QObject::tr("The system was updated"));
                 }
@@ -111,7 +117,9 @@ Job *Executors::updateSystem(const QStringList &expected, const QStringList &fla
         break;
     }
     return new KAuthJob(QStringLiteral("net.tonyayre.wrangler.alpm.updatesystem"),
-                        {{QStringLiteral("expected"), expected}, {QStringLiteral("flatpak"), flatpakRefs}});
+                        {{QStringLiteral("expected"), expected},
+                         {QStringLiteral("flatpak"), flatpakRefs},
+                         {QStringLiteral("takeover"), takeOver}});
 }
 
 Job *Executors::updateFlatpaks(const QList<FlatpakRefId> &refs) const

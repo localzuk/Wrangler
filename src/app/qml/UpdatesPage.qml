@@ -25,6 +25,7 @@ Kirigami.Page {
     readonly property var fp: s.flatpak ?? ({})
     readonly property var sn: s.snap ?? ({})
     property var ticked: ({})   // key -> bool, for Flatpak and snap rows
+    property bool takeOver: true // remove the installed packages a new one takes over from (nat.takeovers)
 
     function isTicked(item) { return ticked[item.key] === undefined ? item.selected === true : ticked[item.key]; }
     function setTicked(key, on) { const t = Object.assign({}, ticked); t[key] = on; ticked = t; }
@@ -195,6 +196,23 @@ Kirigami.Page {
                         type: Kirigami.MessageType.Warning
                         text: i18n("Held back by IgnorePkg in pacman.conf: %1. Updating everything else while these stay old can break things.", (page.nat.heldBack ?? []).join(", "))
                     }
+                    // A new package takes over from installed ones that pacman would leave in place, so the update
+                    // would stop on their files. Removing them goes in the same transaction, only if ticked.
+                    Kirigami.InlineMessage {
+                        Layout.fillWidth: true
+                        visible: (page.nat.takeovers ?? []).length > 0
+                        type: page.takeOver ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
+                        text: (page.nat.takeovers ?? []).map(t => i18nc("new package takes over from old ones", "%1 takes over from %2, which is still installed.", t.by, t.packages.join(", "))).join(" ")
+                              + " " + (page.takeOver
+                                       ? i18n("pacman will not remove the old packages by itself, so they are removed as part of this update. Anything that needs them is then served by the new package.")
+                                       : i18n("Left installed, the old packages will most likely stop the update on files they share with the new one."))
+                    }
+                    QQC2.CheckBox {
+                        visible: (page.nat.takeovers ?? []).length > 0
+                        checked: page.takeOver
+                        text: i18n("Remove the packages that are taken over as part of the update")
+                        onToggled: page.takeOver = checked
+                    }
                     Kirigami.InlineMessage {
                         Layout.fillWidth: true
                         visible: page.nat.rebootAdvised === true
@@ -353,7 +371,7 @@ Kirigami.Page {
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: {
             // One task: follow it. Several (system, Flatpak, snaps) run side by side, so Activity shows them all.
-            const queued = page.updates.updateAll(page.nativeCount, page.fpKeys, page.snKeys);
+            const queued = page.updates.updateAll(page.nativeCount, page.fpKeys, page.snKeys, page.takeOver);
             if (queued === 1) applicationWindow().showJob(page.updates.lastJobId());
             else if (queued > 1) applicationWindow().showActivity();
         }
