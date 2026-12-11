@@ -28,6 +28,8 @@ Wrangler/
 ├── data/
 │   ├── categories.yaml           # curated categorisation rules
 │   ├── snap-appstream-map.yaml
+│   ├── app-aliases.yaml          # curated: ids (or entries) that are the same app
+│   ├── app-apart.yaml            # curated: pairs that are never the same app
 │   ├── net.tonyayre.wrangler.desktop, metainfo, icons, dolphin servicemenu
 ├── tests/                        # QtTest units + fixtures (alpm DB snapshot, snapd JSON, appstream)
 ├── packaging/PKGBUILD

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Different apps the catalogue matcher would otherwise put on one card (usually because they share a name, or a
+# packager reused an id). Each line is a pair that is never put together, whatever else they share:
+#
+#   - [<AppStream id or entry>, <AppStream id or entry>]
+#
+# An entry is "<source>:<name>":  native:<package>  aur:<package>  flatpak:<app id>  snap:<snap>  appimage:<hub id>
+# A user's own "same app" choice still wins over this list. Reports from the app ("… is not the same app", then
+# report it) suggest the line to add.

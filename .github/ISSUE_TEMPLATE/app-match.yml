@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Opened from the app ("… is not the same app" / "This is the same app as another result…", with "Also report it"
+# ticked), which fills in every field but the comment. The field ids are the query parameters
+# src/core/catalog/MatchReport.cpp sends: keep them in step.
+name: Wrong app match
+description: Two sources' copies of one app shown apart, or two different apps shown as one
+title: "App match: "
+labels: ["app matching"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. The fix usually goes in `data/app-aliases.yaml` (same app) or
+        `data/app-apart.yaml` (not the same app). The app has already corrected it on your computer.
+  - type: input
+    id: kind
+    attributes:
+      label: What is wrong
+      placeholder: Not the same app, shown on one card / Same app, shown as separate results
+    validations:
+      required: true
+  - type: textarea
+    id: entries
+    attributes:
+      label: The entries involved
+      description: Filled in by Wrangler. Each source's package, version, AppStream id, desktop file and homepage.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested fix
+      description: Filled in by Wrangler. The line it thinks would fix it; check it before adding it.
+      render: yaml
+  - type: textarea
+    id: comment
+    attributes:
+      label: Anything else?
+      description: Why they are, or are not, the same app, if it is not obvious.
+  - type: input
+    id: version
+    attributes:
+      label: Wrangler version
+    validations:
+      required: true

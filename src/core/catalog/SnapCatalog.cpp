@@ -39,6 +39,10 @@ QList<CatalogEntry> parseSnapFind(const QByteArray &json)
         }
         e.url = o.value(QLatin1String("store-url")).toString();
         e.license = o.value(QLatin1String("license")).toString();
+        // Newer snapd lists links by kind; older ones give only a website.
+        const QJsonArray websites =
+            o.value(QLatin1String("links")).toObject().value(QLatin1String("website")).toArray();
+        e.homepage = websites.isEmpty() ? o.value(QLatin1String("website")).toString() : websites.first().toString();
         const QJsonArray ids = o.value(QLatin1String("common-ids")).toArray();
         if (!ids.isEmpty()) {
             e.appstreamId = ids.first().toString();

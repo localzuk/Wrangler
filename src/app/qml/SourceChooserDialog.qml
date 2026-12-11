@@ -36,6 +36,12 @@ Kirigami.Dialog {
         open();
     }
     function member(key) { return app.members.find(m => m.key === key); }
+
+    MatchReportDialog {
+        id: matchDialog
+        installer: dialog.installer
+        onApplied: dialog.close() // the card it showed has changed
+    }
     readonly property var installedMember: (app.members ?? []).find(m => m.installed)
 
     Connections {
@@ -105,7 +111,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             visible: dialog.app.uncertain === true
             type: Kirigami.MessageType.Warning
-            text: i18n("Some of these were matched by name only (marked ?). If one is a different app, use “not the same app” from the card's menu.")
+            text: i18n("Some of these were matched by name only (marked ?). If one is a different app, use the flag beside its source.")
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
@@ -152,9 +158,20 @@ Kirigami.Dialog {
                     contentItem: ColumnLayout {
                         spacing: Kirigami.Units.smallSpacing
                         RowLayout {
-                            SourceBadge { source: col.modelData.source; text: col.modelData.sourceName }
+                            SourceBadge { source: col.modelData.source; text: col.modelData.sourceName + (col.modelData.confidence < 1 ? " ?" : "") }
                             QQC2.Label { visible: col.modelData.recommended; text: i18n("★ your preference") ; font: Kirigami.Theme.smallFont }
                             Item { Layout.fillWidth: true }
+                            QQC2.ToolButton {
+                                visible: (dialog.app.members ?? []).length > 1
+                                icon.name: "flag"
+                                display: QQC2.AbstractButton.IconOnly
+                                text: i18n("Not the same app? Show it separately and report it")
+                                Accessible.name: i18n("%1 is not the same app", col.modelData.sourceName)
+                                QQC2.ToolTip.text: text
+                                QQC2.ToolTip.visible: hovered
+                                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                onClicked: matchDialog.openNotSame(dialog.app, col.modelData)
+                            }
                             QQC2.Label {
                                 visible: col.modelData.installed
                                 text: col.modelData.updateAvailable === true ? i18n("Installed %1", col.modelData.installedVersion) : i18n("Installed ✓")

@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Tony Ayre <me@tonyayre.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The same app under two names. The catalogue matcher puts entries on one card when they share an AppStream id;
+# some sources state a different id for the same app (Arch's AppStream data often uses the desktop file's name where
+# Flathub uses upstream's reverse-DNS id). Each line says "this is the same app as that":
+#
+#   <AppStream id or entry>: <AppStream id it is the same app as>
+#
+# An entry is "<source>:<name>", for an entry that has no AppStream id of its own (or the wrong one):
+#   native:<package>  aur:<package>  flatpak:<app id>  snap:<snap>  appimage:<hub id>
+# Ids are compared ignoring case and a ".desktop" suffix. Reports from the app ("This is the same app as another
+# result…", then report it) suggest the line to add.
+
+discord: com.discordapp.Discord

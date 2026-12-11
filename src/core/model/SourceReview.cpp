@@ -7,6 +7,7 @@
 #include "catalog/AppDetails.h"
 #include "catalog/CatalogIndex.h"
 #include "catalog/CatalogService.h"
+#include "catalog/Homepage.h"
 #include "catalog/SnapCatalog.h"
 #include "graph/SystemGraph.h"
 #include "helper/AlpmOps.h"
@@ -591,24 +592,6 @@ QString homepageOf(const AppDetails &d)
     return {};
 }
 
-// "https://www.krita.org/en/" and "http://krita.org/en" are the same place.
-QString normalisedUrl(QString url)
-{
-    url = url.trimmed().toLower();
-    for (const char *prefix : {"https://", "http://"}) {
-        if (url.startsWith(QLatin1String(prefix))) {
-            url.remove(0, int(qstrlen(prefix)));
-        }
-    }
-    if (url.startsWith(QLatin1String("www."))) {
-        url.remove(0, 4);
-    }
-    while (url.endsWith(QLatin1Char('/'))) {
-        url.chop(1);
-    }
-    return url;
-}
-
 QString sandboxText(Source source, const QString &confinement)
 {
     switch (source) {
@@ -815,7 +798,7 @@ void SourceReview::buildCompareRows()
     const QString nd = text(n, "developer").isEmpty() ? text(n, "publisher") : text(n, "developer");
     rows << row(tr("Developer"), od, nd, compareText(od, nd));
     rows << row(tr("Homepage"), text(o, "homepage"), text(n, "homepage"),
-                compareText(normalisedUrl(text(o, "homepage")), normalisedUrl(text(n, "homepage"))));
+                compareText(normalisedHomepage(text(o, "homepage")), normalisedHomepage(text(n, "homepage"))));
     rows << row(tr("Summary"), text(o, "summary"), text(n, "summary"),
                 compareText(text(o, "summary"), text(n, "summary")));
     rows << row(tr("Licence"), text(o, "license"), text(n, "license"),

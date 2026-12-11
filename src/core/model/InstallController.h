@@ -187,6 +187,10 @@ class InstallController : public QObject
     // Fix a wrong match. `entryKey`s come from the member lists in `results`.
     Q_INVOKABLE void splitMember(const QString &memberKey);
     Q_INVOKABLE void mergeApps(const QString &appKeyA, const QString &appKeyB);
+    // A GitHub issue link reporting the wrong match, filled in with the entries involved (catalog/MatchReport.h).
+    // Ask before splitting or merging: those search again, and the cards they name are gone.
+    Q_INVOKABLE QString notSameReportUrl(const QString &memberKey, const QString &appKey) const;
+    Q_INVOKABLE QString sameAppReportUrl(const QString &appKeyA, const QString &appKeyB) const;
 
   Q_SIGNALS:
     void resultsChanged();

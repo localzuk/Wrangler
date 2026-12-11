@@ -145,9 +145,13 @@ Top-level taxonomy shown in the UI:
 - **AUR** (phase 7, optional): the AUR RPC `info`/`search` endpoints.
 
 **Matching**, from strongest to weakest:
-1. AppStream ID equality: the Arch appstream data links a component ID to a pkgname, and Flathub uses IDs natively.
+1. AppStream ID equality: the Arch appstream data links a component ID to a pkgname, and Flathub uses IDs natively. Ids are first put through the curated `data/app-aliases.yaml`, for apps whose sources state different ids (Arch's `discord` and Flathub's `com.discordapp.Discord`); an alias may also name an entry with no id of its own (`native:<package>`).
 2. `.desktop` file name or `<launchable>` equality.
-3. Snap: a curated `snap-name → appstream-id` map plus normalised title and publisher heuristics. Weak matches show "probably the same app" and the user can split or merge them.
+3. Snap: a curated `snap-name → appstream-id` map, or the snap's own common-ids.
+4. The same normalised name and the same homepage, even when the AppStream ids disagree. Homepages are compared without scheme, `www.`, trailing slash, query or fragment; a bare code host or umbrella site (`github.com`, `kde.org`) never counts.
+5. The same normalised name, when the two groups state no AppStream ids that disagree.
+
+Matches by 4 and 5 show "probably the same app". Pairs on the curated `data/app-apart.yaml` are never put on one card by any of these. The user overrules all of it: "… is not the same app…" on a card's menu or the flag beside a source in *Where to get it* splits an entry out, and "This is the same app as another result…" merges two cards, on this computer at once. The same dialog offers to report it: it opens a GitHub issue in the browser from the `app-match` issue form, filled in with each entry's source, package, version, AppStream id, desktop file and homepage, Wrangler's version, and the line for the curated list that would fix it. Nothing is sent until the user submits it.
 
 Search results show **one card per AppEntity**, with a badge for each available source.
 

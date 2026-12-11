@@ -157,6 +157,7 @@ QList<CatalogApp> CatalogService::searchBlocking(const QString &text, int maxApp
                 e.publisher = p.orphaned() ? QObject::tr("orphaned") : p.maintainer;
                 e.base = p.packageBase;
                 e.url = p.pageUrl();
+                e.homepage = p.url; // upstream's, as the PKGBUILD states it
                 QStringList facts{QObject::tr("%n vote(s)", nullptr, p.votes),
                                   QObject::tr("popularity %1").arg(p.popularity, 0, 'f', 2)};
                 if (p.orphaned()) {

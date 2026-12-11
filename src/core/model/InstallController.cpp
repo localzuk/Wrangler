@@ -16,6 +16,7 @@
 #include "backends/flatpak/FlatpakPermissions.h"
 #include "backends/snap/SnapOps.h"
 #include "catalog/HubFeed.h"
+#include "catalog/MatchReport.h"
 #include "catalog/Ratings.h"
 #include "catalog/SteamDescriptions.h"
 #include "jobs/KAuthJob.h"
@@ -1922,5 +1923,32 @@ void InstallController::mergeApps(const QString &a, const QString &b)
     }
     m_prefs->mergeEntries(ia->members.first().key(), ib->members.first().key());
     search(m_query);
+}
+
+QString InstallController::notSameReportUrl(const QString &memberKey, const QString &appKey) const
+{
+    const auto app = m_apps.constFind(appKey);
+    if (app == m_apps.constEnd()) {
+        return {};
+    }
+    QList<CatalogEntry> reported, rest;
+    for (const CatalogEntry &e : app->members) {
+        (e.key() == memberKey ? reported : rest).append(e);
+    }
+    if (reported.isEmpty() || rest.isEmpty()) {
+        return {};
+    }
+    return matchReportUrl(MatchReportKind::NotSame, reported, rest, QCoreApplication::applicationVersion())
+        .toString(QUrl::FullyEncoded);
+}
+
+QString InstallController::sameAppReportUrl(const QString &a, const QString &b) const
+{
+    const auto ia = m_apps.constFind(a), ib = m_apps.constFind(b);
+    if (ia == m_apps.constEnd() || ib == m_apps.constEnd() || ia->members.isEmpty() || ib->members.isEmpty()) {
+        return {};
+    }
+    return matchReportUrl(MatchReportKind::Same, ia->members, ib->members, QCoreApplication::applicationVersion())
+        .toString(QUrl::FullyEncoded);
 }
 } // namespace Wrangler

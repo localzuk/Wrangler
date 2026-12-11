@@ -87,16 +87,18 @@ CatalogEntry fromRow(QSqlQuery &q)
     e.rating = q.value(21).toDouble();
     e.ratingCount = q.value(22).toInt();
     e.released = q.value(23).toLongLong();
+    e.homepage = q.value(24).toString();
     return e;
 }
 
 // 2: licence, rating; 3: Steam games; 4: their descriptions; 5: Flatpak sizes; 6: release dates; 7: app details
 // (long description, screenshots, links)
-constexpr int SchemaVersion = 9; // 8: Flatpak entries carry their version; 9: pacman packages their URL
+// 8: Flatpak entries carry their version; 9: pacman packages their URL; 10: every entry its homepage
+constexpr int SchemaVersion = 10;
 
 constexpr auto Columns = "id, source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
                          "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, "
-                         "license, rating, rating_count, released";
+                         "license, rating, rating_count, released, homepage";
 
 QString cleanId(QString id)
 {
@@ -145,12 +147,13 @@ bool insertEntry(QSqlQuery &q, const CatalogEntry &e)
     q.addBindValue(e.rating);
     q.addBindValue(e.ratingCount);
     q.addBindValue(e.released);
+    q.addBindValue(e.homepage);
     q.addBindValue(CatalogIndex::normalise(e.name));
     return q.exec();
 }
 
 struct AppMeta {
-    QString name, summary, id, launchable, icon, publisher, keywords, license;
+    QString name, summary, id, launchable, icon, publisher, keywords, license, homepage;
     QStringList categories;
     qint64 released = 0;
     QString version; // of the newest release AppStream lists
@@ -197,6 +200,7 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
         m.keywords = c.keywords().join(QLatin1Char(' '));
         m.publisher = c.developer().name();
         m.license = c.projectLicense();
+        m.homepage = c.url(AppStream::Component::UrlKindHomepage).toString();
         m.desktop = desktop;
         const auto releases = c.releasesPlain(); // what the catalogue carries; nothing is fetched
         for (const AppStream::Release &release : releases.entries()) {
@@ -264,6 +268,7 @@ void collectAppStream(QHash<QString, AppMeta> &byPackage, QList<CatalogEntry> &f
             e.icon = m.icon;
             e.publisher = m.publisher;
             e.license = m.license;
+            e.homepage = m.homepage;
             e.released = m.released;
             e.version = m.version; // replaced by what the remote's own list says, when it says (addFlatpakRemoteInfo)
             e.hasAppData = true;
@@ -335,6 +340,7 @@ QList<CatalogEntry> collectPacman(const CatalogIndex::BuildOptions &o)
             e.downloadSize = alpm_pkg_get_size(pkg);
             e.origin = repo;
             e.url = str(alpm_pkg_get_url(pkg)); // the project's homepage, as the packager gave it
+            e.homepage = e.url;
             QStringList licenses;
             for (alpm_list_t *l = alpm_pkg_get_licenses(pkg); l; l = l->next) {
                 licenses << str(static_cast<const char *>(l->data));
@@ -749,8 +755,8 @@ void CatalogIndex::cacheEntries(Source source, const QString &query, const QList
         q.prepare(QStringLiteral(
             "INSERT INTO entry(source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
             "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, license, rating, "
-            "rating_count, released, norm_name) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+            "rating_count, released, homepage, norm_name) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         insertEntry(q, e);
     }
     d.commit();
@@ -814,6 +820,9 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
                 if (e.license.isEmpty()) {
                     e.license = it->license;
                 }
+                if (e.homepage.isEmpty()) {
+                    e.homepage = it->homepage;
+                }
             }
         }
     }
@@ -834,7 +843,7 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
                            "TEXT, summary TEXT, appstream_id TEXT, launchable TEXT, version TEXT, "
                            "isize INT, dsize INT, origin TEXT, categories TEXT, keywords TEXT, icon TEXT, publisher "
                            "TEXT, confinement TEXT, has_appdata INT, base TEXT, url TEXT, details TEXT, license TEXT, "
-                           "rating REAL, rating_count INT, released INT, "
+                           "rating REAL, rating_count INT, released INT, homepage TEXT, "
                            "norm_name TEXT)"),
             QStringLiteral("CREATE INDEX entry_ref ON entry(source, ref)"),
             QStringLiteral("CREATE INDEX entry_appstream ON entry(appstream_id)"),
@@ -857,8 +866,8 @@ bool CatalogIndex::rebuild(const QString &path, const BuildOptions &opt, QString
         q.prepare(QStringLiteral(
             "INSERT INTO entry(source, ref, name, summary, appstream_id, launchable, version, isize, dsize, origin, "
             "categories, keywords, icon, publisher, confinement, has_appdata, base, url, details, license, rating, "
-            "rating_count, released, norm_name) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+            "rating_count, released, homepage, norm_name) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         for (const CatalogEntry &e : std::as_const(entries)) {
             insertEntry(q, e);
         }

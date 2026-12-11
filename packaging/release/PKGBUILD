@@ -3,7 +3,7 @@
 
 # Maintainer: Tony Ayre <me@tonyayre.net>
 pkgname=wrangler
-pkgver=0.19.1
+pkgver=0.19.2
 pkgrel=1
 pkgdesc='See, understand and control all software on a KDE Plasma machine'
 arch=(x86_64)
@@ -20,7 +20,7 @@ makedepends=(cmake extra-cmake-modules qt6-tools pkgconf gettext)
 conflicts=(wrangler-git)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # Fill in after tagging: updpkgsums
-sha256sums=('f7e57792749e94f65c10126f32c31777b58e3056688c41260fcd94fda95520fa')
+sha256sums=(SKIP)
 
 build() {
   cmake -S "$pkgname-$pkgver" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF

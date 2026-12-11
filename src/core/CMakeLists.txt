@@ -13,6 +13,8 @@ add_library(wrangler-core STATIC
     catalog/CatalogIndex.h catalog/CatalogIndex.cpp
     catalog/AppDetails.h catalog/AppDetails.cpp
     catalog/Matcher.h catalog/Matcher.cpp
+    catalog/Homepage.h catalog/Homepage.cpp
+    catalog/MatchReport.h catalog/MatchReport.cpp
     catalog/BrowseFilter.h catalog/BrowseFilter.cpp
     catalog/Ratings.h catalog/Ratings.cpp
     catalog/SteamDescriptions.h catalog/SteamDescriptions.cpp
@@ -94,4 +96,4 @@ target_link_libraries(wrangler-core PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent Qt
     PUBLIC wrangler-alpm-ops
     PRIVATE PkgConfig::ALPM KF6::AuthCore KF6::CoreAddons PkgConfig::FLATPAK PkgConfig::YAML PkgConfig::GVC AppStreamQt)
 
-qt_add_resources(wrangler-core wrangler_rules PREFIX /wrangler BASE ${CMAKE_SOURCE_DIR}/data FILES ${CMAKE_SOURCE_DIR}/data/categories.yaml ${CMAKE_SOURCE_DIR}/data/snap-appstream-map.yaml)
+qt_add_resources(wrangler-core wrangler_rules PREFIX /wrangler BASE ${CMAKE_SOURCE_DIR}/data FILES ${CMAKE_SOURCE_DIR}/data/categories.yaml ${CMAKE_SOURCE_DIR}/data/snap-appstream-map.yaml ${CMAKE_SOURCE_DIR}/data/app-aliases.yaml ${CMAKE_SOURCE_DIR}/data/app-apart.yaml)

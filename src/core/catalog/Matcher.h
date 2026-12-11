@@ -26,10 +26,17 @@ struct CatalogApp {
     bool uncertain() const;
 };
 
+// "<source>:<name>", how the curated lists and match reports name one entry: native:discord,
+// flatpak:com.discordapp.Discord (the app id, whatever the arch and branch), snap:discord, aur:…, appimage:…
+QString entrySelector(const CatalogEntry &e);
+
 // Groups catalogue entries that are the same app, from strongest evidence to weakest:
-//   1. the same AppStream id  2. the same desktop launchable  3. the curated snap map / a snap's own common-ids
-//   4. the same normalised name (flagged "probably")
-// The user can overrule any of it: split an entry out, or merge two.
+//   1. the same AppStream id, after the curated aliases  2. the same desktop launchable
+//   3. the curated snap map / a snap's own common-ids
+//   4. the same normalised name and the same homepage, even when their AppStream ids differ (flagged "probably")
+//   5. the same normalised name, when no AppStream ids disagree (flagged "probably")
+// Pairs on the curated "apart" list are never joined by any of that. The user can overrule all of it: split an entry
+// out, or merge two.
 class Matcher
 {
   public:
@@ -37,8 +44,16 @@ class Matcher
         QSet<QString> split;                  // entry keys that never join a group
         QList<QPair<QString, QString>> merge; // entry key pairs that always do
     };
+    // What the project ships, from reports: ids or entries that are the same app, and pairs that are not.
+    struct Curated {
+        QHash<QString, QString> aliases;      // lower-case id or selector -> lower-case id it is the same app as
+        QList<QPair<QString, QString>> apart; // lower-case ids or selectors, never on one card
+        static Curated parse(const QByteArray &aliasesYaml, const QByteArray &apartYaml);
+        static const Curated &shipped(); // data/app-aliases.yaml and data/app-apart.yaml, read once
+    };
 
-    explicit Matcher(const QHash<QString, QString> &snapMap = defaultSnapMap(), const Overrides &overrides = {});
+    explicit Matcher(const QHash<QString, QString> &snapMap = defaultSnapMap(), const Overrides &overrides = {},
+                     const Curated &curated = Curated::shipped());
     static QHash<QString, QString> defaultSnapMap(); // from data/snap-appstream-map.yaml
     // Apps in the order their best-ranked member first appeared in `entries`.
     QList<CatalogApp> group(const QList<CatalogEntry> &entries) const;
@@ -46,5 +61,6 @@ class Matcher
   private:
     QHash<QString, QString> m_snapMap;
     Overrides m_overrides;
+    Curated m_curated;
 };
 } // namespace Wrangler

@@ -478,9 +478,9 @@ Kirigami.Page {
                         model: card.modelData.members.length > 1 ? card.modelData.members : []
                         delegate: QQC2.MenuItem {
                             required property var modelData
-                            text: i18n("%1 is not the same app", modelData.sourceName)
+                            text: i18n("%1 is not the same app…", modelData.sourceName)
                             icon.name: "edit-cut"
-                            onTriggered: page.installer.splitMember(modelData.key)
+                            onTriggered: matchDialog.openNotSame(card.modelData, modelData)
                         }
                     }
                     QQC2.MenuItem {
@@ -674,6 +674,11 @@ Kirigami.Page {
         }
     }
 
+    MatchReportDialog {
+        id: matchDialog
+        installer: page.installer
+    }
+
     Kirigami.Dialog {
         id: mergeDialog
         title: i18n("Same app as…")
@@ -691,7 +696,7 @@ Kirigami.Page {
                     required property var modelData
                     Layout.fillWidth: true
                     text: modelData.name + "  (" + modelData.members.map(m => m.sourceName).join(", ") + ")"
-                    onClicked: { page.installer.mergeApps(page.mergeSource.key, modelData.key); mergeDialog.close(); }
+                    onClicked: { mergeDialog.close(); matchDialog.openSame(page.mergeSource, modelData); }
                 }
             }
         }

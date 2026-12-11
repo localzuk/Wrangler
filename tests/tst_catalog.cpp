@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "catalog/CatalogIndex.h"
+#include "catalog/Homepage.h"
+#include "catalog/MatchReport.h"
 #include "catalog/Matcher.h"
 
 #include <QTemporaryDir>
+#include <QUrlQuery>
 #include <QtTest>
 
 using namespace Wrangler;
@@ -22,6 +25,22 @@ CatalogEntry entry(Source s, const char *ref, const char *name, const char *summ
     e.keywords = QString::fromLatin1(keywords);
     e.hasAppData = appdata;
     return e;
+}
+
+CatalogEntry withHome(CatalogEntry e, const char *homepage)
+{
+    e.homepage = QString::fromLatin1(homepage);
+    return e;
+}
+
+// Discord as Arch and Flathub state it: one id from the desktop file, one upstream's.
+QList<CatalogEntry> discord(const char *nativeHome = "https://discord.com",
+                            const char *flatpakHome = "https://discord.com/")
+{
+    return {withHome(entry(Source::Native, "discord", "Discord", "", "discord.desktop", "", true), nativeHome),
+            withHome(entry(Source::Flatpak, "app/com.discordapp.Discord/x86_64/stable", "Discord", "",
+                           "com.discordapp.Discord", "", true),
+                     flatpakHome)};
 }
 
 QList<CatalogEntry> fixture()
@@ -214,6 +233,111 @@ class CatalogTest : public QObject
                              entry(Source::Flatpak, "zz", "Zzz", "")});
         QCOMPARE(apps.at(0).name, QStringLiteral("Zzz"));
         QCOMPARE(apps.at(1).name, QStringLiteral("Aaa"));
+    }
+
+    void sameNameAndHomepageJoinsDifferingIds()
+    {
+        const Matcher m({}, {}, Matcher::Curated{});
+        const QList<CatalogApp> apps = m.group(discord());
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps.first().members.size(), 2);
+        QVERIFY(apps.first().uncertain()); // a name and a homepage: probably, not certainly
+        // Different homepages: the ids still decide.
+        QCOMPARE(m.group(discord("https://discord.com", "https://example.org/discord")).size(), 2);
+        // A bare code host says nothing about which project it is.
+        QCOMPARE(m.group(discord("https://github.com", "https://github.com/")).size(), 2);
+        // One side stating no homepage is not agreement.
+        QCOMPARE(m.group(discord("", "https://discord.com")).size(), 2);
+    }
+
+    void homepagesAreComparedLoosely()
+    {
+        QCOMPARE(normalisedHomepage(QStringLiteral(" HTTPS://www.Krita.org/en/?utm=x#top ")),
+                 QStringLiteral("krita.org/en"));
+        QVERIFY(sameHomepage(QStringLiteral("http://krita.org/en"), QStringLiteral("https://www.krita.org/en/")));
+        QVERIFY(
+            sameHomepage(QStringLiteral("https://github.com/foo/bar"), QStringLiteral("https://github.com/foo/bar/")));
+        QVERIFY(!sameHomepage(QStringLiteral("https://kde.org"), QStringLiteral("https://kde.org/")));
+        QVERIFY(!sameHomepage(QString(), QString()));
+    }
+
+    void curatedAliasesJoinWithCertainty()
+    {
+        Matcher::Curated c;
+        c.aliases.insert(QStringLiteral("discord"), QStringLiteral("com.discordapp.discord"));
+        const QList<CatalogApp> apps = Matcher({}, {}, c).group(discord("", ""));
+        QCOMPARE(apps.size(), 1);
+        QVERIFY(!apps.first().uncertain());
+        QCOMPARE(apps.first().key, QStringLiteral("com.discordapp.discord"));
+
+        // An entry with no id of its own is named by source and package.
+        Matcher::Curated bySelector;
+        bySelector.aliases.insert(QStringLiteral("native:foo-bin"), QStringLiteral("org.foo.foo"));
+        QCOMPARE(Matcher({}, {}, bySelector)
+                     .group({entry(Source::Native, "foo-bin", "foo-bin", ""),
+                             entry(Source::Flatpak, "app/org.foo.Foo/x86_64/stable", "Foo", "", "org.foo.Foo")})
+                     .size(),
+                 1);
+    }
+
+    void curatedApartPairsStayApartUnlessTheUserMerges()
+    {
+        const QList<CatalogEntry> hits = {
+            entry(Source::Native, "signal", "Signal", "", "org.signal.Signal"),
+            entry(Source::Flatpak, "app/org.signal.Signal/x86_64/stable", "Signal", "", "org.signal.Signal")};
+        Matcher::Curated c;
+        c.apart.append({QStringLiteral("native:signal"), QStringLiteral("flatpak:org.signal.signal")});
+        QCOMPARE(Matcher({}, {}, c).group(hits).size(), 2);
+        // A third entry with the same id joins one of them, never both.
+        QList<CatalogEntry> three = hits;
+        three << entry(Source::Snap, "signal-desktop", "Signal", "", "org.signal.Signal");
+        QCOMPARE(Matcher({}, {}, c).group(three).size(), 2);
+
+        Matcher::Overrides o;
+        o.merge.append({hits.at(0).key(), hits.at(1).key()});
+        QCOMPARE(Matcher({}, o, c).group(hits).size(), 1);
+    }
+
+    void curatedListsParse()
+    {
+        const Matcher::Curated c = Matcher::Curated::parse("discord.desktop: com.discordapp.Discord\n"
+                                                           "\"native:foo\": org.foo.Foo\n",
+                                                           "- [native:signal, org.signal.Signal]\n");
+        QCOMPARE(c.aliases.value(QStringLiteral("discord")), QStringLiteral("com.discordapp.discord"));
+        QCOMPARE(c.aliases.value(QStringLiteral("native:foo")), QStringLiteral("org.foo.foo"));
+        QCOMPARE(c.apart.size(), 1);
+        QCOMPARE(c.apart.first().second, QStringLiteral("org.signal.signal"));
+        // An empty list (only comments) is no list.
+        QVERIFY(Matcher::Curated::parse("# nothing\n", "# nothing\n").apart.isEmpty());
+        // What the project ships is read and valid.
+        QCOMPARE(Matcher::Curated::shipped().aliases.value(QStringLiteral("discord")),
+                 QStringLiteral("com.discordapp.discord"));
+    }
+
+    void reportsFillInTheIssueForm()
+    {
+        const QList<CatalogEntry> d = discord();
+        CatalogEntry native = d.at(0);
+        native.version = QStringLiteral("1:1.0.174+1");
+        const QUrl url = matchReportUrl(MatchReportKind::Same, {native}, {d.at(1)}, QStringLiteral("0.20.0"));
+        QCOMPARE(url.host(), QStringLiteral("github.com"));
+        QCOMPARE(url.path(), QStringLiteral("/localzuk/Wrangler/issues/new"));
+        const QString q = url.query(QUrl::FullyEncoded);
+        QVERIFY(q.startsWith(QStringLiteral("template=app-match.yml&")));
+        QVERIFY2(q.contains(QStringLiteral("1.0.174%2B1")), qPrintable(q)); // a "+" must not turn into a space
+        const QUrlQuery fields(url);
+        QCOMPARE(fields.queryItemValue(QStringLiteral("version"), QUrl::FullyDecoded), QStringLiteral("0.20.0"));
+        QVERIFY(fields.queryItemValue(QStringLiteral("entries"), QUrl::FullyDecoded)
+                    .contains(QStringLiteral("| flatpak:com.discordapp.Discord |")));
+        QCOMPARE(fields.queryItemValue(QStringLiteral("suggestion"), QUrl::FullyDecoded),
+                 QStringLiteral("# data/app-aliases.yaml\ndiscord: com.discordapp.Discord"));
+
+        QCOMPARE(matchReportSuggestion(MatchReportKind::NotSame, {d.at(0)}, {d.at(1)}),
+                 QStringLiteral("# data/app-apart.yaml\n- [native:discord, flatpak:com.discordapp.Discord]"));
+        // Neither side has an id: the entry is named instead, quoted for YAML.
+        QCOMPARE(matchReportSuggestion(MatchReportKind::Same, {entry(Source::Native, "a", "A", "")},
+                                       {entry(Source::Snap, "b", "B", "")}),
+                 QStringLiteral("# data/app-aliases.yaml\n\"native:a\": \"snap:b\""));
     }
 };
 
